@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+  <!-- The extracted service. It may reference Contracts and ServiceDefaults only: no modules, no shared database. -->
+  <ItemGroup>
+    <PackageReference Include="WolverineFx.RabbitMQ" />
+    <PackageReference Include="WolverineFx.RuntimeCompilation" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CoinOp.ServiceDefaults\CoinOp.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\CoinOp.Contracts\CoinOp.Contracts.csproj" />
+  </ItemGroup>
+</Project>

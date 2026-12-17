@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <PackageReference Include="Aspire.Azure.Storage.Blobs" />
+    <PackageReference Include="Marten.AspNetCore" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Scalar.AspNetCore" />
+    <PackageReference Include="WolverineFx.Marten" />
+    <PackageReference Include="WolverineFx.RabbitMQ" />
+    <PackageReference Include="WolverineFx.RuntimeCompilation" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CoinOp.ServiceDefaults\CoinOp.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\CoinOp.SharedKernel\CoinOp.SharedKernel.csproj" />
+    <ProjectReference Include="..\CoinOp.Contracts\CoinOp.Contracts.csproj" />
+    <ProjectReference Include="..\Modules\CoinOp.Ledger\CoinOp.Ledger.csproj" />
+    <ProjectReference Include="..\Modules\CoinOp.Clients\CoinOp.Clients.csproj" />
+    <ProjectReference Include="..\Modules\CoinOp.Subscriptions\CoinOp.Subscriptions.csproj" />
+    <ProjectReference Include="..\Modules\CoinOp.Documents\CoinOp.Documents.csproj" />
+    <ProjectReference Include="..\Modules\CoinOp.Deadlines\CoinOp.Deadlines.csproj" />
+    <ProjectReference Include="..\Modules\CoinOp.Payroll\CoinOp.Payroll.csproj" />
+  </ItemGroup>
+</Project>

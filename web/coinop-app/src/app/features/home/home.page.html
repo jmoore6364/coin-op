@@ -1,0 +1,70 @@
+<h2 class="page-title">{{ greeting() }}</h2>
+<p class="text-ink2 mb-5">
+  {{ today | date: 'EEEE, MMMM d, y' }}
+  @if (session.activeEntity(); as player) { · {{ player.name }} }
+</p>
+
+<div class="flex flex-wrap items-center gap-6 mb-5 text-[13px] text-ink2" aria-label="Game status">
+  <span>{{ session.arcadeMode() ? 'Lives' : 'Subscriptions' }} <b class="font-pixel text-xs text-ink3 ml-1.5">—</b></span>
+  <span>On-time streak <b class="font-pixel text-xs text-ink3 ml-1.5">—</b></span>
+  <span>High score <b class="font-pixel text-xs text-ink3 ml-1.5">—</b></span>
+  <span class="text-ink3 text-xs">Scores start counting in phase 1.</span>
+</div>
+
+<section class="card mb-4" aria-labelledby="modules-h">
+  <h3 id="modules-h" class="m-0 mb-3 text-base font-bold">{{ session.arcadeMode() ? 'Cabinets online' : 'Modules' }}</h3>
+  <div class="overflow-x-auto">
+    <table class="w-full border-collapse text-sm">
+      <thead>
+        <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">{{ session.arcadeMode() ? 'Arcade name' : 'Module' }}</th>
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">{{ session.arcadeMode() ? 'Module' : 'Arcade name' }}</th>
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Schema</th>
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Storage</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (m of modules(); track m.schema) {
+          <tr>
+            <td class="px-2 py-2.5 border-b border-line font-semibold">{{ session.arcadeMode() ? m.arcadeName : m.name }}</td>
+            <td class="px-2 py-2.5 border-b border-line text-ink2">{{ session.arcadeMode() ? m.name : m.arcadeName }}</td>
+            <td class="px-2 py-2.5 border-b border-line"><code class="text-cyan">{{ m.schema }}</code></td>
+            <td class="px-2 py-2.5 border-b border-line">
+              @if (m.eventSourced) { <span class="pill pill-good">● event-sourced</span> }
+              @else { <span class="pill pill-idle">documents</span> }
+            </td>
+          </tr>
+        } @empty {
+          <tr><td colspan="4" class="px-2 py-3 text-ink3">No modules reported yet.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card" aria-labelledby="intake-h">
+  <div class="flex flex-wrap items-center gap-3 mb-3">
+    <h3 id="intake-h" class="m-0 text-base font-bold">Intake worker test</h3>
+    <span class="text-xs text-ink3">API → RabbitMQ → intake service → RabbitMQ → API</span>
+    <span class="flex-1"></span>
+    <button type="button" class="btn btn-primary" (click)="pingIntake()" [disabled]="pinging() || !session.activeEntity()">
+      {{ pinging() ? 'WAITING…' : 'INSERT COIN' }}
+    </button>
+  </div>
+  @if (pingError(); as err) {
+    <p role="alert" class="pill pill-crit mb-3">{{ err }}</p>
+  }
+  @if (results().length) {
+    <ul class="m-0 p-0 list-none text-sm">
+      @for (r of results(); track r.id) {
+        <li class="flex gap-3 py-2 border-b border-line last:border-b-0">
+          <span class="pill pill-good">✓ {{ r.documentKind }}</span>
+          <span class="text-ink2">{{ r.fieldCount }} field(s)</span>
+          <span class="ml-auto text-ink3 text-xs">{{ r.completedAt | date: 'MMM d, h:mm:ss a' }}</span>
+        </li>
+      }
+    </ul>
+  } @else {
+    <p class="m-0 text-sm text-ink3">No round trips yet. Press Insert Coin to send a test file through the extracted service.</p>
+  }
+</section>

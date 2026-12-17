@@ -1,0 +1,104 @@
+using System.Text.Json.Serialization;
+using CoinOp.Api;
+using CoinOp.Api.Infrastructure;
+using CoinOp.Contracts.Intake;
+using CoinOp.SharedKernel.Files;
+using CoinOp.SharedKernel.Modules;
+using CoinOp.SharedKernel.Persistence;
+using CoinOp.SharedKernel.Tenancy;
+using JasperFx.Resources;
+using Marten;
+using Scalar.AspNetCore;
+using Wolverine;
+using Wolverine.Marten;
+using Wolverine.RabbitMQ;
+
+var builder = WebApplication.CreateBuilder(args);
+// Real names and entities live in appsettings.Local.json (gitignored); appsettings.json holds sample data.
+if (!builder.Configuration.GetValue<bool>("CoinOp:IgnoreLocalSettings"))
+    builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
+
+builder.AddServiceDefaults();
+
+// The modular monolith: every module is loaded here and nowhere else.
+var modules = ModuleCatalog.All;
+builder.Services.AddSingleton(modules);
+
+// Identity and files sit behind interfaces so SaaS can swap them without touching modules.
+builder.Services.Configure<LocalUserOptions>(builder.Configuration.GetSection(LocalUserOptions.Section));
+builder.Services.AddSingleton<ICurrentUser, LocalCurrentUser>();
+builder.AddAzureBlobServiceClient("documents");
+builder.Services.AddSingleton<IFileStore, BlobFileStore>();
+
+// Main Marten store: holds Wolverine's durable inbox/outbox in its own schema.
+builder.Services.AddMarten(opts =>
+    {
+        opts.Connection(builder.Configuration.GetConnectionString(ModuleStore.ConnectionName)
+            ?? throw new InvalidOperationException("Connection string 'coinopdb' is missing."));
+        opts.DatabaseSchemaName = "coinop";
+    })
+    .IntegrateWithWolverine(w => w.MessageStorageSchemaName = "wolverine")
+    .UseLightweightSessions();
+
+foreach (var module in modules)
+{
+    module.AddServices(builder.Services, builder.Configuration);
+}
+
+builder.Services.AddResourceSetupOnStartup();
+
+builder.UseWolverine(opts =>
+{
+    foreach (var module in modules)
+    {
+        opts.Discovery.IncludeAssembly(module.GetType().Assembly);
+    }
+
+    opts.Policies.UseDurableLocalQueues();
+    opts.Policies.UseDurableOutboxOnAllSendingEndpoints();
+    opts.Policies.UseDurableInboxOnAllListeners();
+
+    // The one extracted service: AI intake runs as its own process behind RabbitMQ.
+    var rabbit = builder.Configuration.GetConnectionString("messaging")
+        ?? throw new InvalidOperationException("Connection string 'messaging' is missing.");
+    opts.UseRabbitMq(new Uri(rabbit)).AutoProvision();
+    opts.PublishMessage<IntakeRequested>().ToRabbitQueue(IntakeQueues.Requests);
+    opts.ListenToRabbitQueue(IntakeQueues.Results);
+});
+
+// Numbers stay numbers in JSON (and in the generated TypeScript types).
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.NumberHandling = JsonNumberHandling.Strict);
+
+// OpenAPI 3.1: the Angular client generator does not read 3.2 yet.
+builder.Services.AddOpenApi(o => o.OpenApiVersion = Microsoft.OpenApi.OpenApiSpecVersion.OpenApi3_1);
+
+var app = builder.Build();
+
+app.MapOpenApi();
+if (app.Environment.IsDevelopment())
+{
+    app.MapScalarApiReference();
+}
+
+app.MapDefaultEndpoints();
+
+var api = app.MapGroup("/api").WithTags("Coin-Op");
+api.MapGet("/modules", (IReadOnlyList<IModule> all) =>
+        TypedResults.Ok(all.Select(m => new ModuleInfo(m.Name, m.ArcadeName, m.Schema, m.EventSourced)).ToList()))
+    .WithName("ListModules");
+api.MapGet("/me", (ICurrentUser user) =>
+        TypedResults.Ok(new MeResponse(
+            user.TenantId.Value,
+            user.DisplayName,
+            user.Entities.Select(e => new EntityResponse(e.Id.Value, e.Name, e.Kind.ToString(), e.PlayerLabel)).ToList())))
+    .WithName("GetMe");
+
+foreach (var module in modules)
+{
+    module.MapEndpoints(app);
+}
+
+app.Run();
+
+/// <summary>Exposed for WebApplicationFactory in integration tests.</summary>
+public partial class Program;

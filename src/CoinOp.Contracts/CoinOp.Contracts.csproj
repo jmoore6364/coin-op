@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Published contracts: integration events and query contracts shared by modules and
+       extracted services. Deliberately has NO dependencies so any service can reference it. -->
+</Project>

@@ -1,0 +1,50 @@
+<div class="grid min-h-screen grid-cols-1 md:grid-cols-[236px_1fr]">
+  <nav class="bg-nav border-r-2 border-line px-3.5 py-5 flex flex-col md:sticky md:top-0 md:h-screen" aria-label="Main">
+    <a routerLink="/home" class="flex items-center gap-3 px-1.5 no-underline">
+      <img src="coin.svg" width="40" height="40" alt="" class="[image-rendering:pixelated]" />
+      <div>
+        <h1 class="m-0 font-pixel text-[15px] leading-tight text-gold [text-shadow:2px_2px_0_var(--color-pink)]">COIN-OP</h1>
+        <small class="block mt-1.5 text-[11px] tracking-[.16em] uppercase text-cyan">Run your business</small>
+      </div>
+    </a>
+
+    <div class="mx-1.5 mt-5 mb-3.5"><co-player-select /></div>
+
+    @for (item of nav; track item.path) {
+      <a
+        [routerLink]="'/' + item.path"
+        routerLinkActive="!bg-surface !text-gold !border-l-gold font-bold"
+        class="flex items-center gap-2.5 min-h-11 mt-0.5 px-2.5 py-2.5 border-l-3 border-transparent text-sm font-medium text-ink2 no-underline hover:bg-surface hover:text-ink"
+      >
+        <span aria-hidden="true" class="w-4 text-center">{{ item.icon }}</span>
+        {{ session.label(item) }}
+        @if (item.phase > 0) {
+          <span class="ml-auto font-pixel text-[8px] text-ink3" [attr.aria-label]="'Coming in phase ' + item.phase">P{{ item.phase }}</span>
+        }
+      </a>
+    }
+
+    <div class="mt-auto border-t-2 border-line pt-3">
+      <label class="flex items-center justify-between gap-2 text-xs text-ink2 cursor-pointer px-1.5">
+        Arcade mode
+        <input
+          type="checkbox"
+          class="accent-gold size-4 cursor-pointer"
+          [checked]="session.arcadeMode()"
+          (change)="session.arcadeMode.set($any($event.target).checked)"
+        />
+      </label>
+      <p class="text-[11px] text-ink3 mt-2 px-1.5">Phase 0 · foundation</p>
+    </div>
+  </nav>
+
+  <main class="px-9 pt-7 pb-14 max-w-[1200px]">
+    @if (session.offline()) {
+      <div role="alert" class="mb-5 flex items-center gap-3.5 bg-crit-bg border-2 border-pink px-4 py-3">
+        <span class="font-pixel text-[10px] text-pink whitespace-nowrap">GAME OVER?</span>
+        <span>The API is not reachable. Start everything with <code class="text-gold">aspire run</code> (or <code class="text-gold">dotnet run --project src/CoinOp.AppHost</code>).</span>
+      </div>
+    }
+    <router-outlet />
+  </main>
+</div>

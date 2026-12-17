@@ -1,0 +1,23 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CoinOp.AppHost/CoinOp.AppHost.csproj" />
+    <Project Path="src/CoinOp.ServiceDefaults/CoinOp.ServiceDefaults.csproj" />
+    <Project Path="src/CoinOp.Api/CoinOp.Api.csproj" />
+    <Project Path="src/CoinOp.Contracts/CoinOp.Contracts.csproj" />
+    <Project Path="src/CoinOp.SharedKernel/CoinOp.SharedKernel.csproj" />
+    <Project Path="src/CoinOp.Intake.Worker/CoinOp.Intake.Worker.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/">
+    <Project Path="src/Modules/CoinOp.Ledger/CoinOp.Ledger.csproj" />
+    <Project Path="src/Modules/CoinOp.Clients/CoinOp.Clients.csproj" />
+    <Project Path="src/Modules/CoinOp.Subscriptions/CoinOp.Subscriptions.csproj" />
+    <Project Path="src/Modules/CoinOp.Documents/CoinOp.Documents.csproj" />
+    <Project Path="src/Modules/CoinOp.Deadlines/CoinOp.Deadlines.csproj" />
+    <Project Path="src/Modules/CoinOp.Payroll/CoinOp.Payroll.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CoinOp.ArchitectureTests/CoinOp.ArchitectureTests.csproj" />
+    <Project Path="tests/CoinOp.Ledger.Tests/CoinOp.Ledger.Tests.csproj" />
+    <Project Path="tests/CoinOp.Api.IntegrationTests/CoinOp.Api.IntegrationTests.csproj" />
+  </Folder>
+</Solution>

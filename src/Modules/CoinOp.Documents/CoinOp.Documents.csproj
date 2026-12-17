@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="WolverineFx.Marten" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\CoinOp.SharedKernel\CoinOp.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\CoinOp.Contracts\CoinOp.Contracts.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,18 @@
+bin/
+obj/
+*.user
+.vs/
+.vscode/*
+!.vscode/extensions.json
+.idea/
+TestResults/
+*.trx
+appsettings.Local.json
+.env
+node_modules/
+dist/
+.angular/
+coverage/
+
+# Business documents (EIN, W-9s, contracts, books): never commit
+business/

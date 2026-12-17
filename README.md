@@ -1,0 +1,57 @@
+# Coin-Op
+
+Business and personal operations app for an owner-run LLC: money, contracts, documents,
+deadlines and subscriptions, with an arcade theme. Runs locally today; built to become a
+multi-tenant SaaS without a rewrite.
+
+Design doc: https://claude.ai/artifact/Czstth6svLWRxLJwu33LJQ
+
+## Run it
+
+Requires the .NET 11 SDK, Node 22 and Docker.
+
+```
+dotnet run --project src/CoinOp.AppHost
+```
+
+Aspire starts Postgres, RabbitMQ, Azurite, the API, the intake worker and the Angular app,
+and prints the dashboard link. The app's URL is on the `web` row of the dashboard.
+
+## Architecture
+
+- **Modular monolith** (`src/CoinOp.Api` hosts six modules in `src/Modules`). Each module owns
+  its own Postgres schema through its own Marten store, and talks to other modules only through
+  messages in `CoinOp.Contracts`.
+- **Event sourcing** for Ledger (Coins) and Clients (Worlds) only.
+- **Wolverine** for messaging, with a durable outbox and inbox in Postgres.
+- **One extracted service**, `CoinOp.Intake.Worker`, reached over RabbitMQ. It references
+  Contracts only: no modules, no shared database.
+- **Tenant id and entity id on everything** (conjoined tenancy). `ICurrentUser` and `IFileStore`
+  hide identity and storage so SaaS can swap them.
+- **Angular 22** (standalone, signals, zoneless), Tailwind 4 and Angular CDK. The API client
+  in `web/coinop-app/src/app/api` is generated from the OpenAPI document.
+
+The rules are enforced by `tests/CoinOp.ArchitectureTests` (NetArchTest).
+
+## Tests
+
+```
+dotnet test --solution CoinOp.slnx            # architecture, unit, integration (Docker)
+cd web/coinop-app && npx ng test --watch=false
+```
+
+Integration tests run the real API against a Testcontainers Postgres.
+
+## Changing the API
+
+The OpenAPI document is snapshotted at `web/coinop-app/openapi/coinop.json`, and a test fails
+when it drifts. After an API change:
+
+```
+UPDATE_OPENAPI_SNAPSHOT=1 dotnet test --project tests/CoinOp.Api.IntegrationTests
+cd web/coinop-app && npm run api
+```
+
+## Decisions
+
+See `docs/adr`.

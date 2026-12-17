@@ -1,0 +1,19 @@
+/** Every area of the app, with its plain name and its Coin-Op (arcade) name. */
+export interface NavItem {
+  path: string;
+  plain: string;
+  arcade: string;
+  icon: string;
+  phase: number;
+  summary: string;
+}
+
+export const NAV: readonly NavItem[] = [
+  { path: 'home', plain: 'Home', arcade: 'Arcade', icon: '▶', phase: 0, summary: 'Everything that needs you this week.' },
+  { path: 'levels', plain: 'Deadlines', arcade: 'Levels', icon: '◷', phase: 2, summary: 'Filings, renewals and client requirements. Clear each level on time to keep your streak.' },
+  { path: 'worlds', plain: 'Clients', arcade: 'Worlds', icon: '⚑', phase: 3, summary: 'Clients and contracts, with income received against expected.' },
+  { path: 'inventory', plain: 'Documents', arcade: 'Inventory', icon: '▤', phase: 2, summary: 'The document vault. Power-ups (W-9, COI, good standing) attach in one click.' },
+  { path: 'coins', plain: 'Money', arcade: 'Coins', icon: '◎', phase: 1, summary: 'Coins in and out: bank statement import into the event-sourced ledger.' },
+  { path: 'lives', plain: 'Subscriptions', arcade: 'Lives', icon: '♥', phase: 1, summary: 'Every recurring charge. One unused for 60 days drains a life until you review it.' },
+  { path: 'payroll', plain: 'Payroll', arcade: 'Payroll', icon: '⧉', phase: 3, summary: 'Where each contract coin goes: salary, taxes and fees.' },
+];
