@@ -24,8 +24,9 @@ public sealed class OpenApiContractTests(ApiFactory factory)
             await File.WriteAllTextAsync(snapshot, actual, TestContext.Current.CancellationToken);
         }
 
-        var expected = await File.ReadAllTextAsync(snapshot, TestContext.Current.CancellationToken);
-        actual.ShouldBe(expected, "OpenAPI changed. Rerun with UPDATE_OPENAPI_SNAPSHOT=1 and regenerate the Angular client.");
+        // Line endings are compared as \n: a Windows checkout (core.autocrlf) turns the snapshot's into \r\n.
+        var expected = (await File.ReadAllTextAsync(snapshot, TestContext.Current.CancellationToken)).ReplaceLineEndings("\n");
+        actual.ReplaceLineEndings("\n").ShouldBe(expected,"OpenAPI changed. Rerun with UPDATE_OPENAPI_SNAPSHOT=1 and regenerate the Angular client.");
     }
 
     private static string Normalize(string json)
