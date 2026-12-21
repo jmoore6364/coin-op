@@ -1,0 +1,95 @@
+name: CI
+
+# Manual only for now: run it from the Actions tab ("Run workflow") or `gh workflow run ci.yml`.
+# To run on every push and pull request later, add:
+#   push:
+#     branches: [main]
+#   pull_request:
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: Secret and personal-data guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fail if private files are tracked
+        run: |
+          tracked=$(git ls-files | grep -E '(^|/)business/|(^|/)appsettings\.Local\.json$|(^|/)\.env$' || true)
+          if [ -n "$tracked" ]; then
+            echo "::error::Private files are tracked and must be removed from git:"
+            echo "$tracked"
+            exit 1
+          fi
+
+      - name: Fail if .gitignore stops ignoring private files
+        run: |
+          for path in business/x appsettings.Local.json src/CoinOp.Api/appsettings.Local.json .env; do
+            git check-ignore -q "$path" || { echo "::error::$path is not gitignored"; exit 1; }
+          done
+
+      - name: Scan history for secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  dotnet:
+    name: .NET build and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore CoinOp.slnx
+
+      - name: Build
+        run: dotnet build CoinOp.slnx --no-restore --configuration Release
+
+      # Integration tests start Postgres with Testcontainers; the runner has Docker.
+      # The OpenAPI snapshot test fails here if the API changed without updating the snapshot.
+      - name: Test
+        run: dotnet test --solution CoinOp.slnx --no-build --configuration Release
+
+  web:
+    name: Angular build and tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web/coinop-app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/coinop-app/package-lock.json
+
+      - run: npm ci
+
+      - name: Generated API client matches the OpenAPI snapshot
+        run: |
+          npm run api
+          git diff --exit-code -- src/app/api || { echo "::error::Run 'npm run api' and commit the regenerated client."; exit 1; }
+          test -z "$(git status --porcelain -- src/app/api)" || { echo "::error::Untracked generated files; run 'npm run api' and commit."; exit 1; }
+
+      - name: Unit tests
+        run: npx ng test --watch=false
+
+      - name: Build
+        run: npx ng build

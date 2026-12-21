@@ -42,6 +42,14 @@ cd web/coinop-app && npx ng test --watch=false
 
 Integration tests run the real API against a Testcontainers Postgres.
 
+CI (`.github/workflows/ci.yml`) runs the same tests plus a secret scan. It runs only when started
+by hand: Actions tab → CI → Run workflow, or `gh workflow run ci.yml`.
+
+## Backups
+
+`scripts/backup/` backs up the database and uploaded files and restores them. See
+[docs/backup.md](docs/backup.md).
+
 ## Changing the API
 
 The OpenAPI document is snapshotted at `web/coinop-app/openapi/coinop.json`, and a test fails
