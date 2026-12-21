@@ -1,20 +1,35 @@
 // One command starts everything: Postgres, RabbitMQ, Azurite, the API, the intake worker and the Angular app.
 var builder = DistributedApplication.CreateBuilder(args);
 
-var postgres = builder.AddPostgres("postgres")
-    .WithDataVolume("coinop-postgres")
-    .WithLifetime(ContainerLifetime.Persistent);
-var database = postgres.AddDatabase("coinopdb");
+// A preview (agent-pipeline's "Try it", or any second copy) sets COINOP_INSTANCE. It then gets
+// containers of its own that are removed when it stops, with no named volumes, so it never
+// touches your local data or clashes with your own `dotnet run`, and they are removed even when
+// the preview is killed (see PreviewContainers). COINOP_WEB_PORT pins the web app's port so the
+// preview knows where to open it.
+var preview = !string.IsNullOrEmpty(builder.Configuration["COINOP_INSTANCE"]);
+int? webPort = int.TryParse(builder.Configuration["COINOP_WEB_PORT"], out var port) ? port : null;
 
-var messaging = builder.AddRabbitMQ("messaging")
-    .WithManagementPlugin()
-    .WithDataVolume("coinop-rabbitmq")
-    .WithLifetime(ContainerLifetime.Persistent);
+var postgres = builder.AddPostgres("postgres");
+var messaging = builder.AddRabbitMQ("messaging").WithManagementPlugin();
+var storage = builder.AddAzureStorage("storage");
 
-var storage = builder.AddAzureStorage("storage")
-    .RunAsEmulator(azurite => azurite
+if (preview)
+{
+    postgres.Labelled();
+    messaging.Labelled();
+    storage.RunAsEmulator(azurite => azurite.Labelled());
+    PreviewContainers.Start();
+}
+else
+{
+    postgres.WithDataVolume("coinop-postgres").WithLifetime(ContainerLifetime.Persistent);
+    messaging.WithDataVolume("coinop-rabbitmq").WithLifetime(ContainerLifetime.Persistent);
+    storage.RunAsEmulator(azurite => azurite
         .WithDataVolume("coinop-azurite")
         .WithLifetime(ContainerLifetime.Persistent));
+}
+
+var database = postgres.AddDatabase("coinopdb");
 var documents = storage.AddBlobs("documents");
 
 var api = builder.AddDotnetProject("api", "../CoinOp.Api/CoinOp.Api.csproj")
@@ -28,7 +43,7 @@ builder.AddDotnetProject("intake", "../CoinOp.Intake.Worker/CoinOp.Intake.Worker
 
 builder.AddJavaScriptApp("web", "../../web/coinop-app", "start")
     .WithReference(api).WaitFor(api)
-    .WithHttpEndpoint(env: "PORT")
+    .WithHttpEndpoint(port: webPort, env: "PORT")
     .WithExternalHttpEndpoints();
 
 builder.Build().Run();
