@@ -42,6 +42,16 @@ cd web/coinop-app && npx ng test --watch=false
 
 Integration tests run the real API against a Testcontainers Postgres.
 
+End-to-end tests (Playwright) start the whole app through Aspire as a preview copy, with throwaway
+containers and the committed sample data, so your local data and real names are never touched:
+
+```
+cd e2e && npm install && npx playwright install chromium   # once
+npm test                                                    # or npm run test:ui
+```
+
+Each phase adds a spec in `e2e/tests` for its Done line.
+
 CI (`.github/workflows/ci.yml`) runs the same tests plus a secret scan. It runs only when started
 by hand: Actions tab → CI → Run workflow, or `gh workflow run ci.yml`.
 

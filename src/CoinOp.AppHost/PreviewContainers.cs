@@ -62,7 +62,11 @@ static class PreviewContainers
         {
             var watcher = $"Wait-Process -Id {Id} -ErrorAction SilentlyContinue; $ids = {remove}; if ($ids) {{ docker rm -f $ids | Out-Null }}";
             var encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(watcher));
-            var launcher = $"Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile','-EncodedCommand','{encoded}'";
+            // Created through WMI, not Start-Process: the AppHost usually runs inside a job object
+            // (dotnet run, the Aspire CLI, Playwright) that kills every process started from it,
+            // however indirectly, when the job closes. A WMI-created process is outside that job.
+            var launcher = "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments " +
+                $"@{{ CommandLine = 'powershell -NoProfile -WindowStyle Hidden -EncodedCommand {encoded}' }} | Out-Null";
             Launch("powershell", "-NoProfile", "-Command", launcher);
         }
         else

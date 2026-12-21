@@ -38,6 +38,13 @@ var api = builder.AddDotnetProject("api", "../CoinOp.Api/CoinOp.Api.csproj")
     .WithReference(documents).WaitFor(documents)
     .WithHttpHealthCheck("/health");
 
+// COINOP_SAMPLE_DATA=1 (set by the Playwright tests) makes the API skip appsettings.Local.json, so
+// tests, screenshots and traces show the committed sample data, never the owner's real names.
+if (builder.Configuration["COINOP_SAMPLE_DATA"] == "1")
+{
+    api.WithEnvironment("CoinOp__IgnoreLocalSettings", "true");
+}
+
 builder.AddDotnetProject("intake", "../CoinOp.Intake.Worker/CoinOp.Intake.Worker.csproj")
     .WithReference(messaging).WaitFor(messaging);
 

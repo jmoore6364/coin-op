@@ -16,3 +16,8 @@ coverage/
 
 # Business documents (EIN, W-9s, contracts, books): never commit
 business/
+
+# Playwright
+test-results/
+playwright-report/
+blob-report/
