@@ -1,0 +1,161 @@
+import { Component, computed, effect, inject, signal } from '@angular/core';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Api } from '../../api/api';
+import { cancelSubscription } from '../../api/fn/subscriptions/cancel-subscription';
+import { createSubscription } from '../../api/fn/subscriptions/create-subscription';
+import { listSubscriptions } from '../../api/fn/subscriptions/list-subscriptions';
+import { updateSubscription } from '../../api/fn/subscriptions/update-subscription';
+import { BillingCycle } from '../../api/models/billing-cycle';
+import { SubscriptionDetails } from '../../api/models/subscription-details';
+import { SubscriptionResponse } from '../../api/models/subscription-response';
+import { NAV } from '../../core/nav';
+import { SessionStore } from '../../core/session.store';
+import { centsToInput, formatCents, formatDay, parseDollars, today } from './money';
+
+const CYCLES: readonly BillingCycle[] = ['Weekly', 'Monthly', 'Quarterly', 'Yearly'];
+const CYCLE_SHORT: Record<BillingCycle, string> = { Weekly: '/wk', Monthly: '/mo', Quarterly: '/qtr', Yearly: '/yr' };
+
+/** Lives (Subscriptions): every recurring charge for the selected player. */
+@Component({
+  selector: 'co-lives-page',
+  imports: [ReactiveFormsModule],
+  templateUrl: './lives.page.html',
+})
+export class LivesPage {
+  private readonly api = inject(Api);
+  private readonly fb = inject(FormBuilder);
+  protected readonly session = inject(SessionStore);
+
+  protected readonly item = NAV.find((n) => n.path === 'lives')!;
+  protected readonly cycles = CYCLES;
+  protected readonly cycleShort = CYCLE_SHORT;
+  protected readonly formatCents = formatCents;
+  protected readonly formatDay = formatDay;
+
+  protected readonly subscriptions = signal<SubscriptionResponse[]>([]);
+  protected readonly showCancelled = signal(false);
+  protected readonly loading = signal(false);
+  protected readonly error = signal<string | null>(null);
+
+  /** null = form closed, 'new' = adding, otherwise the id being edited. */
+  protected readonly editing = signal<string | 'new' | null>(null);
+  protected readonly confirmingCancel = signal<string | null>(null);
+  protected readonly saving = signal(false);
+  protected readonly formError = signal<string | null>(null);
+
+  protected readonly active = computed(() => this.subscriptions().filter((s) => s.status === 'Active'));
+  protected readonly monthlyTotal = computed(() => this.active().reduce((sum, s) => sum + s.monthlyCostCents, 0));
+
+  protected readonly form = this.fb.nonNullable.group({
+    vendor: ['', [Validators.required, Validators.maxLength(100)]],
+    plan: ['', Validators.maxLength(100)],
+    price: ['', Validators.required],
+    billingCycle: ['Monthly' as BillingCycle, Validators.required],
+    nextBillDate: [today(), Validators.required],
+    lastUsedOn: [''],
+  });
+
+  constructor() {
+    // Reload whenever the player changes or cancelled ones are shown or hidden.
+    effect(() => {
+      const entity = this.session.activeEntity();
+      const includeCancelled = this.showCancelled();
+      if (entity) void this.load(entity.id, includeCancelled);
+    });
+  }
+
+  private async load(entityId: string, includeCancelled: boolean): Promise<void> {
+    this.loading.set(true);
+    this.error.set(null);
+    try {
+      this.subscriptions.set(await this.api.invoke(listSubscriptions, { entityId, includeCancelled }));
+    } catch {
+      this.error.set('Could not load subscriptions.');
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  private reload(): Promise<void> {
+    const entity = this.session.activeEntity();
+    return entity ? this.load(entity.id, this.showCancelled()) : Promise.resolve();
+  }
+
+  protected startAdd(): void {
+    this.form.reset({ vendor: '', plan: '', price: '', billingCycle: 'Monthly', nextBillDate: today(), lastUsedOn: '' });
+    this.formError.set(null);
+    this.editing.set('new');
+  }
+
+  protected startEdit(s: SubscriptionResponse): void {
+    this.form.reset({
+      vendor: s.vendor,
+      plan: s.plan ?? '',
+      price: centsToInput(s.priceCents),
+      billingCycle: s.billingCycle,
+      nextBillDate: s.nextBillDate,
+      lastUsedOn: s.lastUsedOn ?? '',
+    });
+    this.formError.set(null);
+    this.editing.set(s.id);
+  }
+
+  protected closeForm(): void {
+    this.editing.set(null);
+  }
+
+  protected async save(): Promise<void> {
+    const entity = this.session.activeEntity();
+    const editing = this.editing();
+    if (!entity || !editing) return;
+
+    const v = this.form.getRawValue();
+    const priceCents = parseDollars(v.price);
+    if (this.form.invalid || priceCents === null) {
+      this.form.markAllAsTouched();
+      this.formError.set(priceCents === null && v.price ? 'Enter the price as dollars and cents, like 12.99.' : 'Fill in the required fields.');
+      return;
+    }
+
+    const details: SubscriptionDetails = {
+      vendor: v.vendor.trim(),
+      plan: v.plan.trim() || null,
+      priceCents,
+      billingCycle: v.billingCycle,
+      nextBillDate: v.nextBillDate,
+      lastUsedOn: v.lastUsedOn || null,
+    };
+
+    this.saving.set(true);
+    this.formError.set(null);
+    try {
+      if (editing === 'new') {
+        await this.api.invoke(createSubscription, { body: { entityId: entity.id, details } });
+      } else {
+        await this.api.invoke(updateSubscription, { id: editing, body: details });
+      }
+      this.editing.set(null);
+      await this.reload();
+    } catch {
+      this.formError.set('The API rejected the subscription. Check the fields and try again.');
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  protected async cancel(s: SubscriptionResponse): Promise<void> {
+    this.confirmingCancel.set(null);
+    try {
+      await this.api.invoke(cancelSubscription, { id: s.id });
+      if (this.editing() === s.id) this.editing.set(null);
+      await this.reload();
+    } catch {
+      this.error.set(`Could not cancel ${s.vendor}.`);
+    }
+  }
+
+  protected invalid(name: keyof typeof this.form.controls): boolean {
+    const control = this.form.controls[name];
+    return control.invalid && control.touched;
+  }
+}

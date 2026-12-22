@@ -11,6 +11,16 @@ export type { GetClientsStatus$Params as GetClientsStatus$Params } from './fn/cl
 export { getClientsStatus as getClientsStatus } from './fn/clients/get-clients-status';
 export type { GetSubscriptionsStatus$Params as GetSubscriptionsStatus$Params } from './fn/subscriptions/get-subscriptions-status';
 export { getSubscriptionsStatus as getSubscriptionsStatus } from './fn/subscriptions/get-subscriptions-status';
+export type { ListSubscriptions$Params as ListSubscriptions$Params } from './fn/subscriptions/list-subscriptions';
+export { listSubscriptions as listSubscriptions } from './fn/subscriptions/list-subscriptions';
+export type { CreateSubscription$Params as CreateSubscription$Params } from './fn/subscriptions/create-subscription';
+export { createSubscription as createSubscription } from './fn/subscriptions/create-subscription';
+export type { GetSubscription$Params as GetSubscription$Params } from './fn/subscriptions/get-subscription';
+export { getSubscription as getSubscription } from './fn/subscriptions/get-subscription';
+export type { UpdateSubscription$Params as UpdateSubscription$Params } from './fn/subscriptions/update-subscription';
+export { updateSubscription as updateSubscription } from './fn/subscriptions/update-subscription';
+export type { CancelSubscription$Params as CancelSubscription$Params } from './fn/subscriptions/cancel-subscription';
+export { cancelSubscription as cancelSubscription } from './fn/subscriptions/cancel-subscription';
 export type { GetDocumentsStatus$Params as GetDocumentsStatus$Params } from './fn/documents/get-documents-status';
 export { getDocumentsStatus as getDocumentsStatus } from './fn/documents/get-documents-status';
 export type { PingIntake$Params as PingIntake$Params } from './fn/documents/ping-intake';

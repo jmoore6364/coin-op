@@ -29,6 +29,7 @@ builder.Services.Configure<LocalUserOptions>(builder.Configuration.GetSection(Lo
 builder.Services.AddSingleton<ICurrentUser, LocalCurrentUser>();
 builder.AddAzureBlobServiceClient("documents");
 builder.Services.AddSingleton<IFileStore, BlobFileStore>();
+builder.Services.AddSingleton(TimeProvider.System);
 
 // Main Marten store: holds Wolverine's durable inbox/outbox in its own schema.
 builder.Services.AddMarten(opts =>

@@ -1,0 +1,114 @@
+<h2 class="page-title">{{ session.label(item).toUpperCase() }}</h2>
+<p class="text-ink2 mb-5">
+  Every recurring charge
+  @if (session.activeEntity(); as player) { for {{ player.name }} }.
+</p>
+
+<div class="flex flex-wrap items-center gap-6 mb-5 text-[13px] text-ink2" aria-label="Subscription totals">
+  <span>Active <b class="font-pixel text-xs text-ink ml-1.5" data-testid="active-count">{{ active().length }}</b></span>
+  <span>Per month <b class="font-pixel text-xs text-gold ml-1.5" data-testid="monthly-total">{{ formatCents(monthlyTotal()) }}</b></span>
+  <span>Per year <b class="font-pixel text-xs text-ink ml-1.5">{{ formatCents(monthlyTotal() * 12) }}</b></span>
+  <span class="flex-1"></span>
+  <label class="flex items-center gap-2 cursor-pointer">
+    <input type="checkbox" class="accent-gold size-4" [checked]="showCancelled()" (change)="showCancelled.set($any($event.target).checked)" />
+    Show cancelled
+  </label>
+  <button type="button" class="btn btn-primary" (click)="startAdd()" [disabled]="!session.activeEntity()">
+    {{ session.arcadeMode() ? '+ EXTRA LIFE' : '+ ADD' }}
+  </button>
+</div>
+
+@if (error(); as err) {
+  <p role="alert" class="pill pill-crit mb-4">{{ err }}</p>
+}
+
+@if (editing()) {
+  <form class="card mb-4 max-w-3xl" [formGroup]="form" (ngSubmit)="save()" aria-labelledby="sub-form-h" novalidate>
+    <h3 id="sub-form-h" class="m-0 mb-3 text-base font-bold">{{ editing() === 'new' ? 'Add a subscription' : 'Edit subscription' }}</h3>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <label class="field">
+        <span>Vendor</span>
+        <input formControlName="vendor" autocomplete="off" [attr.aria-invalid]="invalid('vendor')" />
+      </label>
+      <label class="field">
+        <span>Plan <small class="text-ink3">(optional)</small></span>
+        <input formControlName="plan" autocomplete="off" />
+      </label>
+      <label class="field">
+        <span>Price (USD)</span>
+        <input formControlName="price" inputmode="decimal" placeholder="12.99" [attr.aria-invalid]="invalid('price')" />
+      </label>
+      <label class="field">
+        <span>Billed</span>
+        <select formControlName="billingCycle">
+          @for (c of cycles; track c) { <option [value]="c">{{ c }}</option> }
+        </select>
+      </label>
+      <label class="field">
+        <span>Next bill</span>
+        <input type="date" formControlName="nextBillDate" [attr.aria-invalid]="invalid('nextBillDate')" />
+      </label>
+      <label class="field">
+        <span>Last used <small class="text-ink3">(optional)</small></span>
+        <input type="date" formControlName="lastUsedOn" />
+      </label>
+    </div>
+    @if (formError(); as err) {
+      <p role="alert" class="pill pill-crit mt-3 mb-0">{{ err }}</p>
+    }
+    <div class="flex gap-2 mt-4">
+      <button type="submit" class="btn btn-primary" [disabled]="saving()">{{ saving() ? 'SAVING…' : 'SAVE' }}</button>
+      <button type="button" class="btn" (click)="closeForm()">Close</button>
+    </div>
+  </form>
+}
+
+<section class="card" aria-label="Subscriptions">
+  <div class="overflow-x-auto">
+    <table class="w-full border-collapse text-sm">
+      <thead>
+        <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Vendor</th>
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold text-right">Price</th>
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold text-right">Per month</th>
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Next bill</th>
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Last used</th>
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (s of subscriptions(); track s.id) {
+          <tr [class.opacity-60]="s.status === 'Cancelled'">
+            <td class="px-2 py-2.5 border-b border-line">
+              <span class="font-semibold">{{ s.vendor }}</span>
+              @if (s.plan) { <span class="text-ink3"> · {{ s.plan }}</span> }
+              @if (s.status === 'Cancelled') { <span class="pill pill-idle ml-2">cancelled</span> }
+            </td>
+            <td class="px-2 py-2.5 border-b border-line text-right tabular-nums">{{ formatCents(s.priceCents) }}<span class="text-ink3">{{ cycleShort[s.billingCycle] }}</span></td>
+            <td class="px-2 py-2.5 border-b border-line text-right tabular-nums">{{ formatCents(s.monthlyCostCents) }}</td>
+            <td class="px-2 py-2.5 border-b border-line">{{ formatDay(s.nextBillDate) }}</td>
+            <td class="px-2 py-2.5 border-b border-line text-ink2">{{ formatDay(s.lastUsedOn) }}</td>
+            <td class="px-2 py-2 border-b border-line text-right whitespace-nowrap">
+              @if (s.status === 'Active') {
+                @if (confirmingCancel() === s.id) {
+                  <span class="text-xs text-ink2 mr-2">Cancel {{ s.vendor }}?</span>
+                  <button type="button" class="btn !border-pink" (click)="cancel(s)">Yes, cancel</button>
+                  <button type="button" class="btn ml-1" (click)="confirmingCancel.set(null)">No</button>
+                } @else {
+                  <button type="button" class="btn" (click)="startEdit(s)" [attr.aria-label]="'Edit ' + s.vendor">Edit</button>
+                  <button type="button" class="btn ml-1" (click)="confirmingCancel.set(s.id)" [attr.aria-label]="'Cancel ' + s.vendor">Cancel</button>
+                }
+              }
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="6" class="px-2 py-3 text-ink3">
+              @if (loading()) { Loading… } @else { No subscriptions yet. Add the first one. }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>
