@@ -1,10 +1,13 @@
 using System.Text.Json.Serialization;
+using CoinOp.Contracts.Subscriptions;
 using CoinOp.SharedKernel.Tenancy;
 using Marten;
+using Marten.Metadata;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
+using Wolverine;
 
 namespace CoinOp.Subscriptions;
 
@@ -15,13 +18,14 @@ public sealed partial class SubscriptionsModule
     {
         opts.Schema.For<Subscription>()
             .Identity(x => x.Id)
-            .Index(x => x.EntityId);
+            .Index(x => x.EntityId)
+            .Index(x => x.NextBillDate);
     }
 
     static partial void MapRoutes(RouteGroupBuilder group)
     {
         group.MapGet("/", async Task<Results<Ok<List<SubscriptionResponse>>, ProblemHttpResult>> (
-            Guid entityId, bool? includeCancelled, ICurrentUser user, ISubscriptionsStore store, CancellationToken ct) =>
+            Guid entityId, bool? includeCancelled, ICurrentUser user, ISubscriptionsStore store, TimeProvider clock, CancellationToken ct) =>
         {
             if (!user.CanAccess(new EntityId(entityId))) return NotYourPlayer();
 
@@ -29,23 +33,24 @@ public sealed partial class SubscriptionsModule
             // Status is filtered here, not in SQL: the enums are stored as strings (their JsonConverter),
             // while Marten's LINQ would compare them as integers. One entity's list is small.
             var list = await session.Query<Subscription>().Where(s => s.EntityId == entityId).ToListAsync(ct);
+            var today = Today(clock);
             return TypedResults.Ok(list
                 .Where(s => includeCancelled == true || s.Status == SubscriptionStatus.Active)
                 .OrderBy(s => s.Status)
                 .ThenBy(s => s.NextBillDate)
                 .ThenBy(s => s.Vendor, StringComparer.OrdinalIgnoreCase)
-                .Select(SubscriptionResponse.From)
+                .Select(s => SubscriptionResponse.From(s, today))
                 .ToList());
         }).WithName("ListSubscriptions");
 
         group.MapGet("/{id:guid}", async Task<Results<Ok<SubscriptionResponse>, NotFound>> (
-            Guid id, ICurrentUser user, ISubscriptionsStore store, CancellationToken ct) =>
+            Guid id, ICurrentUser user, ISubscriptionsStore store, TimeProvider clock, CancellationToken ct) =>
         {
             await using var session = store.QuerySession(user.TenantId.Value);
             var subscription = await session.LoadAsync<Subscription>(id, ct);
             return subscription is null || !user.CanAccess(new EntityId(subscription.EntityId))
                 ? TypedResults.NotFound()
-                : TypedResults.Ok(SubscriptionResponse.From(subscription));
+                : TypedResults.Ok(SubscriptionResponse.From(subscription, Today(clock)));
         }).WithName("GetSubscription");
 
         group.MapPost("/", async Task<Results<Created<SubscriptionResponse>, ValidationProblem, ProblemHttpResult>> (
@@ -68,7 +73,7 @@ public sealed partial class SubscriptionsModule
             session.Store(subscription);
             await session.SaveChangesAsync(ct);
 
-            return TypedResults.Created($"/api/subscriptions/{subscription.Id}", SubscriptionResponse.From(subscription));
+            return TypedResults.Created($"/api/subscriptions/{subscription.Id}", SubscriptionResponse.From(subscription, Today(clock)));
         }).WithName("CreateSubscription");
 
         group.MapPut("/{id:guid}", async Task<Results<Ok<SubscriptionResponse>, NotFound, ValidationProblem>> (
@@ -85,23 +90,40 @@ public sealed partial class SubscriptionsModule
             session.Store(subscription);
             await session.SaveChangesAsync(ct);
 
-            return TypedResults.Ok(SubscriptionResponse.From(subscription));
+            return TypedResults.Ok(SubscriptionResponse.From(subscription, Today(clock)));
         }).WithName("UpdateSubscription");
 
-        group.MapPost("/{id:guid}/cancel", async Task<Results<Ok<SubscriptionResponse>, NotFound>> (
+        // Review of a drained life, "keep it": the 60-day clock starts again from today.
+        group.MapPost("/{id:guid}/keep", async Task<Results<Ok<SubscriptionResponse>, NotFound, ProblemHttpResult>> (
             Guid id, ICurrentUser user, ISubscriptionsStore store, TimeProvider clock, CancellationToken ct) =>
         {
             await using var session = store.LightweightSession(user.TenantId.Value);
             var subscription = await session.LoadAsync<Subscription>(id, ct);
             if (subscription is null || !user.CanAccess(new EntityId(subscription.EntityId))) return TypedResults.NotFound();
+            if (subscription.Status != SubscriptionStatus.Active)
+                return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "A cancelled subscription can't be kept.");
 
-            subscription.Cancel(clock.GetUtcNow());
+            var today = Today(clock);
+            subscription.Keep(today, clock.GetUtcNow());
             session.Store(subscription);
             await session.SaveChangesAsync(ct);
 
-            return TypedResults.Ok(SubscriptionResponse.From(subscription));
+            return TypedResults.Ok(SubscriptionResponse.From(subscription, today));
+        }).WithName("KeepSubscription");
+
+        // Review "cancel it" (or a plain cancel). Runs as a Wolverine command so SubscriptionCancelled
+        // is stored in the same transaction as the change (transactional outbox).
+        group.MapPost("/{id:guid}/cancel", async Task<Results<Ok<SubscriptionResponse>, NotFound>> (
+            Guid id, ICurrentUser user, IMessageBus bus, CancellationToken ct) =>
+        {
+            var command = new CancelSubscription(id, [.. user.Entities.Select(e => e.Id.Value)]);
+            var result = await bus.InvokeForTenantAsync<CancelSubscriptionResult>(user.TenantId.Value, command, ct);
+            return result.Subscription is null ? TypedResults.NotFound() : TypedResults.Ok(result.Subscription);
         }).WithName("CancelSubscription");
     }
+
+    /// <summary>The owner's calendar day. Drained and renewal rules count whole local days.</summary>
+    internal static DateOnly Today(TimeProvider clock) => DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
 
     private static ProblemHttpResult NotYourPlayer() =>
         TypedResults.Problem(statusCode: StatusCodes.Status403Forbidden, title: "That player is not on this account.");
@@ -158,17 +180,23 @@ public sealed record SubscriptionResponse(
     DateOnly NextBillDate,
     DateOnly? LastUsedOn,
     SubscriptionStatus Status,
-    DateTimeOffset? CancelledAt)
+    DateTimeOffset? CancelledAt,
+    DateOnly? ReviewedOn,
+    bool Drained,
+    DateOnly? DrainsOn)
 {
-    public static SubscriptionResponse From(Subscription s) => new(
+    public static SubscriptionResponse From(Subscription s, DateOnly today) => new(
         s.Id, s.EntityId, s.Vendor, s.Plan, s.PriceCents, s.Currency, s.BillingCycle, s.MonthlyCostCents,
-        s.NextBillDate, s.LastUsedOn, s.Status, s.CancelledAt);
+        s.NextBillDate, s.LastUsedOn, s.Status, s.CancelledAt, s.ReviewedOn,
+        s.IsDrained(today), s.Status == SubscriptionStatus.Active ? s.DrainsOn : null);
 }
 
 /// <summary>A recurring charge. Prices are whole cents; never floating point.</summary>
-public sealed class Subscription
+public sealed class Subscription : ITenanted
 {
     public Guid Id { get; set; }
+    /// <summary>Filled in by Marten (conjoined tenancy); lets the renewal check run across accounts.</summary>
+    public string? TenantId { get; set; }
     public Guid EntityId { get; set; }
     public string Vendor { get; set; } = "";
     public string? Plan { get; set; }
@@ -181,6 +209,29 @@ public sealed class Subscription
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? CancelledAt { get; set; }
+    /// <summary>Last "keep it" review of a drained life.</summary>
+    public DateOnly? ReviewedOn { get; set; }
+    /// <summary>The bill date RenewalDue was last published for, so each bill is noticed once.</summary>
+    public DateOnly? RenewalNoticeSentFor { get; set; }
+
+    /// <summary>
+    /// The latest sign it is still wanted: the later of last used and last kept. With no last-used day,
+    /// the day it was added stands in for it.
+    /// </summary>
+    public DateOnly LastSignOfLife
+    {
+        get
+        {
+            var used = LastUsedOn ?? DateOnly.FromDateTime(CreatedAt.UtcDateTime);
+            return ReviewedOn is { } kept && kept > used ? kept : used;
+        }
+    }
+
+    /// <summary>The day it loses a life if nothing changes.</summary>
+    public DateOnly DrainsOn => LastSignOfLife.AddDays(SubscriptionRules.DrainedAfterDays);
+
+    /// <summary>Unused for <see cref="SubscriptionRules.DrainedAfterDays"/> days and not reviewed since.</summary>
+    public bool IsDrained(DateOnly today) => Status == SubscriptionStatus.Active && today >= DrainsOn;
 
     /// <summary>The price spread over a month, rounded to the nearest cent, for totals.</summary>
     public long MonthlyCostCents => BillingCycle switch
@@ -203,12 +254,19 @@ public sealed class Subscription
         UpdatedAt = now;
     }
 
-    /// <summary>Cancelling twice keeps the first cancellation time.</summary>
-    public void Cancel(DateTimeOffset now)
+    /// <summary>Cancelling twice keeps the first cancellation time. True only the first time.</summary>
+    public bool Cancel(DateTimeOffset now)
     {
-        if (Status == SubscriptionStatus.Cancelled) return;
+        if (Status == SubscriptionStatus.Cancelled) return false;
         Status = SubscriptionStatus.Cancelled;
         CancelledAt = now;
+        UpdatedAt = now;
+        return true;
+    }
+
+    public void Keep(DateOnly today, DateTimeOffset now)
+    {
+        ReviewedOn = today;
         UpdatedAt = now;
     }
 }

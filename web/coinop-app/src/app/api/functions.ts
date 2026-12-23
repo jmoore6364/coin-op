@@ -19,6 +19,8 @@ export type { GetSubscription$Params as GetSubscription$Params } from './fn/subs
 export { getSubscription as getSubscription } from './fn/subscriptions/get-subscription';
 export type { UpdateSubscription$Params as UpdateSubscription$Params } from './fn/subscriptions/update-subscription';
 export { updateSubscription as updateSubscription } from './fn/subscriptions/update-subscription';
+export type { KeepSubscription$Params as KeepSubscription$Params } from './fn/subscriptions/keep-subscription';
+export { keepSubscription as keepSubscription } from './fn/subscriptions/keep-subscription';
 export type { CancelSubscription$Params as CancelSubscription$Params } from './fn/subscriptions/cancel-subscription';
 export { cancelSubscription as cancelSubscription } from './fn/subscriptions/cancel-subscription';
 export type { GetDocumentsStatus$Params as GetDocumentsStatus$Params } from './fn/documents/get-documents-status';

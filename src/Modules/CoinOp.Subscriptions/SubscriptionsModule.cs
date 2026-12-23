@@ -27,6 +27,11 @@ public sealed partial class SubscriptionsModule : IModule
             ModuleStore.ApplyDefaults(opts, configuration, Schema);
             Configure(opts);
         }).IntegrateWithWolverine();
+
+        services.AddScoped<RenewalSweep>();
+        // Tests turn the timer off and run the sweep themselves.
+        if (configuration.GetValue("CoinOp:Subscriptions:RenewalCheck", true))
+            services.AddHostedService<RenewalCheckService>();
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)

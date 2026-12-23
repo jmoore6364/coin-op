@@ -7,6 +7,8 @@ export interface SubscriptionResponse {
   billingCycle: BillingCycle;
   cancelledAt: (string | null);
   currency: string;
+  drained: boolean;
+  drainsOn: (string | null);
   entityId: string;
   id: string;
   lastUsedOn: (string | null);
@@ -14,6 +16,7 @@ export interface SubscriptionResponse {
   nextBillDate: string;
   plan: (string | null);
   priceCents: number;
+  reviewedOn: (string | null);
   status: SubscriptionStatus;
   vendor: string;
 }

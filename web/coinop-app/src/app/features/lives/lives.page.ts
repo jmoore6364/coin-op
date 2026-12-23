@@ -3,6 +3,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Api } from '../../api/api';
 import { cancelSubscription } from '../../api/fn/subscriptions/cancel-subscription';
 import { createSubscription } from '../../api/fn/subscriptions/create-subscription';
+import { keepSubscription } from '../../api/fn/subscriptions/keep-subscription';
 import { listSubscriptions } from '../../api/fn/subscriptions/list-subscriptions';
 import { updateSubscription } from '../../api/fn/subscriptions/update-subscription';
 import { BillingCycle } from '../../api/models/billing-cycle';
@@ -44,6 +45,7 @@ export class LivesPage {
   protected readonly formError = signal<string | null>(null);
 
   protected readonly active = computed(() => this.subscriptions().filter((s) => s.status === 'Active'));
+  protected readonly drained = computed(() => this.active().filter((s) => s.drained));
   protected readonly monthlyTotal = computed(() => this.active().reduce((sum, s) => sum + s.monthlyCostCents, 0));
 
   protected readonly form = this.fb.nonNullable.group({
@@ -151,6 +153,16 @@ export class LivesPage {
       await this.reload();
     } catch {
       this.error.set(`Could not cancel ${s.vendor}.`);
+    }
+  }
+
+  /** Review of a drained life: keep it, and the 60-day clock starts again. */
+  protected async keep(s: SubscriptionResponse): Promise<void> {
+    try {
+      await this.api.invoke(keepSubscription, { id: s.id });
+      await this.reload();
+    } catch {
+      this.error.set(`Could not keep ${s.vendor}.`);
     }
   }
 

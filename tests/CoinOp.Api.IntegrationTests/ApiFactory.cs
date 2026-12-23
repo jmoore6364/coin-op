@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Testcontainers.PostgreSql;
 using Wolverine;
 
@@ -10,6 +11,9 @@ namespace CoinOp.Api.IntegrationTests;
 public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+
+    /// <summary>The running host, for Wolverine message tracking.</summary>
+    public IHost Host { get; private set; } = null!;
 
     public async ValueTask InitializeAsync()
     {
@@ -27,7 +31,15 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseEnvironment("Development");
         // Tests use the committed sample data, never the owner's appsettings.Local.json.
         builder.UseSetting("CoinOp:IgnoreLocalSettings", "true");
+        // Tests run the renewal sweep themselves instead of on a timer.
+        builder.UseSetting("CoinOp:Subscriptions:RenewalCheck", "false");
         builder.ConfigureServices(services => services.DisableAllExternalWolverineTransports());
+    }
+
+    protected override IHost CreateHost(IHostBuilder builder)
+    {
+        Host = base.CreateHost(builder);
+        return Host;
     }
 
     public override async ValueTask DisposeAsync()

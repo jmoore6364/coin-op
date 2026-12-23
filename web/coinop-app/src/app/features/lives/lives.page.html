@@ -1,11 +1,14 @@
 <h2 class="page-title">{{ session.label(item).toUpperCase() }}</h2>
 <p class="text-ink2 mb-5">
-  Every recurring charge
-  @if (session.activeEntity(); as player) { for {{ player.name }} }.
+  Every recurring charge{{ session.activeEntity() ? ' for ' + session.activeEntity()!.name : '' }}.
 </p>
 
 <div class="flex flex-wrap items-center gap-6 mb-5 text-[13px] text-ink2" aria-label="Subscription totals">
   <span>Active <b class="font-pixel text-xs text-ink ml-1.5" data-testid="active-count">{{ active().length }}</b></span>
+  <span>
+    {{ session.arcadeMode() ? 'Drained' : 'Unused 60+ days' }}
+    <b class="font-pixel text-xs ml-1.5" [class.text-pink]="drained().length > 0" [class.text-ink]="drained().length === 0" data-testid="drained-count">{{ drained().length }}</b>
+  </span>
   <span>Per month <b class="font-pixel text-xs text-gold ml-1.5" data-testid="monthly-total">{{ formatCents(monthlyTotal()) }}</b></span>
   <span>Per year <b class="font-pixel text-xs text-ink ml-1.5">{{ formatCents(monthlyTotal() * 12) }}</b></span>
   <span class="flex-1"></span>
@@ -65,15 +68,16 @@
 
 <section class="card" aria-label="Subscriptions">
   <div class="overflow-x-auto">
-    <table class="w-full border-collapse text-sm">
+    <!-- Fixed layout: column widths come from the headers, so badges and buttons never move the columns. -->
+    <table class="w-full min-w-[52rem] table-fixed border-collapse text-sm">
       <thead>
         <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
           <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Vendor</th>
-          <th class="px-2 py-1.5 border-b-2 border-line font-semibold text-right">Price</th>
-          <th class="px-2 py-1.5 border-b-2 border-line font-semibold text-right">Per month</th>
-          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Next bill</th>
-          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Last used</th>
-          <th class="px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Price</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Per month</th>
+          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Next bill</th>
+          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Last used</th>
+          <th class="w-60 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>
@@ -83,6 +87,9 @@
               <span class="font-semibold">{{ s.vendor }}</span>
               @if (s.plan) { <span class="text-ink3"> · {{ s.plan }}</span> }
               @if (s.status === 'Cancelled') { <span class="pill pill-idle ml-2">cancelled</span> }
+              @if (s.drained) {
+                <span class="pill pill-crit ml-2" title="Not used for 60 days. Keep it or cancel it.">{{ session.arcadeMode() ? 'DRAINED' : 'unused 60+ days' }}</span>
+              }
             </td>
             <td class="px-2 py-2.5 border-b border-line text-right tabular-nums">{{ formatCents(s.priceCents) }}<span class="text-ink3">{{ cycleShort[s.billingCycle] }}</span></td>
             <td class="px-2 py-2.5 border-b border-line text-right tabular-nums">{{ formatCents(s.monthlyCostCents) }}</td>
@@ -91,10 +98,12 @@
             <td class="px-2 py-2 border-b border-line text-right whitespace-nowrap">
               @if (s.status === 'Active') {
                 @if (confirmingCancel() === s.id) {
-                  <span class="text-xs text-ink2 mr-2">Cancel {{ s.vendor }}?</span>
+                  <span class="text-xs text-ink2 mr-2">Cancel it?</span>
                   <button type="button" class="btn !border-pink" (click)="cancel(s)">Yes, cancel</button>
                   <button type="button" class="btn ml-1" (click)="confirmingCancel.set(null)">No</button>
                 } @else {
+                  <!-- Always laid out so the columns don't shift when a life drains or is kept; hidden (and out of the tab order) unless drained. -->
+                  <button type="button" class="btn mr-1" [class.invisible]="!s.drained" [disabled]="!s.drained" (click)="keep(s)" [attr.aria-label]="'Keep ' + s.vendor">Keep</button>
                   <button type="button" class="btn" (click)="startEdit(s)" [attr.aria-label]="'Edit ' + s.vendor">Edit</button>
                   <button type="button" class="btn ml-1" (click)="confirmingCancel.set(s.id)" [attr.aria-label]="'Cancel ' + s.vendor">Cancel</button>
                 }

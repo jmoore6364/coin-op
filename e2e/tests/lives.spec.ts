@@ -6,6 +6,7 @@ test('add, edit and cancel a subscription', async ({ page }) => {
   const vendor = `E2E Streaming ${Date.now()}`;
   await page.goto('/lives');
   await expect(page.getByRole('heading', { level: 2 })).toHaveText(/LIVES|SUBSCRIPTIONS/);
+  await expect(page.getByText('Every recurring charge for Acme LLC.', { exact: true })).toBeVisible();
 
   const table = page.getByRole('region', { name: 'Subscriptions' });
   const row = table.getByRole('row').filter({ hasText: vendor });
@@ -52,4 +53,46 @@ test('add, edit and cancel a subscription', async ({ page }) => {
 
   await page.getByLabel('Show cancelled').check();
   await expect(row).toContainText('cancelled');
+});
+
+// Drained life (#8): unused for 60 days, it shows as drained until kept or cancelled.
+
+function isoDay(daysFromToday: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + daysFromToday);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+test('an unused subscription drains a life until it is kept', async ({ page }) => {
+  const vendor = `E2E Gym ${Date.now()}`;
+  await page.goto('/lives');
+
+  const row = page.getByRole('region', { name: 'Subscriptions' }).getByRole('row').filter({ hasText: vendor });
+  const drainedCount = page.getByTestId('drained-count');
+  const before = Number(await drainedCount.textContent());
+
+  await page.getByRole('button', { name: /EXTRA LIFE|ADD/ }).click();
+  const form = page.getByRole('form', { name: 'Add a subscription' });
+  await form.getByLabel('Vendor').fill(vendor);
+  await form.getByLabel('Price (USD)').fill('40');
+  await form.getByLabel('Next bill').fill(isoDay(20));
+  await form.getByLabel('Last used').fill(isoDay(-90));
+  await form.getByRole('button', { name: 'SAVE' }).click();
+
+  await expect(row).toContainText(/DRAINED|unused 60\+ days/);
+  await expect(drainedCount).toHaveText(String(before + 1));
+
+  // Keep it: the badge goes and the Keep button with it, without the columns moving.
+  const nextBillHeader = page.getByRole('columnheader', { name: 'Next bill' });
+  const columnBefore = await nextBillHeader.boundingBox();
+  await row.getByRole('button', { name: `Keep ${vendor}` }).click();
+  await expect(row).not.toContainText(/DRAINED|unused 60\+ days/);
+  await expect(row.getByRole('button', { name: `Keep ${vendor}` })).toHaveCount(0);
+  await expect(drainedCount).toHaveText(String(before));
+  expect(await nextBillHeader.boundingBox()).toEqual(columnBefore);
+
+  // Clean up.
+  await row.getByRole('button', { name: `Cancel ${vendor}` }).click();
+  await row.getByRole('button', { name: 'Yes, cancel' }).click();
+  await expect(row).toHaveCount(0);
 });
