@@ -1,7 +1,20 @@
 <h2 class="page-title">{{ session.label(item).toUpperCase() }}</h2>
-<p class="text-ink2 mb-5">
-  Every recurring charge{{ session.activeEntity() ? ' for ' + session.activeEntity()!.name : '' }}.
+<p class="text-ink2 mb-4">
+  @if (allPlayers()) {
+    Every recurring charge for all players. Money totals stay per player.
+  } @else {
+    Every recurring charge{{ session.activeEntity() ? ' for ' + session.activeEntity()!.name : '' }}.
+  }
 </p>
+
+<div class="flex gap-0 mb-5" role="group" aria-label="Whose subscriptions">
+  <button type="button" class="btn aria-pressed:relative aria-pressed:z-10 aria-pressed:border-gold aria-pressed:text-gold" [attr.aria-pressed]="!allPlayers()" (click)="allPlayers.set(false)" [disabled]="!session.activeEntity()">
+    {{ session.activeEntity()?.name ?? 'This player' }}
+  </button>
+  <button type="button" class="btn -ml-0.5 aria-pressed:relative aria-pressed:z-10 aria-pressed:border-gold aria-pressed:text-gold" [attr.aria-pressed]="allPlayers()" (click)="allPlayers.set(true)" [disabled]="!session.activeEntity()">
+    {{ session.arcadeMode() ? 'ALL PLAYERS' : 'All' }}
+  </button>
+</div>
 
 <div class="flex flex-wrap items-center gap-6 mb-5 text-[13px] text-ink2" aria-label="Subscription totals">
   <span>Active <b class="font-pixel text-xs text-ink ml-1.5" data-testid="active-count">{{ active().length }}</b></span>
@@ -9,8 +22,15 @@
     {{ session.arcadeMode() ? 'Drained' : 'Unused 60+ days' }}
     <b class="font-pixel text-xs ml-1.5" [class.text-pink]="drained().length > 0" [class.text-ink]="drained().length === 0" data-testid="drained-count">{{ drained().length }}</b>
   </span>
-  <span>Per month <b class="font-pixel text-xs text-gold ml-1.5" data-testid="monthly-total">{{ formatCents(monthlyTotal()) }}</b></span>
-  <span>Per year <b class="font-pixel text-xs text-ink ml-1.5">{{ formatCents(monthlyTotal() * 12) }}</b></span>
+  @if (allPlayers()) {
+    <!-- One total per player: money never mixes between players, so there is no combined figure. -->
+    @for (t of perPlayer(); track t.entity.id) {
+      <span>{{ t.entity.name }} per month <b class="font-pixel text-xs text-gold ml-1.5" [attr.data-testid]="'monthly-total-' + t.entity.id">{{ formatCents(t.monthlyCents) }}</b></span>
+    }
+  } @else {
+    <span>Per month <b class="font-pixel text-xs text-gold ml-1.5" data-testid="monthly-total">{{ formatCents(monthlyTotal()) }}</b></span>
+    <span>Per year <b class="font-pixel text-xs text-ink ml-1.5">{{ formatCents(monthlyTotal() * 12) }}</b></span>
+  }
   <span class="flex-1"></span>
   <label class="flex items-center gap-2 cursor-pointer">
     <input type="checkbox" class="accent-gold size-4" [checked]="showCancelled()" (change)="showCancelled.set($any($event.target).checked)" />
@@ -29,6 +49,14 @@
   <form class="card mb-4 max-w-3xl" [formGroup]="form" (ngSubmit)="save()" aria-labelledby="sub-form-h" novalidate>
     <h3 id="sub-form-h" class="m-0 mb-3 text-base font-bold">{{ editing() === 'new' ? 'Add a subscription' : 'Edit subscription' }}</h3>
     <div class="grid gap-3 sm:grid-cols-2">
+      @if (allPlayers() && editing() === 'new') {
+        <label class="field sm:col-span-2">
+          <span>Player</span>
+          <select formControlName="entityId">
+            @for (e of session.entities(); track e.id) { <option [value]="e.id">{{ e.name }}</option> }
+          </select>
+        </label>
+      }
       <label class="field">
         <span>Vendor</span>
         <input formControlName="vendor" autocomplete="off" [attr.aria-invalid]="invalid('vendor')" />
@@ -69,10 +97,11 @@
 <section class="card" aria-label="Subscriptions">
   <div class="overflow-x-auto">
     <!-- Fixed layout: column widths come from the headers, so badges and buttons never move the columns. -->
-    <table class="w-full min-w-[52rem] table-fixed border-collapse text-sm">
+    <table class="w-full table-fixed min-w-[60rem] border-collapse text-sm">
       <thead>
         <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
           <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Vendor</th>
+          @if (allPlayers()) { <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Player</th> }
           <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Price</th>
           <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Per month</th>
           <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Next bill</th>
@@ -91,6 +120,7 @@
                 <span class="pill pill-crit ml-2" title="Not used for 60 days. Keep it or cancel it.">{{ session.arcadeMode() ? 'DRAINED' : 'unused 60+ days' }}</span>
               }
             </td>
+            @if (allPlayers()) { <td class="px-2 py-2.5 border-b border-line text-ink2">{{ playerName(s.entityId) }}</td> }
             <td class="px-2 py-2.5 border-b border-line text-right tabular-nums">{{ formatCents(s.priceCents) }}<span class="text-ink3">{{ cycleShort[s.billingCycle] }}</span></td>
             <td class="px-2 py-2.5 border-b border-line text-right tabular-nums">{{ formatCents(s.monthlyCostCents) }}</td>
             <td class="px-2 py-2.5 border-b border-line">{{ formatDay(s.nextBillDate) }}</td>
@@ -112,7 +142,7 @@
           </tr>
         } @empty {
           <tr>
-            <td colspan="6" class="px-2 py-3 text-ink3">
+            <td [attr.colspan]="allPlayers() ? 7 : 6" class="px-2 py-3 text-ink3">
               @if (loading()) { Loading… } @else { No subscriptions yet. Add the first one. }
             </td>
           </tr>

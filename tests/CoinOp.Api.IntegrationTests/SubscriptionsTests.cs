@@ -46,6 +46,25 @@ public sealed class SubscriptionsTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Without_an_entity_lists_every_entity_on_the_account_by_next_bill()
+    {
+        var tag = Guid.NewGuid().ToString("N");
+        var later = await Create(Business, Details($"Later {tag}") with { NextBillDate = new DateOnly(2027, 2, 1) });
+        var sooner = await Create(Personal, Details($"Sooner {tag}") with { NextBillDate = new DateOnly(2027, 1, 2) });
+        var cancelled = await Create(Personal, Details($"Gone {tag}"));
+        (await _client.PostAsync($"/api/subscriptions/{cancelled.Id}/cancel", null, Ct)).EnsureSuccessStatusCode();
+
+        var all = (await _client.GetFromJsonAsync<List<SubscriptionResponse>>("/api/subscriptions", Ct))!
+            .Where(s => s.Vendor.EndsWith(tag)).ToList();
+
+        all.Select(s => s.Id).ShouldBe([sooner.Id, later.Id]);
+        all.Select(s => s.EntityId).ShouldBe([Personal, Business]);
+
+        var withCancelled = await _client.GetFromJsonAsync<List<SubscriptionResponse>>("/api/subscriptions?includeCancelled=true", Ct);
+        withCancelled!.ShouldContain(s => s.Id == cancelled.Id);
+    }
+
+    [Fact]
     public async Task Edits_a_subscription()
     {
         var created = await Create(Business, Details("Hosting"));

@@ -10,11 +10,11 @@ import { RequestBuilder } from '../../request-builder';
 import { SubscriptionResponse } from '../../models/subscription-response';
 
 export interface ListSubscriptions$Params {
-  entityId: string;
+  entityId?: string;
   includeCancelled?: boolean;
 }
 
-export function listSubscriptions(http: HttpClient, rootUrl: string, params: ListSubscriptions$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<SubscriptionResponse>>> {
+export function listSubscriptions(http: HttpClient, rootUrl: string, params?: ListSubscriptions$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<SubscriptionResponse>>> {
   const rb = new RequestBuilder(rootUrl, listSubscriptions.PATH, 'get');
   if (params) {
     rb.query('entityId', params.entityId, {});

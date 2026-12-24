@@ -12,11 +12,16 @@ import { SubscriptionResponse } from '../../api/models/subscription-response';
 import { NAV } from '../../core/nav';
 import { SessionStore } from '../../core/session.store';
 import { centsToInput, formatCents, formatDay, parseDollars, today } from './money';
+import { monthlyByEntity } from './totals';
 
 const CYCLES: readonly BillingCycle[] = ['Weekly', 'Monthly', 'Quarterly', 'Yearly'];
+const ALL_KEY = 'coinop.lives.allPlayers';
 const CYCLE_SHORT: Record<BillingCycle, string> = { Weekly: '/wk', Monthly: '/mo', Quarterly: '/qtr', Yearly: '/yr' };
 
-/** Lives (Subscriptions): every recurring charge for the selected player. */
+/**
+ * Lives (Subscriptions): every recurring charge for the selected player, or for all players at once.
+ * The All view combines lists and dates only; money totals stay per player.
+ */
 @Component({
   selector: 'co-lives-page',
   imports: [ReactiveFormsModule],
@@ -35,6 +40,8 @@ export class LivesPage {
 
   protected readonly subscriptions = signal<SubscriptionResponse[]>([]);
   protected readonly showCancelled = signal(false);
+  /** All players at once, instead of the selected one. Remembered between visits. */
+  protected readonly allPlayers = signal(localStorage.getItem(ALL_KEY) === 'true');
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
 
@@ -47,6 +54,9 @@ export class LivesPage {
   protected readonly active = computed(() => this.subscriptions().filter((s) => s.status === 'Active'));
   protected readonly drained = computed(() => this.active().filter((s) => s.drained));
   protected readonly monthlyTotal = computed(() => this.active().reduce((sum, s) => sum + s.monthlyCostCents, 0));
+  /** One monthly total per player for the All view. Never summed across players. */
+  protected readonly perPlayer = computed(() => monthlyByEntity(this.session.entities(), this.subscriptions()));
+  private readonly entityById = computed(() => new Map(this.session.entities().map((e) => [e.id, e])));
 
   protected readonly form = this.fb.nonNullable.group({
     vendor: ['', [Validators.required, Validators.maxLength(100)]],
@@ -55,22 +65,26 @@ export class LivesPage {
     billingCycle: ['Monthly' as BillingCycle, Validators.required],
     nextBillDate: [today(), Validators.required],
     lastUsedOn: [''],
+    entityId: [''],
   });
 
   constructor() {
-    // Reload whenever the player changes or cancelled ones are shown or hidden.
+    effect(() => localStorage.setItem(ALL_KEY, String(this.allPlayers())));
+    // Reload whenever the player or the All view changes, or cancelled ones are shown or hidden.
     effect(() => {
       const entity = this.session.activeEntity();
+      const all = this.allPlayers();
       const includeCancelled = this.showCancelled();
-      if (entity) void this.load(entity.id, includeCancelled);
+      if (entity) void this.load(all ? null : entity.id, includeCancelled);
     });
   }
 
-  private async load(entityId: string, includeCancelled: boolean): Promise<void> {
+  /** entityId null = every player on the account. */
+  private async load(entityId: string | null, includeCancelled: boolean): Promise<void> {
     this.loading.set(true);
     this.error.set(null);
     try {
-      this.subscriptions.set(await this.api.invoke(listSubscriptions, { entityId, includeCancelled }));
+      this.subscriptions.set(await this.api.invoke(listSubscriptions, entityId ? { entityId, includeCancelled } : { includeCancelled }));
     } catch {
       this.error.set('Could not load subscriptions.');
     } finally {
@@ -80,11 +94,23 @@ export class LivesPage {
 
   private reload(): Promise<void> {
     const entity = this.session.activeEntity();
-    return entity ? this.load(entity.id, this.showCancelled()) : Promise.resolve();
+    return entity ? this.load(this.allPlayers() ? null : entity.id, this.showCancelled()) : Promise.resolve();
+  }
+
+  protected playerName(entityId: string): string {
+    return this.entityById().get(entityId)?.name ?? 'Unknown player';
   }
 
   protected startAdd(): void {
-    this.form.reset({ vendor: '', plan: '', price: '', billingCycle: 'Monthly', nextBillDate: today(), lastUsedOn: '' });
+    this.form.reset({
+      vendor: '',
+      plan: '',
+      price: '',
+      billingCycle: 'Monthly',
+      nextBillDate: today(),
+      lastUsedOn: '',
+      entityId: this.session.activeEntity()?.id ?? '',
+    });
     this.formError.set(null);
     this.editing.set('new');
   }
@@ -97,6 +123,7 @@ export class LivesPage {
       billingCycle: s.billingCycle,
       nextBillDate: s.nextBillDate,
       lastUsedOn: s.lastUsedOn ?? '',
+      entityId: s.entityId,
     });
     this.formError.set(null);
     this.editing.set(s.id);
@@ -107,9 +134,8 @@ export class LivesPage {
   }
 
   protected async save(): Promise<void> {
-    const entity = this.session.activeEntity();
     const editing = this.editing();
-    if (!entity || !editing) return;
+    if (!editing) return;
 
     const v = this.form.getRawValue();
     const priceCents = parseDollars(v.price);
@@ -132,7 +158,10 @@ export class LivesPage {
     this.formError.set(null);
     try {
       if (editing === 'new') {
-        await this.api.invoke(createSubscription, { body: { entityId: entity.id, details } });
+        // In the All view the form names the player; otherwise it is the selected one.
+        const entityId = this.allPlayers() ? v.entityId : this.session.activeEntity()?.id;
+        if (!entityId) return;
+        await this.api.invoke(createSubscription, { body: { entityId, details } });
       } else {
         await this.api.invoke(updateSubscription, { id: editing, body: details });
       }

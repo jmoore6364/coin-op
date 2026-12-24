@@ -96,3 +96,47 @@ test('an unused subscription drains a life until it is kept', async ({ page }) =
   await row.getByRole('button', { name: 'Yes, cancel' }).click();
   await expect(row).toHaveCount(0);
 });
+
+// All view (#9): every player's subscriptions in one list, with money totals kept per player.
+
+test('the All view lists every player but never adds their money together', async ({ page }) => {
+  const vendor = `E2E Cloud ${Date.now()}`;
+  await page.goto('/lives');
+
+  const whose = page.getByRole('group', { name: 'Whose subscriptions' });
+  const row = page.getByRole('region', { name: 'Subscriptions' }).getByRole('row').filter({ hasText: vendor });
+
+  await whose.getByRole('button', { name: /ALL PLAYERS|All/ }).click();
+  await expect(page.getByText('Every recurring charge for all players. Money totals stay per player.')).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Player' })).toBeVisible();
+
+  // No combined figure: one monthly total per player, and no per-year total.
+  await expect(page.getByTestId('monthly-total')).toHaveCount(0);
+  await expect(page.getByText(/^Acme LLC per month/)).toBeVisible();
+  await expect(page.getByText(/^Personal per month/)).toBeVisible();
+  await expect(page.getByText(/^Per year/)).toHaveCount(0);
+
+  // Adding from the All view asks which player it belongs to.
+  await page.getByRole('button', { name: /EXTRA LIFE|ADD/ }).click();
+  const form = page.getByRole('form', { name: 'Add a subscription' });
+  await expect(form.getByLabel('Player')).toHaveValue('0b9f6a52-3c1d-4b8e-9a51-0c0f1e7d2a01');
+  await form.getByLabel('Player').selectOption({ label: 'Personal' });
+  await form.getByLabel('Vendor').fill(vendor);
+  await form.getByLabel('Price (USD)').fill('3');
+  await form.getByLabel('Next bill').fill('2027-04-01');
+  await form.getByRole('button', { name: 'SAVE' }).click();
+  await expect(row.getByRole('cell').nth(1)).toHaveText('Personal');
+
+  // Back on the business player it is not listed; the choice sticks across a reload.
+  await whose.getByRole('button', { name: 'Acme LLC' }).click();
+  await expect(page.getByRole('columnheader', { name: 'Player' })).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+  await whose.getByRole('button', { name: /ALL PLAYERS|All/ }).click();
+  await page.reload();
+  await expect(whose.getByRole('button', { name: /ALL PLAYERS|All/ })).toHaveAttribute('aria-pressed', 'true');
+
+  // Clean up.
+  await row.getByRole('button', { name: `Cancel ${vendor}` }).click();
+  await row.getByRole('button', { name: 'Yes, cancel' }).click();
+  await expect(row).toHaveCount(0);
+});

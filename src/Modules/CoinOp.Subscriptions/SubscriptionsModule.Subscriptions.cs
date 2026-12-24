@@ -25,14 +25,25 @@ public sealed partial class SubscriptionsModule
     static partial void MapRoutes(RouteGroupBuilder group)
     {
         group.MapGet("/", async Task<Results<Ok<List<SubscriptionResponse>>, ProblemHttpResult>> (
-            Guid entityId, bool? includeCancelled, ICurrentUser user, ISubscriptionsStore store, TimeProvider clock, CancellationToken ct) =>
+            Guid? entityId, bool? includeCancelled, ICurrentUser user, ISubscriptionsStore store, TimeProvider clock, CancellationToken ct) =>
         {
-            if (!user.CanAccess(new EntityId(entityId))) return NotYourPlayer();
+            // No entity = the "All" view: every entity on the account. Fine for subscriptions and their
+            // dates; money totals stay per entity (the client never adds them up across entities).
+            Guid[] entities;
+            if (entityId is { } one)
+            {
+                if (!user.CanAccess(new EntityId(one))) return NotYourPlayer();
+                entities = [one];
+            }
+            else
+            {
+                entities = [.. user.Entities.Select(e => e.Id.Value)];
+            }
 
             await using var session = store.QuerySession(user.TenantId.Value);
             // Status is filtered here, not in SQL: the enums are stored as strings (their JsonConverter),
-            // while Marten's LINQ would compare them as integers. One entity's list is small.
-            var list = await session.Query<Subscription>().Where(s => s.EntityId == entityId).ToListAsync(ct);
+            // while Marten's LINQ would compare them as integers. One account's list is small.
+            var list = await session.Query<Subscription>().Where(s => s.EntityId.IsOneOf(entities)).ToListAsync(ct);
             var today = Today(clock);
             return TypedResults.Ok(list
                 .Where(s => includeCancelled == true || s.Status == SubscriptionStatus.Active)
