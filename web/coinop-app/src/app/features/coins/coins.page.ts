@@ -12,6 +12,7 @@ import { AccountResponse } from '../../api/models/account-response';
 import { NAV } from '../../core/nav';
 import { SessionStore } from '../../core/session.store';
 import { KIND_LABEL, KINDS, masked, parseLast4 } from './accounts';
+import { StatementImport } from './statement-import';
 
 /**
  * Coins (Money): the bank and card accounts of the selected player. Always one player at a time:
@@ -19,7 +20,7 @@ import { KIND_LABEL, KINDS, masked, parseLast4 } from './accounts';
  */
 @Component({
   selector: 'co-coins-page',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, StatementImport],
   templateUrl: './coins.page.html',
 })
 export class CoinsPage {
@@ -40,6 +41,9 @@ export class CoinsPage {
   /** null = form closed, 'new' = adding, otherwise the id being edited. */
   protected readonly editing = signal<string | 'new' | null>(null);
   protected readonly confirmingClose = signal<string | null>(null);
+  /** The account a statement is being imported into. */
+  protected readonly importingId = signal<string | null>(null);
+  protected readonly importing = computed(() => this.open().find((a) => a.id === this.importingId()) ?? null);
   protected readonly saving = signal(false);
   protected readonly formError = signal<string | null>(null);
 
@@ -59,6 +63,7 @@ export class CoinsPage {
       this.session.activeEntity();
       this.editing.set(null);
       this.confirmingClose.set(null);
+      this.importingId.set(null);
     });
     effect(() => {
       const entity = this.session.activeEntity();

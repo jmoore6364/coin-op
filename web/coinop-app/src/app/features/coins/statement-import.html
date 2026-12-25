@@ -1,0 +1,145 @@
+<section class="card mb-4" [attr.aria-label]="'Import a statement into ' + account().name">
+  <div class="flex items-center gap-3 mb-3">
+    <h3 class="m-0 text-base font-bold">
+      {{ session.arcadeMode() ? 'Load coins into' : 'Import a statement into' }} {{ account().name }}
+    </h3>
+    <span class="flex-1"></span>
+    <button type="button" class="btn" (click)="closed.emit()">Close import</button>
+  </div>
+  <p class="text-ink2 text-[13px] mt-0 mb-3">
+    CSV or OFX/QFX. The file is read for its rows only and is not kept. Rows already imported are skipped,
+    and any long number in a description is cut to its last four digits.
+  </p>
+
+  <label class="field max-w-md mb-3">
+    <span>Statement file</span>
+    <input type="file" accept=".csv,.ofx,.qfx,text/csv" (change)="chooseFile($event)" />
+  </label>
+
+  @if (format(); as f) {
+    @if (content()) {
+      <p class="text-[13px] text-ink2 mb-3">Format: <b class="text-ink" data-testid="statement-format">{{ f === 'Ofx' ? 'OFX/QFX' : 'CSV' }}</b></p>
+    }
+  }
+
+  @if (format() === 'Csv' && content()) {
+    <fieldset class="border-2 border-line p-3 mb-3" [formGroup]="mapping">
+      <legend class="px-1 text-xs font-semibold text-ink2">CSV columns</legend>
+      <div class="grid gap-3 sm:grid-cols-3">
+        <label class="field">
+          <span>Column layout</span>
+          <select formControlName="preset" (change)="choosePreset($any($event.target).value)">
+            <option value="">Saved or custom</option>
+            @for (p of presets(); track p.id) { <option [value]="p.id">{{ p.name }}</option> }
+          </select>
+        </label>
+        <label class="field">
+          <span>Separator</span>
+          <select formControlName="delimiter">
+            @for (d of delimiters; track d.value) { <option [value]="d.value">{{ d.label }}</option> }
+          </select>
+        </label>
+        <label class="field">
+          <span>Lines to skip before the header</span>
+          <input type="number" min="0" max="50" formControlName="skipRows" />
+        </label>
+        <label class="field">
+          <span>Date column</span>
+          <input formControlName="dateColumn" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>Date format</span>
+          <input formControlName="dateFormat" autocomplete="off" placeholder="M/d/yyyy" />
+        </label>
+        <label class="field">
+          <span>Description column</span>
+          <input formControlName="descriptionColumn" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>Amounts</span>
+          <select formControlName="amountStyle">
+            <option value="SignedAmount">Signed amount</option>
+            <option value="DebitAndCredit">Debit and credit columns</option>
+          </select>
+        </label>
+        @if (mapping.controls.amountStyle.value === 'SignedAmount') {
+          <label class="field">
+            <span>Amount column</span>
+            <input formControlName="amountColumn" autocomplete="off" />
+          </label>
+          <label class="flex items-center gap-2 text-xs font-semibold text-ink2 cursor-pointer self-end min-h-10">
+            <input type="checkbox" class="accent-gold size-4" formControlName="chargesArePositive" />
+            Charges are positive (some card exports)
+          </label>
+        } @else {
+          <label class="field">
+            <span>Debit column (money out)</span>
+            <input formControlName="debitColumn" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span>Credit column (money in)</span>
+            <input formControlName="creditColumn" autocomplete="off" />
+          </label>
+        }
+        <label class="flex items-center gap-2 text-xs font-semibold text-ink2 cursor-pointer self-end min-h-10">
+          <input type="checkbox" class="accent-gold size-4" formControlName="hasHeader" />
+          First row is a header
+        </label>
+      </div>
+      <p class="text-[12px] text-ink3 mt-2 mb-0">Columns are header names, or column numbers (1, 2, 3…) when there is no header.</p>
+    </fieldset>
+  }
+
+  <div class="flex flex-wrap items-center gap-2 mb-3">
+    <button type="button" class="btn" (click)="runPreview()" [disabled]="!content() || busy()">PREVIEW</button>
+    <button type="button" class="btn btn-primary" (click)="runImport()" [disabled]="!canImport()">
+      IMPORT {{ preview()?.newCount ?? 0 }} {{ preview()?.newCount === 1 ? 'ROW' : 'ROWS' }}
+    </button>
+  </div>
+
+  @if (error(); as err) {
+    <p role="alert" class="pill pill-crit mb-3">{{ err }}</p>
+  }
+  @if (result(); as r) {
+    <p role="status" class="pill pill-good mb-3" data-testid="import-result">{{ r }}</p>
+  }
+
+  @if (preview(); as p) {
+    <div class="flex flex-wrap gap-6 mb-2 text-[13px] text-ink2" aria-label="Preview counts">
+      <span>New <b class="font-pixel text-xs text-ink ml-1.5" data-testid="preview-new">{{ p.newCount }}</b></span>
+      <span>Already imported <b class="font-pixel text-xs text-ink ml-1.5" data-testid="preview-skipped">{{ p.alreadyImportedCount }}</b></span>
+      <span>Unreadable <b class="font-pixel text-xs text-ink ml-1.5" data-testid="preview-problems">{{ p.problems.length }}</b></span>
+    </div>
+    @if (p.problems.length > 0) {
+      <ul class="text-[12px] text-crit mb-2 pl-4" aria-label="Unreadable lines">
+        @for (problem of p.problems; track $index) { <li>{{ problem.message }}</li> }
+      </ul>
+    }
+    <div class="overflow-x-auto max-h-96 overflow-y-auto">
+      <table class="w-full min-w-[40rem] table-fixed border-collapse text-sm" aria-label="Statement preview">
+        <thead>
+          <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
+            <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Date</th>
+            <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Description</th>
+            <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Amount</th>
+            <th class="w-36 px-2 py-1.5 border-b-2 border-line font-semibold">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of p.rows; track $index) {
+            <tr [class.opacity-60]="r.alreadyImported">
+              <td class="px-2 py-2 border-b border-line">{{ formatDay(r.postedOn) }}</td>
+              <td class="px-2 py-2 border-b border-line truncate" [title]="r.description">{{ r.description }}</td>
+              <td class="px-2 py-2 border-b border-line text-right tabular-nums" [class.text-good]="r.amountCents > 0">{{ formatCents(r.amountCents) }}</td>
+              <td class="px-2 py-2 border-b border-line">
+                @if (r.alreadyImported) { <span class="pill pill-idle">already imported</span> } @else { <span class="pill pill-good">new</span> }
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="4" class="px-2 py-3 text-ink3">No rows could be read.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>

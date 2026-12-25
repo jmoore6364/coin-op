@@ -69,6 +69,29 @@
         }
       }
     },
+    "/api/ledger/statement-presets": {
+      "get": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "ListCsvPresets",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CsvPreset"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ledger/accounts": {
       "get": {
         "tags": [
@@ -292,6 +315,148 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AccountResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/ledger/accounts/{id}/import-settings": {
+      "get": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "GetImportSettings",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportSettingsResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/ledger/accounts/{id}/statements/preview": {
+      "post": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "PreviewStatement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatementFileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/ledger/accounts/{id}/statements": {
+      "post": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "ImportStatement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatementFileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementImportResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
                 }
               }
             }
@@ -822,6 +987,95 @@
           }
         }
       },
+      "CsvAmountStyle": {
+        "enum": [
+          "SignedAmount",
+          "DebitAndCredit"
+        ]
+      },
+      "CsvMapping": {
+        "required": [
+          "dateColumn",
+          "dateFormat",
+          "descriptionColumn",
+          "amountStyle",
+          "amountColumn",
+          "debitColumn",
+          "creditColumn",
+          "chargesArePositive",
+          "skipRows",
+          "hasHeader",
+          "delimiter"
+        ],
+        "type": "object",
+        "properties": {
+          "dateColumn": {
+            "type": "string"
+          },
+          "dateFormat": {
+            "type": "string"
+          },
+          "descriptionColumn": {
+            "type": "string"
+          },
+          "amountStyle": {
+            "$ref": "#/components/schemas/CsvAmountStyle"
+          },
+          "amountColumn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "debitColumn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "creditColumn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "chargesArePositive": {
+            "type": "boolean"
+          },
+          "skipRows": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "hasHeader": {
+            "type": "boolean"
+          },
+          "delimiter": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "CsvPreset": {
+        "required": [
+          "id",
+          "name",
+          "mapping"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "mapping": {
+            "$ref": "#/components/schemas/CsvMapping"
+          }
+        }
+      },
       "EntityResponse": {
         "required": [
           "id",
@@ -888,6 +1142,24 @@
                 "type": "string"
               }
             }
+          }
+        }
+      },
+      "ImportSettingsResponse": {
+        "required": [
+          "csv"
+        ],
+        "type": "object",
+        "properties": {
+          "csv": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CsvMapping"
+              }
+            ]
           }
         }
       },
@@ -986,6 +1258,157 @@
           },
           "eventSourced": {
             "type": "boolean"
+          }
+        }
+      },
+      "PreviewRow": {
+        "required": [
+          "postedOn",
+          "description",
+          "amountCents",
+          "alreadyImported"
+        ],
+        "type": "object",
+        "properties": {
+          "postedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "description": {
+            "type": "string"
+          },
+          "amountCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "alreadyImported": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RowProblem": {
+        "required": [
+          "line",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "StatementFileRequest": {
+        "required": [
+          "fileName",
+          "content",
+          "format",
+          "csv"
+        ],
+        "type": "object",
+        "properties": {
+          "fileName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "content": {
+            "type": "string"
+          },
+          "format": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StatementFormat"
+              }
+            ]
+          },
+          "csv": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CsvMapping"
+              }
+            ]
+          }
+        }
+      },
+      "StatementFormat": {
+        "enum": [
+          "Csv",
+          "Ofx"
+        ]
+      },
+      "StatementImportResult": {
+        "required": [
+          "imported",
+          "skipped",
+          "unreadable",
+          "periods"
+        ],
+        "type": "object",
+        "properties": {
+          "imported": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unreadable": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "StatementPreview": {
+        "required": [
+          "format",
+          "rows",
+          "newCount",
+          "alreadyImportedCount",
+          "problems"
+        ],
+        "type": "object",
+        "properties": {
+          "format": {
+            "$ref": "#/components/schemas/StatementFormat"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreviewRow"
+            }
+          },
+          "newCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "alreadyImportedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowProblem"
+            }
           }
         }
       },

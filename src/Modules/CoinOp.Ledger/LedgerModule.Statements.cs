@@ -1,0 +1,214 @@
+using System.Security.Cryptography;
+using System.Text;
+using CoinOp.Ledger.Statements;
+using CoinOp.SharedKernel.Tenancy;
+using JasperFx.Events.Projections;
+using Marten;
+using JasperFx;
+using JasperFx.Events;
+using Marten.Metadata;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Routing;
+
+namespace CoinOp.Ledger;
+
+// Coins (#11): bank and card statement import. Rows go onto an account-period stream, one per account
+// per month with a deterministic id, as StatementImported events. The AccountPeriod snapshot (inline)
+// holds the rows and their hashes, so re-importing a file or an overlapping one skips what is already there.
+// The uploaded file itself is never stored: it may carry the full account number.
+public sealed partial class LedgerModule
+{
+    /// <summary>Statements are small; anything bigger is not a statement export.</summary>
+    internal const int MaxStatementChars = 2_000_000;
+
+    private static void ConfigureStatements(StoreOptions opts)
+    {
+        opts.Events.AddEventType<StatementImported>();
+        opts.Projections.Snapshot<AccountPeriod>(SnapshotLifecycle.Inline);
+        opts.Schema.For<AccountPeriod>().Index(x => x.AccountId);
+        opts.Schema.For<ImportSettings>().Identity(x => x.Id);
+    }
+
+    private static void MapStatementRoutes(RouteGroupBuilder group, RouteGroupBuilder accounts)
+    {
+        group.MapGet("/statement-presets", () => TypedResults.Ok(CsvPresets.All.ToList()))
+            .WithName("ListCsvPresets");
+
+        accounts.MapGet("/{id:guid}/import-settings", async Task<Results<Ok<ImportSettingsResponse>, NotFound>> (
+            Guid id, ICurrentUser user, ILedgerStore store, CancellationToken ct) =>
+        {
+            await using var session = store.QuerySession(user.TenantId.Value);
+            var account = await session.LoadAsync<Account>(id, ct);
+            if (account is null || !user.CanAccess(new EntityId(account.EntityId))) return TypedResults.NotFound();
+            var settings = await session.LoadAsync<ImportSettings>(id, ct);
+            return TypedResults.Ok(new ImportSettingsResponse(settings?.Csv));
+        }).WithName("GetImportSettings");
+
+        accounts.MapPost("/{id:guid}/statements/preview", async Task<Results<Ok<StatementPreview>, NotFound, ValidationProblem>> (
+            Guid id, StatementFileRequest request, ICurrentUser user, ILedgerStore store, CancellationToken ct) =>
+        {
+            await using var session = store.QuerySession(user.TenantId.Value);
+            var account = await session.LoadAsync<Account>(id, ct);
+            if (account is null || !user.CanAccess(new EntityId(account.EntityId))) return TypedResults.NotFound();
+            if (Read(request, account.Id) is not { } read) return TypedResults.ValidationProblem(ValidateStatement(request));
+
+            var existing = await ExistingHashes(session, account.Id, read.Rows, ct);
+            var rows = read.Rows
+                .Select(r => new PreviewRow(r.PostedOn, r.Description, r.AmountCents, existing.Contains(r.Hash)))
+                .ToList();
+            var already = rows.Count(r => r.AlreadyImported);
+            return TypedResults.Ok(new StatementPreview(read.Format, rows, rows.Count - already, already, read.Problems));
+        }).WithName("PreviewStatement");
+
+        accounts.MapPost("/{id:guid}/statements", async Task<Results<Ok<StatementImportResult>, NotFound, ValidationProblem, ProblemHttpResult>> (
+            Guid id, StatementFileRequest request, ICurrentUser user, ILedgerStore store, TimeProvider clock, CancellationToken ct) =>
+        {
+            await using var session = store.LightweightSession(user.TenantId.Value);
+            var account = await session.LoadAsync<Account>(id, ct);
+            if (account is null || !user.CanAccess(new EntityId(account.EntityId))) return TypedResults.NotFound();
+            if (account.Status == AccountStatus.Closed)
+                return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "Reopen the account before importing into it.");
+            if (Read(request, account.Id) is not { } read) return TypedResults.ValidationProblem(ValidateStatement(request));
+            if (read.Rows.Count == 0)
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["content"] = ["No rows could be read from the file. Check the column mapping."] });
+
+            var now = clock.GetUtcNow();
+            var imported = 0;
+            var periods = new List<string>();
+            foreach (var group in read.Rows.GroupBy(r => r.Period).OrderBy(g => g.Key))
+            {
+                var stream = await session.Events.FetchForWriting<AccountPeriod>(AccountPeriod.StreamId(account.Id, group.Key), ct);
+                var known = stream.Aggregate?.Hashes() ?? [];
+                var fresh = group.Where(r => !known.Contains(r.Hash))
+                    .Select(r => new StatementRow(r.PostedOn, r.Description, r.AmountCents, r.Hash))
+                    .ToList();
+                if (fresh.Count == 0) continue;
+
+                stream.AppendOne(new StatementImported(account.Id, account.EntityId, group.Key, read.Format, now, fresh));
+                imported += fresh.Count;
+                periods.Add(group.Key);
+            }
+
+            // The mapping that worked is remembered for this account's next CSV.
+            if (read.Format == StatementFormat.Csv && request.Csv is not null)
+                session.Store(new ImportSettings { Id = account.Id, EntityId = account.EntityId, Csv = request.Csv, UpdatedAt = now });
+
+            try
+            {
+                await session.SaveChangesAsync(ct);
+            }
+            catch (Exception e) when (e is ConcurrencyException or ExistingStreamIdCollisionException)
+            {
+                return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "Another import into this account finished first. Try again.");
+            }
+
+            return TypedResults.Ok(new StatementImportResult(imported, read.Rows.Count - imported, read.Problems.Count, periods));
+        }).WithName("ImportStatement");
+    }
+
+    private sealed record ReadStatement(StatementFormat Format, List<PreparedRow> Rows, List<RowProblem> Problems);
+
+    /// <summary>Parses, masks and hashes the file. Null when the request itself is invalid.</summary>
+    private static ReadStatement? Read(StatementFileRequest request, Guid accountId)
+    {
+        if (ValidateStatement(request).Count > 0) return null;
+        var importer = request.Format is { } f ? StatementImporters.For(f) : StatementImporters.Detect(request.FileName, request.Content);
+        var parsed = importer.Parse(request.Content, request.Csv);
+        return new ReadStatement(parsed.Format, StatementRows.Prepare(accountId, parsed.Rows), parsed.Problems);
+    }
+
+    internal static Dictionary<string, string[]> ValidateStatement(StatementFileRequest request)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrWhiteSpace(request.Content)) errors["content"] = ["Choose a statement file."];
+        else if (request.Content.Length > MaxStatementChars) errors["content"] = ["The file is too big for a statement (2 MB at most)."];
+        if (request.Format is { } f && !Enum.IsDefined(f)) errors["format"] = ["Pick CSV or OFX/QFX."];
+        if (errors.Count > 0) return errors;
+
+        var format = request.Format ?? StatementImporters.Detect(request.FileName, request.Content).Format;
+        if (format == StatementFormat.Csv)
+            foreach (var (key, value) in CsvStatementImporter.Validate(request.Csv)) errors[key] = value;
+        return errors;
+    }
+
+    private static async Task<HashSet<string>> ExistingHashes(IQuerySession session, Guid accountId, List<PreparedRow> rows, CancellationToken ct)
+    {
+        var ids = rows.Select(r => r.Period).Distinct().Select(p => AccountPeriod.StreamId(accountId, p)).ToArray();
+        if (ids.Length == 0) return [];
+        var periods = await session.LoadManyAsync<AccountPeriod>(ct, ids);
+        return [.. periods.SelectMany(p => p.Rows.Select(r => r.Hash))];
+    }
+}
+
+public sealed record StatementFileRequest(
+    // Only used to tell CSV from OFX/QFX. Never stored.
+    string? FileName,
+    string Content,
+    // Leave out to detect it from the file.
+    StatementFormat? Format,
+    CsvMapping? Csv);
+
+public sealed record PreviewRow(DateOnly PostedOn, string Description, long AmountCents, bool AlreadyImported);
+
+public sealed record StatementPreview(StatementFormat Format, List<PreviewRow> Rows, int NewCount, int AlreadyImportedCount, List<RowProblem> Problems);
+
+public sealed record StatementImportResult(int Imported, int Skipped, int Unreadable, List<string> Periods);
+
+public sealed record ImportSettingsResponse(CsvMapping? Csv);
+
+/// <summary>A row on an account statement. Negative cents = money out.</summary>
+public sealed record StatementRow(DateOnly PostedOn, string Description, long AmountCents, string Hash);
+
+/// <summary>Rows from one statement file landing in one account-month.</summary>
+public sealed record StatementImported(
+    Guid AccountId,
+    Guid EntityId,
+    string Period,
+    StatementFormat Source,
+    DateTimeOffset ImportedAt,
+    List<StatementRow> Rows);
+
+/// <summary>An account's month: the stream every statement row for that month is appended to.</summary>
+public sealed class AccountPeriod : ITenanted
+{
+    public Guid Id { get; set; }
+    public string? TenantId { get; set; }
+    public Guid AccountId { get; set; }
+    public Guid EntityId { get; set; }
+    /// <summary>yyyy-MM.</summary>
+    public string Period { get; set; } = "";
+    public List<StatementRow> Rows { get; set; } = [];
+
+    public void Apply(StatementImported e)
+    {
+        AccountId = e.AccountId;
+        EntityId = e.EntityId;
+        Period = e.Period;
+        Rows.AddRange(e.Rows);
+    }
+
+    public HashSet<string> Hashes() => [.. Rows.Select(r => r.Hash)];
+
+    /// <summary>The same account and month always give the same stream id.</summary>
+    public static Guid StreamId(Guid accountId, string period)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"coinop:ledger:account-period:{accountId:N}:{period}"));
+        var bytes = hash[..16];
+        bytes[6] = (byte)((bytes[6] & 0x0F) | 0x80); // version 8: name-based, custom hash
+        bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80); // RFC 4122 variant
+        return new Guid(bytes, bigEndian: true);
+    }
+}
+
+/// <summary>How to read an account's statement CSV, remembered from its last import.</summary>
+public sealed class ImportSettings : ITenanted
+{
+    /// <summary>The account id.</summary>
+    public Guid Id { get; set; }
+    public string? TenantId { get; set; }
+    public Guid EntityId { get; set; }
+    public CsvMapping? Csv { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}

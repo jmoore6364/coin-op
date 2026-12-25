@@ -20,6 +20,7 @@ public sealed partial class LedgerModule
         opts.Schema.For<Account>()
             .Identity(x => x.Id)
             .Index(x => x.EntityId);
+        ConfigureStatements(opts);
     }
 
     static partial void MapRoutes(RouteGroupBuilder group)
@@ -95,6 +96,8 @@ public sealed partial class LedgerModule
 
         accounts.MapPost("/{id:guid}/reopen", (Guid id, ICurrentUser user, ILedgerStore store, TimeProvider clock, CancellationToken ct) =>
             SetStatus(id, AccountStatus.Open, user, store, clock, ct)).WithName("ReopenAccount");
+
+        MapStatementRoutes(group, accounts);
     }
 
     private static async Task<Results<Ok<AccountResponse>, NotFound>> SetStatus(
