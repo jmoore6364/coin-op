@@ -51,6 +51,9 @@ public sealed partial class DocumentsModule
         {
             if (await Load(id, user, store, ct) is not { } receipt) return TypedResults.NotFound();
             if (!user.CanAccess(new EntityId(receipt.EntityId))) return NotYourPlayer();
+            // The match was made on these figures (#20).
+            if (receipt.MatchedTransactionId is not null)
+                return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "This receipt is matched to a charge. Unmatch it first.");
 
             var today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
             if (ReceiptReview.Check(request, today) is { Count: > 0 } errors) return TypedResults.ValidationProblem(errors);

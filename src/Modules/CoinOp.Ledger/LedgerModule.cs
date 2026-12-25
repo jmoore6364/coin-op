@@ -27,6 +27,7 @@ public sealed partial class LedgerModule : IModule
             ModuleStore.ApplyDefaults(opts, configuration, Schema);
             Configure(opts);
         }).IntegrateWithWolverine();
+        AddReceiptMatching(services, configuration);
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)

@@ -13,8 +13,10 @@ export interface TransactionResponse {
   homeEntityId: string;
   id: string;
   lines: Array<CategoryLine>;
+  noReceiptNeeded?: boolean;
   period: string;
   postedOn: string;
+  receiptId?: (string | null);
   reimbursementId?: (string | null);
   reimbursementStatus?: (null | TransferStatus);
   subscriptionId?: (string | null);

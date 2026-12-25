@@ -58,7 +58,7 @@
       <b class="font-pixel text-xs text-ink ml-1.5" data-testid="review-count">{{ queue().length }}</b>
     </h3>
     <p class="text-[13px] text-ink2 mt-0 mb-3">
-      Read automatically: check the merchant, date and total, correct anything that is off, and confirm. Nothing is booked from a receipt yet.
+      Read automatically: check the merchant, date and total, correct anything that is off, and confirm. Once confirmed, a receipt can be matched to its charge below.
     </p>
     <ul class="list-none m-0 p-0 grid gap-3">
       @for (r of queue(); track r.id) {
@@ -127,12 +127,18 @@
   </section>
 }
 
+<co-receipt-matches [refresh]="matchRefresh()" (matched)="onMatched($event)" />
+
+@if (unmatchError(); as err) {
+  <p role="alert" class="pill pill-crit mb-4">{{ err }}</p>
+}
+
 <section class="card" aria-label="Receipts">
   <div class="flex items-center gap-3 mb-2 text-[13px] text-ink2">
     <span>Receipts <b class="font-pixel text-xs text-ink ml-1.5" data-testid="receipt-count">{{ receipts().length }}</b></span>
   </div>
   <div class="overflow-x-auto">
-    <table class="w-full min-w-[78rem] table-fixed border-collapse text-sm">
+    <table class="w-full min-w-[96rem] table-fixed border-collapse text-sm">
       <thead>
         <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
           <th class="px-2 py-1.5 border-b-2 border-line font-semibold">File</th>
@@ -143,7 +149,8 @@
           <th class="w-24 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Size</th>
           <th class="w-44 px-2 py-1.5 border-b-2 border-line font-semibold">Received</th>
           <th class="w-40 px-2 py-1.5 border-b-2 border-line font-semibold">Status</th>
-          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Preview</span></th>
+          <th class="w-64 px-2 py-1.5 border-b-2 border-line font-semibold">Charge</th>
+          <th class="w-64 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>
@@ -162,13 +169,29 @@
                 <span class="pill pill-idle ml-1" data-testid="source-email">email</span>
               }
             </td>
-            <td class="px-2 py-2 border-b border-line text-right">
-              <a class="btn" [href]="r.fileUrl" target="_blank" rel="noopener" [attr.aria-label]="'Preview ' + r.fileName">Preview</a>
+            <td class="px-2 py-2.5 border-b border-line truncate" [title]="r.matchedTransactionId ? matchedLabel(r) : ''" data-testid="receipt-charge">
+              @if (r.matchedTransactionId) {
+                <span class="pill pill-good mr-1" data-testid="receipt-matched">matched</span>{{ matchedLabel(r) }}
+              } @else {
+                <span class="text-ink3">—</span>
+              }
+            </td>
+            <td class="px-2 py-2 border-b border-line text-right whitespace-nowrap">
+              @if (r.matchedTransactionId && confirmingUnmatch() === r.id) {
+                <span class="text-xs text-ink2 mr-2">Unmatch it?</span>
+                <button type="button" class="btn !border-pink" [disabled]="busy()" (click)="unmatch(r)">Yes, unmatch</button>
+                <button type="button" class="btn ml-1" (click)="confirmingUnmatch.set(null)">No</button>
+              } @else {
+                @if (r.matchedTransactionId) {
+                  <button type="button" class="btn mr-1" (click)="confirmingUnmatch.set(r.id)" [attr.aria-label]="'Unmatch ' + r.fileName">Unmatch</button>
+                }
+                <a class="btn" [href]="r.fileUrl" target="_blank" rel="noopener" [attr.aria-label]="'Preview ' + r.fileName">Preview</a>
+              }
             </td>
           </tr>
         } @empty {
           <tr>
-            <td colspan="9" class="px-2 py-3 text-ink3">
+            <td colspan="10" class="px-2 py-3 text-ink3">
               @if (loading()) { Loading… } @else { No receipts yet. Upload the first one. }
             </td>
           </tr>

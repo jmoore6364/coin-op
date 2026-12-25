@@ -13,6 +13,10 @@ export interface ReceiptResponse {
   fileUrl: string;
   id: string;
   length: number;
+  matchedAt: (string | null);
+  matchedDescription: (string | null);
+  matchedPostedOn: (string | null);
+  matchedTransactionId: (string | null);
   merchant: (string | null);
   purchaseDate: (string | null);
   readAt: (string | null);

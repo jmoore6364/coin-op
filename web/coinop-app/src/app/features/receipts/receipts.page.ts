@@ -5,10 +5,13 @@ import { confirmReceipt } from '../../api/fn/documents/confirm-receipt';
 import { listReceipts } from '../../api/fn/documents/list-receipts';
 import { readReceiptAgain } from '../../api/fn/documents/read-receipt-again';
 import { uploadReceipt } from '../../api/fn/documents/upload-receipt';
+import { unmatchReceipt } from '../../api/fn/ledger/unmatch-receipt';
 import { ReceiptResponse } from '../../api/models/receipt-response';
 import { NAV } from '../../core/nav';
 import { SessionStore } from '../../core/session.store';
 import { formatDay } from '../lives/money';
+import { markMatched, markUnmatched, matchedLabel } from './matching';
+import { MatchChange, ReceiptMatches } from './receipt-matches';
 import {
   checkDraft,
   draftFrom,
@@ -35,7 +38,7 @@ const READING_POLL_MS = 3000;
  */
 @Component({
   selector: 'co-receipts-page',
-  imports: [RouterLink],
+  imports: [RouterLink, ReceiptMatches],
   templateUrl: './receipts.page.html',
 })
 export class ReceiptsPage {
@@ -52,6 +55,7 @@ export class ReceiptsPage {
   protected readonly formatConfidence = formatConfidence;
   protected readonly statusLabel = STATUS_LABEL;
   protected readonly statusPill = statusPill;
+  protected readonly matchedLabel = matchedLabel;
 
   protected readonly receipts = signal<ReceiptResponse[]>([]);
   protected readonly loading = signal(false);
@@ -75,6 +79,12 @@ export class ReceiptsPage {
   /** The receipt the error is about. */
   protected readonly errorFor = signal<string | null>(null);
   protected readonly busy = signal(false);
+
+  /** Bumped whenever the to-do list of matches should be loaded again (#20). */
+  protected readonly matchRefresh = signal(0);
+  /** The matched receipt waiting for "Yes, unmatch". */
+  protected readonly confirmingUnmatch = signal<string | null>(null);
+  protected readonly unmatchError = signal<string | null>(null);
 
   private poll: ReturnType<typeof setTimeout> | null = null;
 
@@ -135,8 +145,32 @@ export class ReceiptsPage {
       const saved = await this.api.invoke(confirmReceipt, { id: r.id, body: checked.request });
       this.receipts.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
       this.reviewing.set(null);
+      this.matchRefresh.update((n) => n + 1);
     } catch (e) {
       this.reviewError.set(problemText(e, 'Could not save. Try again.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** A receipt matched in the to-do list: shown matched straight away (Documents catches up a moment later). */
+  protected onMatched(change: MatchChange): void {
+    const t = change.transaction;
+    this.receipts.update((list) => list.map((x) => (x.id !== change.receiptId ? x : t ? markMatched(x, t) : markUnmatched(x))));
+  }
+
+  /** Takes the receipt off its charge; both go back on the to-do list. */
+  protected async unmatch(r: ReceiptResponse): Promise<void> {
+    if (!r.matchedTransactionId || this.busy()) return;
+    this.busy.set(true);
+    this.unmatchError.set(null);
+    try {
+      await this.api.invoke(unmatchReceipt, { id: r.matchedTransactionId });
+      this.receipts.update((list) => list.map((x) => (x.id === r.id ? markUnmatched(x) : x)));
+      this.confirmingUnmatch.set(null);
+      this.matchRefresh.update((n) => n + 1);
+    } catch (e) {
+      this.unmatchError.set(problemText(e, 'Could not unmatch it. Try again.'));
     } finally {
       this.busy.set(false);
     }

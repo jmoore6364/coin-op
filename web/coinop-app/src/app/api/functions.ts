@@ -19,6 +19,8 @@ export type { GetMileageRates$Params as GetMileageRates$Params } from './fn/ledg
 export { getMileageRates as getMileageRates } from './fn/ledger/get-mileage-rates';
 export type { UpdateMileageRates$Params as UpdateMileageRates$Params } from './fn/ledger/update-mileage-rates';
 export { updateMileageRates as updateMileageRates } from './fn/ledger/update-mileage-rates';
+export type { GetReceiptToDo$Params as GetReceiptToDo$Params } from './fn/ledger/get-receipt-to-do';
+export { getReceiptToDo as getReceiptToDo } from './fn/ledger/get-receipt-to-do';
 export type { GetMonthSummary$Params as GetMonthSummary$Params } from './fn/ledger/get-month-summary';
 export { getMonthSummary as getMonthSummary } from './fn/ledger/get-month-summary';
 export type { ListAccounts$Params as ListAccounts$Params } from './fn/ledger/list-accounts';
@@ -65,6 +67,14 @@ export type { LinkTransactionToSubscription$Params as LinkTransactionToSubscript
 export { linkTransactionToSubscription as linkTransactionToSubscription } from './fn/ledger/link-transaction-to-subscription';
 export type { UnlinkTransactionFromSubscription$Params as UnlinkTransactionFromSubscription$Params } from './fn/ledger/unlink-transaction-from-subscription';
 export { unlinkTransactionFromSubscription as unlinkTransactionFromSubscription } from './fn/ledger/unlink-transaction-from-subscription';
+export type { MatchReceipt$Params as MatchReceipt$Params } from './fn/ledger/match-receipt';
+export { matchReceipt as matchReceipt } from './fn/ledger/match-receipt';
+export type { UnmatchReceipt$Params as UnmatchReceipt$Params } from './fn/ledger/unmatch-receipt';
+export { unmatchReceipt as unmatchReceipt } from './fn/ledger/unmatch-receipt';
+export type { MarkNoReceiptNeeded$Params as MarkNoReceiptNeeded$Params } from './fn/ledger/mark-no-receipt-needed';
+export { markNoReceiptNeeded as markNoReceiptNeeded } from './fn/ledger/mark-no-receipt-needed';
+export type { ClearNoReceiptNeeded$Params as ClearNoReceiptNeeded$Params } from './fn/ledger/clear-no-receipt-needed';
+export { clearNoReceiptNeeded as clearNoReceiptNeeded } from './fn/ledger/clear-no-receipt-needed';
 export type { ListTransfers$Params as ListTransfers$Params } from './fn/ledger/list-transfers';
 export { listTransfers as listTransfers } from './fn/ledger/list-transfers';
 export type { CreateTransfer$Params as CreateTransfer$Params } from './fn/ledger/create-transfer';

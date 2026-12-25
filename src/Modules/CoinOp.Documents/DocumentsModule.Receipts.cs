@@ -25,7 +25,7 @@ public sealed partial class DocumentsModule
 {
     private static void ConfigureReceipts(StoreOptions opts)
     {
-        opts.Schema.For<Receipt>().Identity(x => x.Id).Index(x => x.EntityId);
+        opts.Schema.For<Receipt>().Identity(x => x.Id).Index(x => x.EntityId).Index(x => x.MatchedTransactionId);
     }
 
     private static void MapReceiptRoutes(RouteGroupBuilder group)
@@ -173,6 +173,14 @@ public sealed class Receipt : ITenanted
     public string? ReadNote { get; set; }
     public DateTimeOffset? ReadAt { get; set; }
     public DateTimeOffset? ConfirmedAt { get; set; }
+
+    // Matched to a ledger charge (#20). The ledger owns the match; this is what it told us.
+    public Guid? MatchedTransactionId { get; set; }
+    /// <summary>When the matched charge posted.</summary>
+    public DateOnly? MatchedPostedOn { get; set; }
+    /// <summary>The matched charge as the statement describes it, masked.</summary>
+    public string? MatchedDescription { get; set; }
+    public DateTimeOffset? MatchedAt { get; set; }
 }
 
 public sealed record ReceiptResponse(
@@ -192,11 +200,16 @@ public sealed record ReceiptResponse(
     double? Confidence,
     string? ReadNote,
     DateTimeOffset? ReadAt,
-    DateTimeOffset? ConfirmedAt)
+    DateTimeOffset? ConfirmedAt,
+    Guid? MatchedTransactionId,
+    DateOnly? MatchedPostedOn,
+    string? MatchedDescription,
+    DateTimeOffset? MatchedAt)
 {
     public static ReceiptResponse From(Receipt r) =>
         new(r.Id, r.EntityId, r.FileName, r.ContentType, r.Length, r.Source, r.Status, r.UploadedAt, $"/api/documents/receipts/{r.Id}/file",
-            r.Merchant, r.PurchaseDate, r.TotalCents, r.Currency, r.Confidence, r.ReadNote, r.ReadAt, r.ConfirmedAt);
+            r.Merchant, r.PurchaseDate, r.TotalCents, r.Currency, r.Confidence, r.ReadNote, r.ReadAt, r.ConfirmedAt,
+            r.MatchedTransactionId, r.MatchedPostedOn, r.MatchedDescription, r.MatchedAt);
 }
 
 /// <summary>Record a stored file as a new receipt of <paramref name="EntityId"/>. Run for the file's tenant.</summary>

@@ -68,6 +68,10 @@ builder.UseWolverine(opts =>
     opts.PublishMessage<TransactionLinkedToSubscription>().ToLocalQueue("subscription-billing");
     opts.PublishMessage<TransactionUnlinkedFromSubscription>().ToLocalQueue("subscription-billing");
     opts.LocalQueue("subscription-billing").Sequential();
+    // Receipts matched to and unmatched from charges (#20), the same way.
+    opts.PublishMessage<ReceiptMatchedToTransaction>().ToLocalQueue("receipt-matches");
+    opts.PublishMessage<ReceiptUnmatchedFromTransaction>().ToLocalQueue("receipt-matches");
+    opts.LocalQueue("receipt-matches").Sequential();
 
     // The one extracted service: AI intake runs as its own process behind RabbitMQ.
     var rabbit = builder.Configuration.GetConnectionString("messaging")

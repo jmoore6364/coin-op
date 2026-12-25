@@ -56,6 +56,10 @@ describe('receipt review helpers (#19)', () => {
     readNote: null,
     readAt: '2026-12-25T10:00:05Z',
     confirmedAt: null,
+    matchedTransactionId: null,
+    matchedPostedOn: null,
+    matchedDescription: null,
+    matchedAt: null,
   };
 
   it('labels each status and keeps only waiting receipts in the queue', () => {

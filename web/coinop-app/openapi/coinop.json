@@ -287,6 +287,54 @@
         }
       }
     },
+    "/api/ledger/receipt-matches": {
+      "get": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "GetReceiptToDo",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptToDoResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ledger/month-summary": {
       "get": {
         "tags": [
@@ -1310,6 +1358,148 @@
           "Ledger"
         ],
         "operationId": "UnlinkTransactionFromSubscription",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/ledger/transactions/{id}/receipt": {
+      "put": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "MatchReceipt",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchReceiptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "UnmatchReceipt",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/ledger/transactions/{id}/no-receipt-needed": {
+      "put": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "MarkNoReceiptNeeded",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "ClearNoReceiptNeeded",
         "parameters": [
           {
             "name": "id",
@@ -3085,6 +3275,18 @@
           }
         }
       },
+      "MatchReceiptRequest": {
+        "required": [
+          "receiptId"
+        ],
+        "type": "object",
+        "properties": {
+          "receiptId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "MeResponse": {
         "required": [
           "tenantId",
@@ -3282,7 +3484,11 @@
           "confidence",
           "readNote",
           "readAt",
-          "confirmedAt"
+          "confirmedAt",
+          "matchedTransactionId",
+          "matchedPostedOn",
+          "matchedDescription",
+          "matchedAt"
         ],
         "type": "object",
         "properties": {
@@ -3369,6 +3575,33 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "matchedTransactionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "matchedPostedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "matchedDescription": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "matchedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -3385,6 +3618,106 @@
           "NeedsManualEntry",
           "Confirmed"
         ]
+      },
+      "ReceiptSuggestion": {
+        "required": [
+          "transaction",
+          "daysAfter"
+        ],
+        "type": "object",
+        "properties": {
+          "transaction": {
+            "$ref": "#/components/schemas/TransactionResponse"
+          },
+          "daysAfter": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ReceiptToDoResponse": {
+        "required": [
+          "entityId",
+          "month",
+          "daysBefore",
+          "daysAfter",
+          "receipts",
+          "charges"
+        ],
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "month": {
+            "type": "string"
+          },
+          "daysBefore": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "daysAfter": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "receipts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptToMatch"
+            }
+          },
+          "charges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransactionResponse"
+            }
+          }
+        }
+      },
+      "ReceiptToMatch": {
+        "required": [
+          "receiptId",
+          "fileName",
+          "merchant",
+          "purchaseDate",
+          "totalCents",
+          "currency",
+          "suggestions"
+        ],
+        "type": "object",
+        "properties": {
+          "receiptId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "merchant": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "purchaseDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "totalCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptSuggestion"
+            }
+          }
+        }
       },
       "ReopenPeriodRequest": {
         "required": [
@@ -3769,6 +4102,17 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "receiptId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "noReceiptNeeded": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

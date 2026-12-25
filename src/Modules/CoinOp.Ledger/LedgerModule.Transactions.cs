@@ -36,7 +36,8 @@ public sealed partial class LedgerModule
             .Identity(x => x.Id)
             .Index(x => x.EntityId)
             .Index(x => x.AccountId)
-            .Index(x => x.Period);
+            .Index(x => x.Period)
+            .Index(x => x.ReceiptId);
         opts.Schema.For<CategoryMonth>()
             .Identity(x => x.Id)
             .Index(x => x.EntityId)
@@ -146,6 +147,9 @@ public sealed partial class LedgerModule
             // A subscription belongs to one entity (#15): the link would end up crossing entities.
             if (t.SubscriptionId is not null)
                 return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "That charge is linked to a subscription. Unlink it first.");
+            // A receipt belongs to one entity too (#20).
+            if (t.ReceiptId is not null)
+                return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "That charge is matched to a receipt. Unmatch it first.");
 
             stream.AppendOne(new TransactionEntityChanged(t.Id, t.AccountId, t.Period, t.AmountCents, t.EntityId, request.EntityId, t.Lines, clock.GetUtcNow()));
             return await SaveAndRead(session, id, ct) is { } saved ? TypedResults.Ok(saved) : JustChanged();
@@ -185,6 +189,7 @@ public sealed partial class LedgerModule
 
         MapTransferRoutes(group, transactions);
         MapSubscriptionLinkRoutes(transactions);
+        MapReceiptMatchRoutes(group, transactions);
     }
 
     private static EntityInfo? Player(ICurrentUser user, Guid entityId) =>
@@ -242,7 +247,7 @@ public sealed partial class LedgerModule
             var reimbursement = reimbursed.GetValueOrDefault(t.Id);
             return new TransactionResponse(t.Id, t.AccountId, account?.Name ?? "", account?.Last4 ?? "", t.EntityId,
                 t.HomeEntityId, t.PostedOn, t.Period, t.Description, t.AmountCents, t.Lines,
-                reimbursement?.Id, reimbursement?.Status, t.SubscriptionId);
+                reimbursement?.Id, reimbursement?.Status, t.SubscriptionId, t.ReceiptId, t.NoReceiptNeeded);
         }).ToList();
     }
 
@@ -262,6 +267,8 @@ public sealed record MoveTransactionRequest(Guid EntityId);
 /// <param name="HomeEntityId">The entity that owns the account. Differs from EntityId after a move.</param>
 /// <param name="ReimbursementId">Set when this personal-card charge was marked as a business charge (#13).</param>
 /// <param name="SubscriptionId">The subscription this charge is linked to (#15), under the same entity.</param>
+/// <param name="ReceiptId">The receipt matched to this charge (#20), under the same entity.</param>
+/// <param name="NoReceiptNeeded">The owner said this charge needs no receipt (#20).</param>
 public sealed record TransactionResponse(
     Guid Id,
     Guid AccountId,
@@ -276,7 +283,9 @@ public sealed record TransactionResponse(
     List<CategoryLine> Lines,
     Guid? ReimbursementId = null,
     TransferStatus? ReimbursementStatus = null,
-    Guid? SubscriptionId = null);
+    Guid? SubscriptionId = null,
+    Guid? ReceiptId = null,
+    bool NoReceiptNeeded = false);
 
 /// <param name="Category">Null for uncategorized.</param>
 /// <param name="Lines">How many transactions or split lines make it up.</param>
@@ -326,6 +335,10 @@ public sealed class TransactionListProjection : MultiStreamProjection<LedgerTran
         Identity<TransactionEntityChanged>(e => e.TransactionId);
         Identity<TransactionSubscriptionLinked>(e => e.TransactionId);
         Identity<TransactionSubscriptionUnlinked>(e => e.TransactionId);
+        Identity<ReceiptMatched>(e => e.TransactionId);
+        Identity<ReceiptUnmatched>(e => e.TransactionId);
+        Identity<ReceiptNotNeeded>(e => e.TransactionId);
+        Identity<ReceiptNeededAgain>(e => e.TransactionId);
     }
 
     public LedgerTransaction Create(TransactionImported e) => new()
@@ -349,6 +362,21 @@ public sealed class TransactionListProjection : MultiStreamProjection<LedgerTran
     {
         if (t.SubscriptionId == e.SubscriptionId) t.SubscriptionId = null;
     }
+
+    public void Apply(ReceiptMatched e, LedgerTransaction t)
+    {
+        t.ReceiptId = e.ReceiptId;
+        t.NoReceiptNeeded = false;
+    }
+
+    public void Apply(ReceiptUnmatched e, LedgerTransaction t)
+    {
+        if (t.ReceiptId == e.ReceiptId) t.ReceiptId = null;
+    }
+
+    public void Apply(ReceiptNotNeeded e, LedgerTransaction t) => t.NoReceiptNeeded = true;
+
+    public void Apply(ReceiptNeededAgain e, LedgerTransaction t) => t.NoReceiptNeeded = false;
 
     public void Apply(TransactionEntityChanged e, LedgerTransaction t)
     {
@@ -416,6 +444,10 @@ public sealed class LedgerTransaction : ITenanted
     public DateTimeOffset ImportedAt { get; set; }
     /// <summary>The subscription this charge is linked to (#15), if any.</summary>
     public Guid? SubscriptionId { get; set; }
+    /// <summary>The receipt matched to this charge (#20), if any.</summary>
+    public Guid? ReceiptId { get; set; }
+    /// <summary>The owner said this charge needs no receipt (#20).</summary>
+    public bool NoReceiptNeeded { get; set; }
 }
 
 /// <summary>Category sums for one entity's account in one month. The empty key is uncategorized.</summary>
