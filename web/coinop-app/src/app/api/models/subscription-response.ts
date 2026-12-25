@@ -11,6 +11,7 @@ export interface SubscriptionResponse {
   drainsOn: (string | null);
   entityId: string;
   id: string;
+  lastBilledOn: (string | null);
   lastUsedOn: (string | null);
   monthlyCostCents: number;
   nextBillDate: string;

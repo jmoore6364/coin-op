@@ -1214,6 +1214,82 @@
         }
       }
     },
+    "/api/ledger/transactions/{id}/subscription": {
+      "put": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "LinkTransactionToSubscription",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkSubscriptionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "UnlinkTransactionFromSubscription",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
     "/api/ledger/transfers": {
       "get": {
         "tags": [
@@ -2387,6 +2463,18 @@
           }
         }
       },
+      "LinkSubscriptionRequest": {
+        "required": [
+          "subscriptionId"
+        ],
+        "type": "object",
+        "properties": {
+          "subscriptionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "MarkPaidRequest": {
         "required": [
           "paidOn"
@@ -2754,7 +2842,8 @@
           "cancelledAt",
           "reviewedOn",
           "drained",
-          "drainsOn"
+          "drainsOn",
+          "lastBilledOn"
         ],
         "type": "object",
         "properties": {
@@ -2821,6 +2910,13 @@
             "type": "boolean"
           },
           "drainsOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "lastBilledOn": {
             "type": [
               "null",
               "string"
@@ -2909,6 +3005,13 @@
                 "$ref": "#/components/schemas/TransferStatus"
               }
             ]
+          },
+          "subscriptionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },

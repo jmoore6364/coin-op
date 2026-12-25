@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using CoinOp.Api;
 using CoinOp.Api.Infrastructure;
 using CoinOp.Contracts.Intake;
+using CoinOp.Contracts.Ledger;
 using CoinOp.SharedKernel.Files;
 using CoinOp.SharedKernel.Modules;
 using CoinOp.SharedKernel.Persistence;
@@ -58,6 +59,11 @@ builder.UseWolverine(opts =>
     opts.Policies.UseDurableLocalQueues();
     opts.Policies.UseDurableOutboxOnAllSendingEndpoints();
     opts.Policies.UseDurableInboxOnAllListeners();
+
+    // Charges linked to and unlinked from subscriptions (#15) are applied one at a time, in order.
+    opts.PublishMessage<TransactionLinkedToSubscription>().ToLocalQueue("subscription-billing");
+    opts.PublishMessage<TransactionUnlinkedFromSubscription>().ToLocalQueue("subscription-billing");
+    opts.LocalQueue("subscription-billing").Sequential();
 
     // The one extracted service: AI intake runs as its own process behind RabbitMQ.
     var rabbit = builder.Configuration.GetConnectionString("messaging")

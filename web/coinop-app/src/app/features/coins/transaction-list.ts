@@ -5,16 +5,21 @@ import { getCategories } from '../../api/fn/ledger/get-categories';
 import { getCategoryTotals } from '../../api/fn/ledger/get-category-totals';
 import { listTransactionMonths } from '../../api/fn/ledger/list-transaction-months';
 import { listTransactions } from '../../api/fn/ledger/list-transactions';
+import { linkTransactionToSubscription } from '../../api/fn/ledger/link-transaction-to-subscription';
+import { unlinkTransactionFromSubscription } from '../../api/fn/ledger/unlink-transaction-from-subscription';
+import { listSubscriptions } from '../../api/fn/subscriptions/list-subscriptions';
 import { markBusinessCharge } from '../../api/fn/ledger/mark-business-charge';
 import { moveTransaction } from '../../api/fn/ledger/move-transaction';
 import { updateCategories } from '../../api/fn/ledger/update-categories';
 import { AccountResponse } from '../../api/models/account-response';
 import { CategoryLine } from '../../api/models/category-line';
 import { CategoryTotalsResponse } from '../../api/models/category-totals-response';
+import { SubscriptionResponse } from '../../api/models/subscription-response';
 import { TransactionResponse } from '../../api/models/transaction-response';
 import { SessionStore } from '../../core/session.store';
 import { centsToInput, formatCents, formatDay } from '../lives/money';
 import { masked } from './accounts';
+import { canLinkSubscription, linkableSubscriptions, linkedName, subscriptionName } from './subscription-links';
 import {
   categoryLabel,
   fillLast,
@@ -30,6 +35,7 @@ import {
 /**
  * The selected player's transactions for one month, with that month's category totals.
  * Categorize from the row, split into several categories, or move to another player on the same account.
+ * Link a charge to one of the player's active subscriptions, so its last-billed date comes from the bank.
  * Only ever one player: moved transactions show under the player they were moved to.
  */
 @Component({
@@ -53,6 +59,8 @@ export class TransactionList {
   protected readonly categoryLabel = categoryLabel;
   protected readonly singleCategory = singleCategory;
   protected readonly masked = masked;
+  protected readonly canLinkSubscription = canLinkSubscription;
+  protected readonly subscriptionName = subscriptionName;
 
   protected readonly months = signal<string[]>([]);
   protected readonly month = signal<string | null>(null);
@@ -76,6 +84,10 @@ export class TransactionList {
   protected readonly moveTo = signal('');
   protected readonly chargingId = signal<string | null>(null);
   protected readonly chargeTo = signal('');
+  protected readonly linkingId = signal<string | null>(null);
+  protected readonly linkTo = signal('');
+  /** The player's subscriptions, cancelled ones too so a linked charge still shows its name. */
+  protected readonly subscriptions = signal<SubscriptionResponse[]>([]);
   protected readonly editingCategories = signal(false);
   protected readonly categoriesText = signal('');
   protected readonly busy = signal(false);
@@ -86,6 +98,10 @@ export class TransactionList {
   });
   /** The businesses a personal-card charge can be billed back to. */
   protected readonly businesses = computed(() => this.session.entities().filter((e) => e.kind === 'Business'));
+  protected readonly linkable = computed(() => {
+    const active = this.session.activeEntity();
+    return active ? linkableSubscriptions(this.subscriptions(), active.id) : [];
+  });
   protected readonly splitting = computed(() => this.transactions().find((t) => t.id === this.splittingId()) ?? null);
   protected readonly remaining = computed(() => {
     const t = this.splitting();
@@ -105,6 +121,7 @@ export class TransactionList {
         this.splittingId.set(null);
         this.movingId.set(null);
         this.chargingId.set(null);
+        this.linkingId.set(null);
         if (entity?.id !== this.loadedFor) this.editingCategories.set(false);
         this.loadedFor = entity?.id ?? null;
         if (entity) void this.loadAll(entity.id, account);
@@ -128,12 +145,14 @@ export class TransactionList {
     this.loading.set(true);
     this.error.set(null);
     try {
-      const [months, set] = await Promise.all([
+      const [months, set, subscriptions] = await Promise.all([
         this.api.invoke(listTransactionMonths, { entityId, accountId: accountId || undefined }),
         this.api.invoke(getCategories, { entityId }),
+        this.api.invoke(listSubscriptions, { entityId, includeCancelled: true }),
       ]);
       this.months.set(months);
       this.categories.set([...set.categories]);
+      this.subscriptions.set(subscriptions);
       const current = this.month();
       if (!current || !months.includes(current)) this.month.set(months[0] ?? null);
       await this.loadMonth(entityId);
@@ -170,6 +189,8 @@ export class TransactionList {
     this.month.set(month || null);
     this.splittingId.set(null);
     this.movingId.set(null);
+    this.chargingId.set(null);
+    this.linkingId.set(null);
     if (!entity) return;
     try {
       await this.loadMonth(entity.id);
@@ -212,6 +233,7 @@ export class TransactionList {
   protected startSplit(t: TransactionResponse): void {
     this.movingId.set(null);
     this.chargingId.set(null);
+    this.linkingId.set(null);
     const abs = (c: number) => centsToInput(Math.abs(c));
     const drafts: SplitDraft[] =
       t.lines.length > 1
@@ -252,6 +274,7 @@ export class TransactionList {
   protected startMove(t: TransactionResponse): void {
     this.splittingId.set(null);
     this.chargingId.set(null);
+    this.linkingId.set(null);
     this.moveTo.set(this.otherPlayers()[0]?.id ?? '');
     this.movingId.set(t.id);
   }
@@ -286,6 +309,7 @@ export class TransactionList {
   protected startCharge(t: TransactionResponse): void {
     this.splittingId.set(null);
     this.movingId.set(null);
+    this.linkingId.set(null);
     this.chargeTo.set(this.businesses()[0]?.id ?? '');
     this.chargingId.set(t.id);
   }
@@ -305,6 +329,47 @@ export class TransactionList {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  protected startLink(t: TransactionResponse): void {
+    this.splittingId.set(null);
+    this.movingId.set(null);
+    this.chargingId.set(null);
+    const options = this.linkable();
+    const current = options.find((s) => s.id === t.subscriptionId);
+    this.linkTo.set(current?.id ?? options[0]?.id ?? '');
+    this.linkingId.set(t.id);
+  }
+
+  protected async link(t: TransactionResponse): Promise<void> {
+    const subscriptionId = this.linkTo();
+    if (!subscriptionId) return;
+    await this.saveLink(t, () =>
+      this.api.invoke(linkTransactionToSubscription, { id: t.id, body: { subscriptionId } }),
+      `Could not link ${t.description}.`);
+  }
+
+  protected async unlink(t: TransactionResponse): Promise<void> {
+    await this.saveLink(t, () => this.api.invoke(unlinkTransactionFromSubscription, { id: t.id }),
+      `Could not unlink ${t.description}.`);
+  }
+
+  private async saveLink(t: TransactionResponse, call: () => Promise<TransactionResponse>, fallback: string): Promise<void> {
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      const saved = await call();
+      this.transactions.update((list) => list.map((x) => (x.id === t.id ? saved : x)));
+      this.linkingId.set(null);
+    } catch (e: unknown) {
+      this.error.set(problemText(e, fallback));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected linkedTo(t: TransactionResponse): string | null {
+    return linkedName(this.subscriptions(), t);
   }
 
   protected startCategories(): void {

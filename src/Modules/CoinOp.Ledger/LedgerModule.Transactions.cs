@@ -143,6 +143,9 @@ public sealed partial class LedgerModule
             // A business charge already stays on Personal's card with the business owing it back: moving it too would count the cost twice.
             if (await session.LoadAsync<Transfer>(TransferRules.ReimbursementIdFor(t.Id), ct) is not null)
                 return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "That charge is already a reimbursement owed by a business, so it stays on Personal.");
+            // A subscription belongs to one entity (#15): the link would end up crossing entities.
+            if (t.SubscriptionId is not null)
+                return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "That charge is linked to a subscription. Unlink it first.");
 
             stream.AppendOne(new TransactionEntityChanged(t.Id, t.AccountId, t.Period, t.AmountCents, t.EntityId, request.EntityId, t.Lines, clock.GetUtcNow()));
             return await SaveAndRead(session, id, ct) is { } saved ? TypedResults.Ok(saved) : JustChanged();
@@ -181,6 +184,7 @@ public sealed partial class LedgerModule
         }).WithName("GetCategoryTotals");
 
         MapTransferRoutes(group, transactions);
+        MapSubscriptionLinkRoutes(transactions);
     }
 
     private static EntityInfo? Player(ICurrentUser user, Guid entityId) =>
@@ -238,7 +242,7 @@ public sealed partial class LedgerModule
             var reimbursement = reimbursed.GetValueOrDefault(t.Id);
             return new TransactionResponse(t.Id, t.AccountId, account?.Name ?? "", account?.Last4 ?? "", t.EntityId,
                 t.HomeEntityId, t.PostedOn, t.Period, t.Description, t.AmountCents, t.Lines,
-                reimbursement?.Id, reimbursement?.Status);
+                reimbursement?.Id, reimbursement?.Status, t.SubscriptionId);
         }).ToList();
     }
 
@@ -257,6 +261,7 @@ public sealed record MoveTransactionRequest(Guid EntityId);
 
 /// <param name="HomeEntityId">The entity that owns the account. Differs from EntityId after a move.</param>
 /// <param name="ReimbursementId">Set when this personal-card charge was marked as a business charge (#13).</param>
+/// <param name="SubscriptionId">The subscription this charge is linked to (#15), under the same entity.</param>
 public sealed record TransactionResponse(
     Guid Id,
     Guid AccountId,
@@ -270,7 +275,8 @@ public sealed record TransactionResponse(
     long AmountCents,
     List<CategoryLine> Lines,
     Guid? ReimbursementId = null,
-    TransferStatus? ReimbursementStatus = null);
+    TransferStatus? ReimbursementStatus = null,
+    Guid? SubscriptionId = null);
 
 /// <param name="Category">Null for uncategorized.</param>
 /// <param name="Lines">How many transactions or split lines make it up.</param>
@@ -318,6 +324,8 @@ public sealed class TransactionListProjection : MultiStreamProjection<LedgerTran
         Identity<TransactionImported>(e => e.TransactionId);
         Identity<TransactionCategorized>(e => e.TransactionId);
         Identity<TransactionEntityChanged>(e => e.TransactionId);
+        Identity<TransactionSubscriptionLinked>(e => e.TransactionId);
+        Identity<TransactionSubscriptionUnlinked>(e => e.TransactionId);
     }
 
     public LedgerTransaction Create(TransactionImported e) => new()
@@ -334,6 +342,13 @@ public sealed class TransactionListProjection : MultiStreamProjection<LedgerTran
     };
 
     public void Apply(TransactionCategorized e, LedgerTransaction t) => t.Lines = e.Lines;
+
+    public void Apply(TransactionSubscriptionLinked e, LedgerTransaction t) => t.SubscriptionId = e.SubscriptionId;
+
+    public void Apply(TransactionSubscriptionUnlinked e, LedgerTransaction t)
+    {
+        if (t.SubscriptionId == e.SubscriptionId) t.SubscriptionId = null;
+    }
 
     public void Apply(TransactionEntityChanged e, LedgerTransaction t)
     {
@@ -399,6 +414,8 @@ public sealed class LedgerTransaction : ITenanted
     /// <summary>Empty = uncategorized.</summary>
     public List<CategoryLine> Lines { get; set; } = [];
     public DateTimeOffset ImportedAt { get; set; }
+    /// <summary>The subscription this charge is linked to (#15), if any.</summary>
+    public Guid? SubscriptionId { get; set; }
 }
 
 /// <summary>Category sums for one entity's account in one month. The empty key is uncategorized.</summary>

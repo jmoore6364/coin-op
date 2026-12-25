@@ -35,3 +35,12 @@ public static class SubscriptionRules
     /// <summary>How far ahead of a bill date <see cref="RenewalDue"/> is published.</summary>
     public const int RenewalNoticeDays = 7;
 }
+
+/// <summary>
+/// Query answered by the Subscriptions module (request/reply over Wolverine): what other modules may know about
+/// one subscription, such as the ledger checking a link before it records one.
+/// </summary>
+public sealed record FindSubscription(string TenantId, Guid SubscriptionId);
+
+/// <summary>The answer to <see cref="FindSubscription"/>. <paramref name="Found"/> is false for an unknown id.</summary>
+public sealed record FoundSubscription(Guid SubscriptionId, bool Found, Guid EntityId, string Vendor, bool Active);

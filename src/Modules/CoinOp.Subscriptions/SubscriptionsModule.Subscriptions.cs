@@ -194,12 +194,13 @@ public sealed record SubscriptionResponse(
     DateTimeOffset? CancelledAt,
     DateOnly? ReviewedOn,
     bool Drained,
-    DateOnly? DrainsOn)
+    DateOnly? DrainsOn,
+    DateOnly? LastBilledOn)
 {
     public static SubscriptionResponse From(Subscription s, DateOnly today) => new(
         s.Id, s.EntityId, s.Vendor, s.Plan, s.PriceCents, s.Currency, s.BillingCycle, s.MonthlyCostCents,
         s.NextBillDate, s.LastUsedOn, s.Status, s.CancelledAt, s.ReviewedOn,
-        s.IsDrained(today), s.Status == SubscriptionStatus.Active ? s.DrainsOn : null);
+        s.IsDrained(today), s.Status == SubscriptionStatus.Active ? s.DrainsOn : null, s.LastBilledOn);
 }
 
 /// <summary>A recurring charge. Prices are whole cents; never floating point.</summary>
@@ -224,6 +225,10 @@ public sealed class Subscription : ITenanted
     public DateOnly? ReviewedOn { get; set; }
     /// <summary>The bill date RenewalDue was last published for, so each bill is noticed once.</summary>
     public DateOnly? RenewalNoticeSentFor { get; set; }
+    /// <summary>The ledger charges linked to it (#15), one per transaction.</summary>
+    public List<BilledCharge> Charges { get; set; } = [];
+    /// <summary>The latest posted date of a linked charge: when the bank says it last billed.</summary>
+    public DateOnly? LastBilledOn { get; set; }
 
     /// <summary>
     /// The latest sign it is still wanted: the later of last used and last kept. With no last-used day,
@@ -271,6 +276,27 @@ public sealed class Subscription : ITenanted
         if (Status == SubscriptionStatus.Cancelled) return false;
         Status = SubscriptionStatus.Cancelled;
         CancelledAt = now;
+        UpdatedAt = now;
+        return true;
+    }
+
+    /// <summary>Links a charge, or updates it if it is already linked. False when nothing changed.</summary>
+    public bool RecordCharge(BilledCharge charge, DateTimeOffset now)
+    {
+        var existing = Charges.FindIndex(c => c.TransactionId == charge.TransactionId);
+        if (existing >= 0 && Charges[existing] == charge) return false;
+        if (existing >= 0) Charges[existing] = charge;
+        else Charges.Add(charge);
+        return Billed(now);
+    }
+
+    /// <summary>Unlinks a charge. False when it was not linked.</summary>
+    public bool RemoveCharge(Guid transactionId, DateTimeOffset now) =>
+        Charges.RemoveAll(c => c.TransactionId == transactionId) > 0 && Billed(now);
+
+    private bool Billed(DateTimeOffset now)
+    {
+        LastBilledOn = Charges.Count == 0 ? null : Charges.Max(c => c.PostedOn);
         UpdatedAt = now;
         return true;
     }

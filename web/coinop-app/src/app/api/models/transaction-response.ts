@@ -17,4 +17,5 @@ export interface TransactionResponse {
   postedOn: string;
   reimbursementId?: (string | null);
   reimbursementStatus?: (null | TransferStatus);
+  subscriptionId?: (string | null);
 }

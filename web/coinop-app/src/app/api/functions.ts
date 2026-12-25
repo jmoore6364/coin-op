@@ -59,6 +59,10 @@ export type { MoveTransaction$Params as MoveTransaction$Params } from './fn/ledg
 export { moveTransaction as moveTransaction } from './fn/ledger/move-transaction';
 export type { MarkBusinessCharge$Params as MarkBusinessCharge$Params } from './fn/ledger/mark-business-charge';
 export { markBusinessCharge as markBusinessCharge } from './fn/ledger/mark-business-charge';
+export type { LinkTransactionToSubscription$Params as LinkTransactionToSubscription$Params } from './fn/ledger/link-transaction-to-subscription';
+export { linkTransactionToSubscription as linkTransactionToSubscription } from './fn/ledger/link-transaction-to-subscription';
+export type { UnlinkTransactionFromSubscription$Params as UnlinkTransactionFromSubscription$Params } from './fn/ledger/unlink-transaction-from-subscription';
+export { unlinkTransactionFromSubscription as unlinkTransactionFromSubscription } from './fn/ledger/unlink-transaction-from-subscription';
 export type { ListTransfers$Params as ListTransfers$Params } from './fn/ledger/list-transfers';
 export { listTransfers as listTransfers } from './fn/ledger/list-transfers';
 export type { CreateTransfer$Params as CreateTransfer$Params } from './fn/ledger/create-transfer';

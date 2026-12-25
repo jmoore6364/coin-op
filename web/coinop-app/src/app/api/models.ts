@@ -24,6 +24,7 @@ export type { HttpValidationProblemDetails } from './models/http-validation-prob
 export type { ImportSettingsResponse } from './models/import-settings-response';
 export type { IntakePingAccepted } from './models/intake-ping-accepted';
 export type { IntakeResultResponse } from './models/intake-result-response';
+export type { LinkSubscriptionRequest } from './models/link-subscription-request';
 export type { MarkPaidRequest } from './models/mark-paid-request';
 export type { MeResponse } from './models/me-response';
 export type { MileageRate } from './models/mileage-rate';

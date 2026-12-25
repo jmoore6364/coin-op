@@ -24,6 +24,7 @@ public sealed partial class LedgerModule
         ConfigureTransactions(opts);
         ConfigureTransfers(opts);
         ConfigurePeriods(opts);
+        ConfigureSubscriptionLinks(opts);
     }
 
     static partial void MapRoutes(RouteGroupBuilder group)
