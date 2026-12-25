@@ -14,6 +14,7 @@ import { SessionStore } from '../../core/session.store';
 import { KIND_LABEL, KINDS, masked, parseLast4 } from './accounts';
 import { StatementImport } from './statement-import';
 import { TransactionList } from './transaction-list';
+import { TransferList } from './transfer-list';
 
 /**
  * Coins (Money): the bank and card accounts of the selected player, then its transactions and category totals. Always one player at a time:
@@ -21,7 +22,7 @@ import { TransactionList } from './transaction-list';
  */
 @Component({
   selector: 'co-coins-page',
-  imports: [ReactiveFormsModule, StatementImport, TransactionList],
+  imports: [ReactiveFormsModule, StatementImport, TransactionList, TransferList],
   templateUrl: './coins.page.html',
 })
 export class CoinsPage {
@@ -47,6 +48,10 @@ export class CoinsPage {
   protected readonly importing = computed(() => this.open().find((a) => a.id === this.importingId()) ?? null);
   /** Bumped after an import so the transactions reload. */
   protected readonly imports = signal(0);
+  /** Bumped when a transfer is recorded or paid: the transactions reload (the transfer list reloads itself). */
+  protected readonly transferChanges = signal(0);
+  /** Bumped when a charge becomes a reimbursement: the transfers reload (the transaction list reloads itself). */
+  protected readonly chargeChanges = signal(0);
   protected readonly saving = signal(false);
   protected readonly formError = signal<string | null>(null);
 

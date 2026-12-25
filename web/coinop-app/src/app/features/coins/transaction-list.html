@@ -67,7 +67,7 @@
   }
 
   <div class="overflow-x-auto">
-    <table class="w-full min-w-[56rem] table-fixed border-collapse text-sm" aria-label="Transactions">
+    <table class="w-full min-w-[64rem] table-fixed border-collapse text-sm" aria-label="Transactions">
       <thead>
         <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
           <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold">Date</th>
@@ -75,7 +75,7 @@
           <th class="w-44 px-2 py-1.5 border-b-2 border-line font-semibold">Account</th>
           <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Amount</th>
           <th class="w-48 px-2 py-1.5 border-b-2 border-line font-semibold">Category</th>
-          <th class="w-40 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+          <th class="w-64 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>
@@ -85,6 +85,11 @@
             <td class="px-2 py-2 border-b border-line truncate" [title]="t.description">
               {{ t.description }}
               @if (movedFrom(t); as from) { <span class="pill pill-idle ml-1">from {{ from }}</span> }
+              @if (t.reimbursementId) {
+                <span class="pill ml-1" [class.pill-crit]="t.reimbursementStatus === 'Owed'" [class.pill-idle]="t.reimbursementStatus !== 'Owed'" data-testid="reimbursement-pill">
+                  {{ t.reimbursementStatus === 'Owed' ? 'business owes it' : 'reimbursed' }}
+                </span>
+              }
             </td>
             <td class="px-2 py-2 border-b border-line text-ink2 truncate">{{ accountOf(t) }}</td>
             <td class="px-2 py-2 border-b border-line text-right tabular-nums" data-testid="transaction-amount">{{ formatCents(t.amountCents) }}</td>
@@ -101,8 +106,11 @@
             </td>
             <td class="px-2 py-1.5 border-b border-line text-right whitespace-nowrap">
               <button type="button" class="btn" (click)="startSplit(t)" [attr.aria-label]="'Split ' + t.description">Split</button>
-              @if (otherPlayers().length > 0) {
+              @if (otherPlayers().length > 0 && !t.reimbursementId) {
                 <button type="button" class="btn ml-1" (click)="startMove(t)" [attr.aria-label]="'Move ' + t.description">Move</button>
+              }
+              @if (canBeBusinessCharge(t)) {
+                <button type="button" class="btn ml-1" (click)="startCharge(t)" [attr.aria-label]="'Business charge ' + t.description">Business</button>
               }
             </td>
           </tr>
@@ -156,6 +164,23 @@
                   <span class="text-xs text-ink2">It stays on {{ t.accountName }}; its category is cleared.</span>
                   <button type="button" class="btn !border-pink" (click)="move(t)" [disabled]="busy()">Yes, move</button>
                   <button type="button" class="btn" (click)="movingId.set(null)">No</button>
+                </div>
+              </td>
+            </tr>
+          }
+          @if (chargingId() === t.id) {
+            <tr>
+              <td colspan="6" class="px-2 py-3 border-b border-line bg-surface2">
+                <div class="flex flex-wrap items-end gap-2" role="group" [attr.aria-label]="'Business charge ' + t.description">
+                  <label class="field w-56">
+                    <span>Business that owes it</span>
+                    <select (change)="chargeTo.set($any($event.target).value)">
+                      @for (b of businesses(); track b.id) { <option [value]="b.id" [selected]="b.id === chargeTo()">{{ b.name }}</option> }
+                    </select>
+                  </label>
+                  <span class="text-xs text-ink2">It stays on {{ t.accountName }}; the business owes {{ formatCents(-t.amountCents) }} back.</span>
+                  <button type="button" class="btn !border-pink" (click)="markCharge(t)" [disabled]="busy()">Yes, business charge</button>
+                  <button type="button" class="btn" (click)="chargingId.set(null)">No</button>
                 </div>
               </td>
             </tr>

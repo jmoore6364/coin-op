@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
+using System.Globalization;
 using CoinOp.Ledger.Transactions;
+using CoinOp.Ledger.Transfers;
 using CoinOp.SharedKernel.Tenancy;
 using JasperFx;
 using JasperFx.Events;
@@ -90,8 +92,13 @@ public sealed partial class LedgerModule
             await using var session = store.QuerySession(user.TenantId.Value);
             var query = session.Query<LedgerTransaction>().Where(t => t.EntityId == entityId);
             if (accountId is { } a) query = query.Where(t => t.AccountId == a);
-            var months = await query.Select(t => t.Period).Distinct().ToListAsync(ct);
-            return TypedResults.Ok(months.OrderDescending(StringComparer.Ordinal).ToList());
+            var months = (await query.Select(t => t.Period).Distinct().ToListAsync(ct)).ToList();
+            // Across all accounts, a month with only transfers (#13) has totals to show too.
+            if (accountId is null)
+                months.AddRange(await session.Query<CategoryMonth>()
+                    .Where(m => m.EntityId == entityId && m.AccountId == TransferAccountId)
+                    .Select(m => m.Period).Distinct().ToListAsync(ct));
+            return TypedResults.Ok(months.Distinct().OrderDescending(StringComparer.Ordinal).ToList());
         }).WithName("ListTransactionMonths");
 
         transactions.MapGet("/{id:guid}", async Task<Results<Ok<TransactionResponse>, NotFound>> (
@@ -131,6 +138,9 @@ public sealed partial class LedgerModule
             if (Player(user, request.EntityId) is null) return NotYourPlayer();
             if (request.EntityId == t.EntityId)
                 return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "The transaction is already under that player.");
+            // A business charge already stays on Personal's card with the business owing it back: moving it too would count the cost twice.
+            if (await session.LoadAsync<Transfer>(TransferRules.ReimbursementIdFor(t.Id), ct) is not null)
+                return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "That charge is already a reimbursement owed by a business, so it stays on Personal.");
 
             stream.AppendOne(new TransactionEntityChanged(t.Id, t.AccountId, t.Period, t.AmountCents, t.EntityId, request.EntityId, t.Lines, clock.GetUtcNow()));
             return await SaveAndRead(session, id, ct) is { } saved ? TypedResults.Ok(saved) : JustChanged();
@@ -167,6 +177,8 @@ public sealed partial class LedgerModule
                 totals.Where(t => t.Cents < 0).Sum(t => t.Cents),
                 totals));
         }).WithName("GetCategoryTotals");
+
+        MapTransferRoutes(group, transactions);
     }
 
     private static EntityInfo? Player(ICurrentUser user, Guid entityId) =>
@@ -214,11 +226,17 @@ public sealed partial class LedgerModule
     {
         var ids = list.Select(t => t.AccountId).Distinct().ToArray();
         var accounts = ids.Length == 0 ? [] : (await session.LoadManyAsync<Account>(ct, ids)).ToDictionary(a => a.Id);
+        // A business charge on a personal card has a reimbursement with an id worked out from the transaction's.
+        var charges = list.Where(t => t.AmountCents < 0 && t.EntityId == t.HomeEntityId).Select(t => TransferRules.ReimbursementIdFor(t.Id)).ToArray();
+        var reimbursed = charges.Length == 0 ? [] : (await session.LoadManyAsync<Transfer>(ct, charges))
+            .Where(r => r.SourceTransactionId is not null).ToDictionary(r => r.SourceTransactionId!.Value);
         return list.Select(t =>
         {
             var account = accounts.GetValueOrDefault(t.AccountId);
+            var reimbursement = reimbursed.GetValueOrDefault(t.Id);
             return new TransactionResponse(t.Id, t.AccountId, account?.Name ?? "", account?.Last4 ?? "", t.EntityId,
-                t.HomeEntityId, t.PostedOn, t.Period, t.Description, t.AmountCents, t.Lines);
+                t.HomeEntityId, t.PostedOn, t.Period, t.Description, t.AmountCents, t.Lines,
+                reimbursement?.Id, reimbursement?.Status);
         }).ToList();
     }
 
@@ -236,6 +254,7 @@ public sealed record CategorizeRequest(List<CategoryLine> Lines);
 public sealed record MoveTransactionRequest(Guid EntityId);
 
 /// <param name="HomeEntityId">The entity that owns the account. Differs from EntityId after a move.</param>
+/// <param name="ReimbursementId">Set when this personal-card charge was marked as a business charge (#13).</param>
 public sealed record TransactionResponse(
     Guid Id,
     Guid AccountId,
@@ -247,7 +266,9 @@ public sealed record TransactionResponse(
     string Period,
     string Description,
     long AmountCents,
-    List<CategoryLine> Lines);
+    List<CategoryLine> Lines,
+    Guid? ReimbursementId = null,
+    TransferStatus? ReimbursementStatus = null);
 
 /// <param name="Category">Null for uncategorized.</param>
 /// <param name="Lines">How many transactions or split lines make it up.</param>
@@ -334,6 +355,18 @@ public sealed class CategoryTotalsProjection : MultiStreamProjection<CategoryMon
             new TotalsShift(e.FromEntityId, e.AccountId, e.Period, [.. CategoryTotals.Effective(e.AmountCents, e.Before)], []),
             new TotalsShift(e.ToEntityId, e.AccountId, e.Period, [], [.. CategoryTotals.Effective(e.AmountCents, [])]),
         ], FanoutMode.BeforeGrouping);
+        // A transfer counts on both sides, each under its own entity: the business's half and Personal's half.
+        FanOut<TransferRecorded, TotalsShift>(e =>
+        {
+            var (business, personal) = TransferRules.Sides(e.Kind, e.AmountCents);
+            var category = TransferRules.Category(e.Kind);
+            var period = e.On.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+            return
+            [
+                new TotalsShift(e.BusinessEntityId, LedgerModule.TransferAccountId, period, [], [new CategoryLine(category, business)]),
+                new TotalsShift(e.PersonalEntityId, LedgerModule.TransferAccountId, period, [], [new CategoryLine(category, personal)]),
+            ];
+        }, FanoutMode.BeforeGrouping);
         Identity<TotalsShift>(e => CategoryMonth.Key(e.EntityId, e.AccountId, e.Period));
     }
 

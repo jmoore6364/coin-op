@@ -229,6 +229,64 @@
         }
       }
     },
+    "/api/ledger/mileage-rates": {
+      "get": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "GetMileageRates",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MileageRatesResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "UpdateMileageRates",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MileageRatesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MileageRatesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ledger/accounts": {
       "get": {
         "tags": [
@@ -837,6 +895,217 @@
         }
       }
     },
+    "/api/ledger/transactions/{id}/business-charge": {
+      "post": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "MarkBusinessCharge",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BusinessChargeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/ledger/transfers": {
+      "get": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "ListTransfers",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "owedOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TransferResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "CreateTransfer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTransferRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ledger/transfers/{id}": {
+      "get": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "GetTransfer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/ledger/transfers/{id}/paid": {
+      "post": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "MarkTransferPaid",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkPaidRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
     "/api/clients/status": {
       "get": {
         "tags": [
@@ -1325,6 +1594,25 @@
           "Yearly"
         ]
       },
+      "BusinessChargeRequest": {
+        "required": [
+          "businessEntityId",
+          "memo"
+        ],
+        "type": "object",
+        "properties": {
+          "businessEntityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "memo": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "CategorizeRequest": {
         "required": [
           "lines"
@@ -1464,6 +1752,55 @@
           },
           "details": {
             "$ref": "#/components/schemas/SubscriptionDetails"
+          }
+        }
+      },
+      "CreateTransferRequest": {
+        "required": [
+          "kind",
+          "businessEntityId",
+          "personalEntityId",
+          "on",
+          "amountCents",
+          "miles",
+          "memo"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/TransferKind"
+          },
+          "businessEntityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "personalEntityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "on": {
+            "type": "string",
+            "format": "date"
+          },
+          "amountCents": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "miles": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "memo": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -1696,6 +2033,21 @@
           }
         }
       },
+      "MarkPaidRequest": {
+        "required": [
+          "paidOn"
+        ],
+        "type": "object",
+        "properties": {
+          "paidOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          }
+        }
+      },
       "MeResponse": {
         "required": [
           "tenantId",
@@ -1715,6 +2067,55 @@
             "items": {
               "$ref": "#/components/schemas/EntityResponse"
             }
+          }
+        }
+      },
+      "MileageRate": {
+        "required": [
+          "from",
+          "centsPerMile"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "centsPerMile": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "MileageRatesRequest": {
+        "required": [
+          "rates"
+        ],
+        "type": "object",
+        "properties": {
+          "rates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MileageRate"
+            }
+          }
+        }
+      },
+      "MileageRatesResponse": {
+        "required": [
+          "rates",
+          "isDefault"
+        ],
+        "type": "object",
+        "properties": {
+          "rates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MileageRate"
+            }
+          },
+          "isDefault": {
+            "type": "boolean"
           }
         }
       },
@@ -2098,8 +2499,130 @@
             "items": {
               "$ref": "#/components/schemas/CategoryLine"
             }
+          },
+          "reimbursementId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "reimbursementStatus": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TransferStatus"
+              }
+            ]
           }
         }
+      },
+      "TransferKind": {
+        "enum": [
+          "OwnerContribution",
+          "OwnerDistribution",
+          "Reimbursement",
+          "Mileage"
+        ]
+      },
+      "TransferResponse": {
+        "required": [
+          "id",
+          "kind",
+          "on",
+          "businessEntityId",
+          "personalEntityId",
+          "amountCents",
+          "businessCents",
+          "personalCents",
+          "miles",
+          "centsPerMile",
+          "memo",
+          "status",
+          "paidOn",
+          "sourceTransactionId"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TransferKind"
+          },
+          "on": {
+            "type": "string",
+            "format": "date"
+          },
+          "businessEntityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "personalEntityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amountCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "businessCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "personalCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "miles": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "centsPerMile": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "memo": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/TransferStatus"
+          },
+          "paidOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "sourceTransactionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "TransferStatus": {
+        "enum": [
+          "Posted",
+          "Owed",
+          "Paid",
+          null
+        ]
       },
       "UpdateCategoriesRequest": {
         "required": [

@@ -22,6 +22,7 @@ public sealed partial class LedgerModule
             .Index(x => x.EntityId);
         ConfigureStatements(opts);
         ConfigureTransactions(opts);
+        ConfigureTransfers(opts);
     }
 
     static partial void MapRoutes(RouteGroupBuilder group)

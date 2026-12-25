@@ -1,10 +1,11 @@
-import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { Api } from '../../api/api';
 import { categorizeTransaction } from '../../api/fn/ledger/categorize-transaction';
 import { getCategories } from '../../api/fn/ledger/get-categories';
 import { getCategoryTotals } from '../../api/fn/ledger/get-category-totals';
 import { listTransactionMonths } from '../../api/fn/ledger/list-transaction-months';
 import { listTransactions } from '../../api/fn/ledger/list-transactions';
+import { markBusinessCharge } from '../../api/fn/ledger/mark-business-charge';
 import { moveTransaction } from '../../api/fn/ledger/move-transaction';
 import { updateCategories } from '../../api/fn/ledger/update-categories';
 import { AccountResponse } from '../../api/models/account-response';
@@ -43,6 +44,8 @@ export class TransactionList {
   readonly accounts = input.required<AccountResponse[]>();
   /** Bumped by the page after an import so the list reloads. */
   readonly refresh = input(0);
+  /** A charge became a reimbursement owed by a business: the transfers change. */
+  readonly changed = output<void>();
 
   protected readonly formatCents = formatCents;
   protected readonly formatDay = formatDay;
@@ -71,6 +74,8 @@ export class TransactionList {
   protected readonly splitDrafts = signal<SplitDraft[]>([]);
   protected readonly movingId = signal<string | null>(null);
   protected readonly moveTo = signal('');
+  protected readonly chargingId = signal<string | null>(null);
+  protected readonly chargeTo = signal('');
   protected readonly editingCategories = signal(false);
   protected readonly categoriesText = signal('');
   protected readonly busy = signal(false);
@@ -79,6 +84,8 @@ export class TransactionList {
     const active = this.session.activeEntity();
     return this.session.entities().filter((e) => e.id !== active?.id);
   });
+  /** The businesses a personal-card charge can be billed back to. */
+  protected readonly businesses = computed(() => this.session.entities().filter((e) => e.kind === 'Business'));
   protected readonly splitting = computed(() => this.transactions().find((t) => t.id === this.splittingId()) ?? null);
   protected readonly remaining = computed(() => {
     const t = this.splitting();
@@ -97,6 +104,7 @@ export class TransactionList {
       untracked(() => {
         this.splittingId.set(null);
         this.movingId.set(null);
+        this.chargingId.set(null);
         if (entity?.id !== this.loadedFor) this.editingCategories.set(false);
         this.loadedFor = entity?.id ?? null;
         if (entity) void this.loadAll(entity.id, account);
@@ -200,6 +208,7 @@ export class TransactionList {
 
   protected startSplit(t: TransactionResponse): void {
     this.movingId.set(null);
+    this.chargingId.set(null);
     const abs = (c: number) => centsToInput(Math.abs(c));
     const drafts: SplitDraft[] =
       t.lines.length > 1
@@ -239,6 +248,7 @@ export class TransactionList {
 
   protected startMove(t: TransactionResponse): void {
     this.splittingId.set(null);
+    this.chargingId.set(null);
     this.moveTo.set(this.otherPlayers()[0]?.id ?? '');
     this.movingId.set(t.id);
   }
@@ -254,6 +264,41 @@ export class TransactionList {
       await this.reload();
     } catch (e: unknown) {
       this.error.set(problemText(e, `Could not move ${t.description}.`));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** A charge on Personal's own account, not yet billed back to a business. */
+  protected canBeBusinessCharge(t: TransactionResponse): boolean {
+    return (
+      this.session.activeEntity()?.kind === 'Personal' &&
+      t.homeEntityId === t.entityId &&
+      t.amountCents < 0 &&
+      !t.reimbursementId &&
+      this.businesses().length > 0
+    );
+  }
+
+  protected startCharge(t: TransactionResponse): void {
+    this.splittingId.set(null);
+    this.movingId.set(null);
+    this.chargeTo.set(this.businesses()[0]?.id ?? '');
+    this.chargingId.set(t.id);
+  }
+
+  protected async markCharge(t: TransactionResponse): Promise<void> {
+    const business = this.chargeTo();
+    if (!business) return;
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      await this.api.invoke(markBusinessCharge, { id: t.id, body: { businessEntityId: business, memo: null } });
+      this.chargingId.set(null);
+      await this.reload();
+      this.changed.emit();
+    } catch (e: unknown) {
+      this.error.set(problemText(e, `Could not mark ${t.description} as a business charge.`));
     } finally {
       this.busy.set(false);
     }

@@ -1,0 +1,161 @@
+<section class="card mt-4" aria-labelledby="transfers-h">
+  <div class="flex flex-wrap items-end gap-3 mb-2">
+    <h3 id="transfers-h" class="m-0 text-base font-bold">{{ session.arcadeMode() ? 'Coin swaps' : 'Transfers' }}</h3>
+    <span class="flex-1"></span>
+    <button type="button" class="btn" (click)="editingRates() ? editingRates.set(false) : startRates()">
+      {{ editingRates() ? 'Close mileage rates' : 'Mileage rates' }}
+    </button>
+    <button type="button" class="btn btn-primary" (click)="adding() ? adding.set(false) : startAdd()" [disabled]="counterparts().length === 0">
+      {{ session.arcadeMode() ? '+ SWAP' : '+ TRANSFER' }}
+    </button>
+  </div>
+  <p class="text-[13px] text-ink2 mt-0 mb-3">
+    The only way money moves between a business and Personal. Both sides are recorded together; each player's totals show only its own side.
+  </p>
+
+  <div class="flex flex-wrap gap-6 mb-3 text-[13px] text-ink2">
+    <span>
+      {{ isPersonal() ? 'Reimbursements owed to ' + session.activeEntity()?.name : 'Reimbursements ' + session.activeEntity()?.name + ' owes' }}
+      <b class="font-pixel text-xs text-ink ml-1.5" data-testid="owed-total">{{ formatCents(isPersonal() ? owed() : -owed()) }}</b>
+    </span>
+  </div>
+
+  @if (error(); as err) {
+    <p role="alert" class="pill pill-crit mb-3">{{ err }}</p>
+  }
+
+  @if (editingRates()) {
+    <div class="border-2 border-line p-3 mb-3 max-w-xl" role="group" aria-label="Mileage rates">
+      <p class="m-0 mb-2 text-[13px]">
+        Whole cents per mile, each applying from its start day until the next.
+        <b>Confirm the current IRS standard mileage rate</b>{{ ratesAreDefault() ? ': the starting rate is only a placeholder.' : '.' }}
+      </p>
+      @for (d of rateDrafts(); track $index; let i = $index) {
+        <div class="flex items-end gap-2 mb-2">
+          <label class="field w-44">
+            <span>From {{ i + 1 }}</span>
+            <input type="date" [value]="d.from" (input)="setRate(i, { from: $any($event.target).value })" />
+          </label>
+          <label class="field w-36">
+            <span>Cents per mile {{ i + 1 }}</span>
+            <input inputmode="numeric" autocomplete="off" [value]="d.cents" (input)="setRate(i, { cents: $any($event.target).value })" />
+          </label>
+          @if (rateDrafts().length > 1) {
+            <button type="button" class="btn" (click)="removeRate(i)" [attr.aria-label]="'Remove rate ' + (i + 1)">Remove</button>
+          }
+        </div>
+      }
+      <div class="flex gap-2">
+        <button type="button" class="btn" (click)="addRate()">Add rate</button>
+        <button type="button" class="btn btn-primary" (click)="saveRates()" [disabled]="busy()">SAVE RATES</button>
+      </div>
+    </div>
+  }
+
+  @if (adding()) {
+    <form class="border-2 border-line p-3 mb-3 max-w-3xl" aria-label="Record a transfer" (submit)="$event.preventDefault(); save()" novalidate>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <label class="field">
+          <span>Type</span>
+          <select (change)="kind.set($any($event.target).value)">
+            @for (k of kinds; track k) { <option [value]="k" [selected]="k === kind()">{{ kindLabel[k] }}</option> }
+          </select>
+        </label>
+        <label class="field">
+          <span>{{ isPersonal() ? 'Business' : 'Personal side' }}</span>
+          <select (change)="withId.set($any($event.target).value)">
+            @for (p of counterparts(); track p.id) { <option [value]="p.id" [selected]="p.id === withId()">{{ p.name }}</option> }
+          </select>
+        </label>
+        <label class="field">
+          <span>Day</span>
+          <input type="date" [value]="on()" (input)="on.set($any($event.target).value)" />
+        </label>
+        @if (kind() === 'Mileage') {
+          <label class="field">
+            <span>Miles</span>
+            <input inputmode="decimal" autocomplete="off" placeholder="12.5" [value]="miles()" (input)="miles.set($any($event.target).value)" />
+          </label>
+        } @else {
+          <label class="field">
+            <span>Amount</span>
+            <input inputmode="decimal" autocomplete="off" placeholder="250.00" [value]="amount()" (input)="amount.set($any($event.target).value)" />
+          </label>
+        }
+        <label class="field sm:col-span-2">
+          <span>Note <small class="text-ink3">(optional)</small></span>
+          <input autocomplete="off" maxlength="120" [value]="memo()" (input)="memo.set($any($event.target).value)" />
+        </label>
+      </div>
+      <p class="text-[12px] text-ink3 mt-2 mb-0">{{ kindHint[kind()] }}</p>
+      @if (kind() === 'Mileage') {
+        <p class="text-[13px] text-ink2 mt-2 mb-0">
+          @if (rate(); as r) {
+            Rate on that day: {{ r.centsPerMile }}¢ a mile.
+            @if (mileageAmount() !== null) { Owed: <b class="text-ink tabular-nums" data-testid="mileage-amount">{{ formatCents(mileageAmount()!) }}</b>. }
+          } @else {
+            No mileage rate applies on that day.
+          }
+          Confirm the current IRS standard mileage rate under Mileage rates.
+        </p>
+      }
+      @if (formError(); as err) {
+        <p role="alert" class="pill pill-crit mt-3 mb-0">{{ err }}</p>
+      }
+      <div class="flex gap-2 mt-3">
+        <button type="submit" class="btn btn-primary" [disabled]="busy()">{{ busy() ? 'SAVING…' : 'RECORD' }}</button>
+        <button type="button" class="btn" (click)="adding.set(false)">Cancel</button>
+      </div>
+    </form>
+  }
+
+  <div class="overflow-x-auto">
+    <table class="w-full min-w-[52rem] table-fixed border-collapse text-sm" aria-label="Transfers">
+      <thead>
+        <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold">Date</th>
+          <th class="w-40 px-2 py-1.5 border-b-2 border-line font-semibold">Type</th>
+          <th class="w-36 px-2 py-1.5 border-b-2 border-line font-semibold">With</th>
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Note</th>
+          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold text-right">This side</th>
+          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Status</th>
+          <th class="w-48 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (t of transfers(); track t.id) {
+          <tr>
+            <td class="px-2 py-2 border-b border-line tabular-nums">{{ formatDay(t.on) }}</td>
+            <td class="px-2 py-2 border-b border-line">
+              {{ kindLabel[t.kind] }}
+              @if (t.miles !== null) { <span class="text-ink3 text-xs block">{{ t.miles }} mi at {{ t.centsPerMile }}¢</span> }
+            </td>
+            <td class="px-2 py-2 border-b border-line text-ink2 truncate">{{ withName(t) }}</td>
+            <td class="px-2 py-2 border-b border-line truncate" [title]="t.memo ?? ''">{{ t.memo ?? '—' }}</td>
+            <td class="px-2 py-2 border-b border-line text-right tabular-nums" data-testid="transfer-side">{{ formatCents(side(t)) }}</td>
+            <td class="px-2 py-2 border-b border-line">
+              <span class="pill" [class.pill-crit]="t.status === 'Owed'" [class.pill-idle]="t.status !== 'Owed'" data-testid="transfer-status">{{ statusLabel(t) }}</span>
+            </td>
+            <td class="px-2 py-1.5 border-b border-line text-right whitespace-nowrap">
+              @if (t.status === 'Owed') {
+                @if (confirmingPaid() === t.id) {
+                  <span class="text-xs text-ink2 mr-2">Paid back?</span>
+                  <button type="button" class="btn !border-pink" (click)="markPaid(t)" [disabled]="busy()">Yes, paid</button>
+                  <button type="button" class="btn ml-1" (click)="confirmingPaid.set(null)">No</button>
+                } @else {
+                  <button type="button" class="btn" (click)="confirmingPaid.set(t.id)" [attr.aria-label]="'Mark paid ' + (t.memo ?? kindLabel[t.kind])">Mark paid</button>
+                }
+              }
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="7" class="px-2 py-3 text-ink3">
+              @if (loading()) { Loading… } @else { No transfers yet. }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>
