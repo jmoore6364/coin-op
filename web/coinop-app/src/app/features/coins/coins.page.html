@@ -1,0 +1,106 @@
+<h2 class="page-title">{{ session.label(item).toUpperCase() }}</h2>
+<p class="text-ink2 mb-5">
+  Bank and card accounts{{ session.activeEntity() ? ' for ' + session.activeEntity()!.name : '' }}. Only the last four digits of each number are kept.
+</p>
+
+<div class="flex flex-wrap items-center gap-6 mb-5 text-[13px] text-ink2" aria-label="Account counts">
+  <span>Open <b class="font-pixel text-xs text-ink ml-1.5" data-testid="open-count">{{ open().length }}</b></span>
+  @for (k of kinds; track k) {
+    <span>{{ kindLabel[k] }} <b class="font-pixel text-xs text-ink ml-1.5">{{ countOf(k) }}</b></span>
+  }
+  <span class="flex-1"></span>
+  <label class="flex items-center gap-2 cursor-pointer">
+    <input type="checkbox" class="accent-gold size-4" [checked]="showClosed()" (change)="showClosed.set($any($event.target).checked)" />
+    Show closed
+  </label>
+  <button type="button" class="btn btn-primary" (click)="startAdd()" [disabled]="!session.activeEntity()">
+    {{ session.arcadeMode() ? '+ COIN SLOT' : '+ ADD ACCOUNT' }}
+  </button>
+</div>
+
+@if (error(); as err) {
+  <p role="alert" class="pill pill-crit mb-4">{{ err }}</p>
+}
+
+@if (editing()) {
+  <form class="card mb-4 max-w-3xl" [formGroup]="form" (ngSubmit)="save()" aria-labelledby="acct-form-h" novalidate>
+    <h3 id="acct-form-h" class="m-0 mb-3 text-base font-bold">{{ editing() === 'new' ? 'Add an account' : 'Edit account' }}</h3>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <label class="field">
+        <span>Name</span>
+        <input formControlName="name" autocomplete="off" placeholder="Operating, Everyday card…" [attr.aria-invalid]="invalid('name')" />
+      </label>
+      <label class="field">
+        <span>Type</span>
+        <select formControlName="kind">
+          @for (k of kinds; track k) { <option [value]="k">{{ kindLabel[k] }}</option> }
+        </select>
+      </label>
+      <label class="field">
+        <span>Bank or card issuer <small class="text-ink3">(optional)</small></span>
+        <input formControlName="institution" autocomplete="off" />
+      </label>
+      <label class="field">
+        <span>Last 4 digits</span>
+        <!-- No maxlength: it would cut a pasted full number to its first four digits. Anything but four digits is refused and cleared. -->
+        <input formControlName="last4" inputmode="numeric" autocomplete="off" placeholder="1234" [attr.aria-invalid]="invalid('last4')" />
+      </label>
+    </div>
+    @if (formError(); as err) {
+      <p role="alert" class="pill pill-crit mt-3 mb-0">{{ err }}</p>
+    }
+    <div class="flex gap-2 mt-4">
+      <button type="submit" class="btn btn-primary" [disabled]="saving()">{{ saving() ? 'SAVING…' : 'SAVE' }}</button>
+      <button type="button" class="btn" (click)="closeForm()">Close</button>
+    </div>
+  </form>
+}
+
+<section class="card" aria-label="Accounts">
+  <div class="overflow-x-auto">
+    <table class="w-full min-w-[44rem] table-fixed border-collapse text-sm">
+      <thead>
+        <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Account</th>
+          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Type</th>
+          <th class="w-44 px-2 py-1.5 border-b-2 border-line font-semibold">Bank or issuer</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold">Ending in</th>
+          <th class="w-52 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (a of accounts(); track a.id) {
+          <tr [class.opacity-60]="a.status === 'Closed'">
+            <td class="px-2 py-2.5 border-b border-line">
+              <span class="font-semibold">{{ a.name }}</span>
+              @if (a.status === 'Closed') { <span class="pill pill-idle ml-2">closed</span> }
+            </td>
+            <td class="px-2 py-2.5 border-b border-line">{{ kindLabel[a.kind] }}</td>
+            <td class="px-2 py-2.5 border-b border-line text-ink2">{{ a.institution ?? '—' }}</td>
+            <td class="px-2 py-2.5 border-b border-line tabular-nums">{{ masked(a.last4) }}</td>
+            <td class="px-2 py-2 border-b border-line text-right whitespace-nowrap">
+              @if (a.status === 'Open') {
+                @if (confirmingClose() === a.id) {
+                  <span class="text-xs text-ink2 mr-2">Close it?</span>
+                  <button type="button" class="btn !border-pink" (click)="close(a)">Yes, close</button>
+                  <button type="button" class="btn ml-1" (click)="confirmingClose.set(null)">No</button>
+                } @else {
+                  <button type="button" class="btn" (click)="startEdit(a)" [attr.aria-label]="'Edit ' + a.name">Edit</button>
+                  <button type="button" class="btn ml-1" (click)="confirmingClose.set(a.id)" [attr.aria-label]="'Close ' + a.name">Close</button>
+                }
+              } @else {
+                <button type="button" class="btn" (click)="reopen(a)" [attr.aria-label]="'Reopen ' + a.name">Reopen</button>
+              }
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="5" class="px-2 py-3 text-ink3">
+              @if (loading()) { Loading… } @else { No accounts yet. Add the first one. }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>

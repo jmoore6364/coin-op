@@ -5,8 +5,9 @@ export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'home' },
   { path: 'home', loadComponent: () => import('./features/home/home.page').then((m) => m.HomePage) },
   { path: 'lives', loadComponent: () => import('./features/lives/lives.page').then((m) => m.LivesPage) },
+  { path: 'coins', loadComponent: () => import('./features/coins/coins.page').then((m) => m.CoinsPage) },
   // Areas not built yet show a placeholder.
-  ...NAV.filter((n) => !['home', 'lives'].includes(n.path)).map((item) => ({
+  ...NAV.filter((n) => !['home', 'lives', 'coins'].includes(n.path)).map((item) => ({
     path: item.path,
     data: { item },
     loadComponent: () => import('./features/module/module.page').then((m) => m.ModulePage),
