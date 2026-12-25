@@ -103,6 +103,14 @@ export type { UploadReceipt$Params as UploadReceipt$Params } from './fn/document
 export { uploadReceipt as uploadReceipt } from './fn/documents/upload-receipt';
 export type { GetReceiptFile$Params as GetReceiptFile$Params } from './fn/documents/get-receipt-file';
 export { getReceiptFile as getReceiptFile } from './fn/documents/get-receipt-file';
+export type { GetMailbox$Params as GetMailbox$Params } from './fn/documents/get-mailbox';
+export { getMailbox as getMailbox } from './fn/documents/get-mailbox';
+export type { DisconnectMailbox$Params as DisconnectMailbox$Params } from './fn/documents/disconnect-mailbox';
+export { disconnectMailbox as disconnectMailbox } from './fn/documents/disconnect-mailbox';
+export type { ConnectMailbox$Params as ConnectMailbox$Params } from './fn/documents/connect-mailbox';
+export { connectMailbox as connectMailbox } from './fn/documents/connect-mailbox';
+export type { PickUpMail$Params as PickUpMail$Params } from './fn/documents/pick-up-mail';
+export { pickUpMail as pickUpMail } from './fn/documents/pick-up-mail';
 export type { GetDeadlinesStatus$Params as GetDeadlinesStatus$Params } from './fn/deadlines/get-deadlines-status';
 export { getDeadlinesStatus as getDeadlinesStatus } from './fn/deadlines/get-deadlines-status';
 export type { GetPayrollStatus$Params as GetPayrollStatus$Params } from './fn/payroll/get-payroll-status';

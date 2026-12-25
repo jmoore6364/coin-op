@@ -1,6 +1,7 @@
 <h2 class="page-title">{{ session.label(item).toUpperCase() }}</h2>
 <p class="text-ink2 mb-5">
   Receipt photos and PDFs{{ session.activeEntity() ? ' for ' + session.activeEntity()!.name : '' }}. JPEG, PNG, HEIC or PDF, up to 15 MB each.
+  Receipts can also be picked up from Gmail: see <a routerLink="/settings">{{ session.arcadeMode() ? 'Options' : 'Settings' }}</a>.
 </p>
 
 <section class="card mb-4 max-w-3xl" aria-labelledby="receipt-upload-h">
@@ -61,8 +62,8 @@
           <th class="px-2 py-1.5 border-b-2 border-line font-semibold">File</th>
           <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Type</th>
           <th class="w-24 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Size</th>
-          <th class="w-48 px-2 py-1.5 border-b-2 border-line font-semibold">Uploaded</th>
-          <th class="w-24 px-2 py-1.5 border-b-2 border-line font-semibold">Status</th>
+          <th class="w-48 px-2 py-1.5 border-b-2 border-line font-semibold">Received</th>
+          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Status</th>
           <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Preview</span></th>
         </tr>
       </thead>
@@ -73,7 +74,12 @@
             <td class="px-2 py-2.5 border-b border-line">{{ receiptKind(r.contentType) }}</td>
             <td class="px-2 py-2.5 border-b border-line text-right tabular-nums">{{ formatSize(r.length) }}</td>
             <td class="px-2 py-2.5 border-b border-line text-ink2">{{ formatUploaded(r.uploadedAt) }}</td>
-            <td class="px-2 py-2.5 border-b border-line"><span class="pill pill-idle">{{ r.status === 'New' ? 'new' : r.status }}</span></td>
+            <td class="px-2 py-2.5 border-b border-line">
+              <span class="pill pill-idle">{{ r.status === 'New' ? 'new' : r.status }}</span>
+              @if (r.source === 'Email') {
+                <span class="pill pill-idle ml-1" data-testid="source-email">email</span>
+              }
+            </td>
             <td class="px-2 py-2 border-b border-line text-right">
               <a class="btn" [href]="r.fileUrl" target="_blank" rel="noopener" [attr.aria-label]="'Preview ' + r.fileName">Preview</a>
             </td>

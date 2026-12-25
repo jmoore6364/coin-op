@@ -5,6 +5,8 @@ describe('receipt helpers', () => {
     expect(receiptKind('image/jpeg')).toBe('JPEG photo');
     expect(receiptKind('image/heic')).toBe('HEIC photo');
     expect(receiptKind('application/pdf')).toBe('PDF');
+    expect(receiptKind('text/html')).toBe('Email message');
+    expect(receiptKind('text/plain')).toBe('Email text');
     expect(receiptKind('image/webp')).toBe('image/webp');
   });
 

@@ -27,6 +27,7 @@ public sealed partial class DocumentsModule : IModule
             ModuleStore.ApplyDefaults(opts, configuration, Schema);
             Configure(opts);
         }).IntegrateWithWolverine();
+        AddMailbox(services, configuration);
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)

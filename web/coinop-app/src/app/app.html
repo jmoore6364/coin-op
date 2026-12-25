@@ -25,6 +25,14 @@
     }
 
     <div class="mt-auto border-t-2 border-line pt-3">
+      <a
+        routerLink="/settings"
+        routerLinkActive="!text-gold font-bold"
+        class="flex items-center gap-2.5 min-h-9 mb-2 px-1.5 text-xs text-ink2 no-underline hover:text-ink"
+      >
+        <span aria-hidden="true" class="w-4 text-center">⚙</span>
+        {{ session.arcadeMode() ? 'Options' : 'Settings' }}
+      </a>
       <label class="flex items-center justify-between gap-2 text-xs text-ink2 cursor-pointer px-1.5">
         Arcade mode
         <input

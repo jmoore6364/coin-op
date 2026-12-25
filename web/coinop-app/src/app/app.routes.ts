@@ -7,6 +7,7 @@ export const routes: Routes = [
   { path: 'lives', loadComponent: () => import('./features/lives/lives.page').then((m) => m.LivesPage) },
   { path: 'coins', loadComponent: () => import('./features/coins/coins.page').then((m) => m.CoinsPage) },
   { path: 'receipts', loadComponent: () => import('./features/receipts/receipts.page').then((m) => m.ReceiptsPage) },
+  { path: 'settings', loadComponent: () => import('./features/settings/settings.page').then((m) => m.SettingsPage) },
   // Areas not built yet show a placeholder.
   ...NAV.filter((n) => !['home', 'lives', 'coins', 'receipts'].includes(n.path)).map((item) => ({
     path: item.path,

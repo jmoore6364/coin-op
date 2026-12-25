@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Hosting;
+using CoinOp.Documents.Mail;
 using CoinOp.SharedKernel.Files;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,6 +18,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     /// <summary>Stands in for blob storage: what the API stored, by key.</summary>
     public InMemoryFileStore Files { get; } = new();
+
+    /// <summary>Stands in for Gmail (#18): never signs in anywhere.</summary>
+    public FakeMailProvider Mail { get; } = new();
 
     /// <summary>The running host, for Wolverine message tracking.</summary>
     public IHost Host { get; private set; } = null!;
@@ -38,8 +43,16 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("CoinOp:IgnoreLocalSettings", "true");
         // Tests run the renewal sweep themselves instead of on a timer.
         builder.UseSetting("CoinOp:Subscriptions:RenewalCheck", "false");
+        // ... and the mail pickup too.
+        builder.UseSetting("CoinOp:Gmail:PickupMinutes", "0");
         builder.ConfigureServices(services => services.DisableAllExternalWolverineTransports());
-        builder.ConfigureTestServices(services => services.AddSingleton<IFileStore>(Files));
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IFileStore>(Files);
+            services.AddScoped<IMailProvider>(_ => Mail);
+            // Keys in memory: tests never write Data Protection keys into the user profile.
+            services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        });
     }
 
     protected override IHost CreateHost(IHostBuilder builder)

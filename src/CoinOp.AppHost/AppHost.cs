@@ -43,6 +43,9 @@ var api = builder.AddDotnetProject("api", "../CoinOp.Api/CoinOp.Api.csproj")
 if (builder.Configuration["COINOP_SAMPLE_DATA"] == "1")
 {
     api.WithEnvironment("CoinOp__IgnoreLocalSettings", "true");
+    // Made-up mail instead of Gmail (#18): connecting signs in nowhere, and the pickup runs only when asked.
+    api.WithEnvironment("CoinOp__Gmail__Provider", "Sample");
+    api.WithEnvironment("CoinOp__Gmail__PickupMinutes", "0");
 }
 
 builder.AddDotnetProject("intake", "../CoinOp.Intake.Worker/CoinOp.Intake.Worker.csproj")

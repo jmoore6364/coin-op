@@ -1,4 +1,5 @@
 import { Component, effect, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { Api } from '../../api/api';
 import { listReceipts } from '../../api/fn/documents/list-receipts';
 import { uploadReceipt } from '../../api/fn/documents/upload-receipt';
@@ -13,6 +14,7 @@ import { formatSize, formatUploaded, precheck, RECEIPT_ACCEPT, receiptKind } fro
  */
 @Component({
   selector: 'co-receipts-page',
+  imports: [RouterLink],
   templateUrl: './receipts.page.html',
 })
 export class ReceiptsPage {

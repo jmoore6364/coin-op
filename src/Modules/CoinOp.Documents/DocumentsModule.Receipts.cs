@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using CoinOp.Contracts.Documents;
+using CoinOp.Documents.Mail;
 using CoinOp.Documents.Receipts;
 using CoinOp.SharedKernel.Files;
 using CoinOp.SharedKernel.Tenancy;
@@ -86,7 +87,15 @@ public sealed partial class DocumentsModule
             disposition.SetHttpFileName(receipt.FileName);
             response.Headers.ContentDisposition = disposition.ToString();
             response.Headers.XContentTypeOptions = "nosniff";
-            return TypedResults.Stream(await files.OpenReadAsync(receipt.FileKey, ct), receipt.ContentType);
+            var contentType = receipt.ContentType;
+            if (contentType is MailReceipts.Html or MailReceipts.Text)
+            {
+                // An email body (#18): shown as written, but sandboxed: no scripts, forms or remote content
+                // (so no tracking pixels), only its own inline styles and embedded images.
+                response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:";
+                contentType += "; charset=utf-8";
+            }
+            return TypedResults.Stream(await files.OpenReadAsync(receipt.FileKey, ct), contentType);
         }).WithName("GetReceiptFile");
     }
 
@@ -115,6 +124,8 @@ public sealed partial class DocumentsModule
 public enum ReceiptSource
 {
     Upload,
+    /// <summary>Picked up from the connected mailbox (#18).</summary>
+    Email,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ReceiptStatus>))]
@@ -137,6 +148,8 @@ public sealed class Receipt : ITenanted
     public string ContentType { get; set; } = "";
     public long Length { get; set; }
     public ReceiptSource Source { get; set; }
+    /// <summary>For <see cref="ReceiptSource.Email"/>: the mailbox's id of the message it came from.</summary>
+    public string? SourceMessageId { get; set; }
     public ReceiptStatus Status { get; set; } = ReceiptStatus.New;
     public DateTimeOffset UploadedAt { get; set; }
 }
@@ -165,25 +178,35 @@ public static class RecordReceiptHandler
     [Transactional]
     public static (ReceiptResponse, OutgoingMessages) Handle(RecordReceipt command, IDocumentSession session, TimeProvider clock)
     {
+        var (receipt, received) = ReceiptBook.Record(session, command.EntityId, command.FileKey, command.FileName,
+            command.ContentType, command.Length, command.Source, sourceMessageId: null, clock);
+        return (ReceiptResponse.From(receipt), new OutgoingMessages { received });
+    }
+}
+
+/// <summary>The one way a receipt is recorded, uploaded or picked up from mail.</summary>
+internal static class ReceiptBook
+{
+    public static (Receipt, ReceiptReceived) Record(IDocumentSession session, Guid entityId, string fileKey, string fileName,
+        string contentType, long length, ReceiptSource source, string? sourceMessageId, TimeProvider clock)
+    {
         var receipt = new Receipt
         {
             Id = Guid.CreateVersion7(),
-            EntityId = command.EntityId,
-            FileKey = command.FileKey,
-            FileName = command.FileName,
-            ContentType = command.ContentType,
-            Length = command.Length,
-            Source = command.Source,
+            EntityId = entityId,
+            FileKey = fileKey,
+            FileName = fileName,
+            ContentType = contentType,
+            Length = length,
+            Source = source,
+            SourceMessageId = sourceMessageId,
             Status = ReceiptStatus.New,
             UploadedAt = clock.GetUtcNow(),
         };
         session.Store(receipt);
 
-        var messages = new OutgoingMessages
-        {
-            new ReceiptReceived(receipt.Id, session.TenantId, receipt.EntityId, receipt.FileKey, receipt.FileName,
-                receipt.ContentType, receipt.Length, receipt.Source.ToString(), receipt.UploadedAt),
-        };
-        return (ReceiptResponse.From(receipt), messages);
+        var received = new ReceiptReceived(receipt.Id, session.TenantId, receipt.EntityId, receipt.FileKey, receipt.FileName,
+            receipt.ContentType, receipt.Length, receipt.Source.ToString(), receipt.UploadedAt);
+        return (receipt, received);
     }
 }

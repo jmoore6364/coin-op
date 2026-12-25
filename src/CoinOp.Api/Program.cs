@@ -8,6 +8,7 @@ using CoinOp.SharedKernel.Modules;
 using CoinOp.SharedKernel.Persistence;
 using CoinOp.SharedKernel.Tenancy;
 using JasperFx.Resources;
+using Microsoft.AspNetCore.DataProtection;
 using Marten;
 using Scalar.AspNetCore;
 using Wolverine;
@@ -31,6 +32,8 @@ builder.Services.AddSingleton<ICurrentUser, LocalCurrentUser>();
 builder.AddAzureBlobServiceClient("documents");
 builder.Services.AddSingleton<IFileStore, BlobFileStore>();
 builder.Services.AddSingleton(TimeProvider.System);
+// Protects secrets kept at rest, such as the Gmail refresh token (#18). Keys stay in the user profile, outside the repo.
+builder.Services.AddDataProtection().SetApplicationName("CoinOp");
 
 // Main Marten store: holds Wolverine's durable inbox/outbox in its own schema.
 builder.Services.AddMarten(opts =>

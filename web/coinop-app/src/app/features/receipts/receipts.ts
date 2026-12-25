@@ -12,6 +12,9 @@ const KIND: Record<string, string> = {
   'image/heic': 'HEIC photo',
   'image/heif': 'HEIF photo',
   'application/pdf': 'PDF',
+  // Picked up from email with no attachment (#18): the message itself.
+  'text/html': 'Email message',
+  'text/plain': 'Email text',
 };
 
 /** What the file is, in words. */

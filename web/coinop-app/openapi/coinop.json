@@ -1984,6 +1984,91 @@
         }
       }
     },
+    "/api/documents/mailbox": {
+      "get": {
+        "tags": [
+          "Documents"
+        ],
+        "operationId": "GetMailbox",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailboxResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Documents"
+        ],
+        "operationId": "DisconnectMailbox",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/documents/mailbox/connect": {
+      "post": {
+        "tags": [
+          "Documents"
+        ],
+        "operationId": "ConnectMailbox",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailboxConnectResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/documents/mailbox/pickup": {
+      "post": {
+        "tags": [
+          "Documents"
+        ],
+        "operationId": "PickUpMail",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailPickupResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/deadlines/status": {
       "get": {
         "tags": [
@@ -2758,6 +2843,108 @@
           }
         }
       },
+      "MailboxConnectResponse": {
+        "required": [
+          "authorizationUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "authorizationUrl": {
+            "type": "string"
+          }
+        }
+      },
+      "MailboxResponse": {
+        "required": [
+          "provider",
+          "configured",
+          "connected",
+          "account",
+          "entityId",
+          "label",
+          "pickupMinutes",
+          "connectedAt",
+          "lastPickupAt",
+          "lastPickupCount",
+          "lastError"
+        ],
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "account": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "entityId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string"
+          },
+          "pickupMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "connectedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lastPickupAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lastPickupCount": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "lastError": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "MailPickupResponse": {
+        "required": [
+          "messages",
+          "receipts"
+        ],
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "receipts": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "MarkPaidRequest": {
         "required": [
           "paidOn"
@@ -3001,7 +3188,8 @@
       },
       "ReceiptSource": {
         "enum": [
-          "Upload"
+          "Upload",
+          "Email"
         ]
       },
       "ReceiptStatus": {

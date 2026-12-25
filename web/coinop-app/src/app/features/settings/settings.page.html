@@ -1,0 +1,85 @@
+<h2 class="page-title">{{ session.label(title).toUpperCase() }}</h2>
+<p class="text-ink2 mb-5">Connections and preferences for this account.</p>
+
+@if (outcome(); as o) {
+  <p role="status" class="pill mb-4" [class.pill-good]="o.good" [class.pill-crit]="!o.good" data-testid="sign-in-outcome">{{ o.text }}</p>
+}
+
+<section class="card max-w-3xl" aria-labelledby="gmail-h">
+  <div class="flex items-center gap-3 mb-3">
+    <h3 id="gmail-h" class="m-0 text-base font-bold">{{ session.arcadeMode() ? 'Ticket mail slot' : 'Gmail receipts' }}</h3>
+    @if (state(); as s) {
+      <span class="pill ml-auto" [class.pill-good]="s === 'connected'" [class.pill-idle]="s !== 'connected'" data-testid="mailbox-status">
+        {{ stateLabel[s] }}
+      </span>
+    }
+  </div>
+
+  @if (mailbox(); as m) {
+    <p class="text-[13px] text-ink2 mt-0">
+      Picks up receipts from messages under the Gmail label <b class="text-ink">{{ m.label }}</b>, read-only. Coin-Op never sends,
+      deletes or changes mail, and stores no password. Forward other mailboxes into that label.
+    </p>
+
+    @switch (state()) {
+      @case ('not-set-up') {
+        <p class="text-sm mb-3">
+          Gmail is not set up on this computer yet. Add your own Google OAuth client id and secret first, as described in
+          <code class="text-gold">docs/gmail-setup.md</code>.
+        </p>
+        <button type="button" class="btn btn-primary" disabled>Connect Gmail</button>
+      }
+      @case ('not-connected') {
+        <p class="text-sm mb-3">
+          Receipts will be filed under <b>{{ session.activeEntity()?.name ?? 'the selected player' }}</b>. Google asks you to sign in
+          and allow read-only access.
+        </p>
+        <button type="button" class="btn btn-primary" [disabled]="!session.activeEntity() || !!busy()" (click)="connect()">
+          {{ busy() === 'connect' ? 'Opening Google…' : 'Connect Gmail' }}
+        </button>
+      }
+      @case ('connected') {
+        <dl class="grid grid-cols-[10rem_1fr] gap-y-1.5 text-sm mb-3">
+          <dt class="text-ink2">Mailbox</dt>
+          <dd class="m-0 font-semibold" data-testid="mailbox-account">{{ m.account }}</dd>
+          <dt class="text-ink2">Filed under</dt>
+          <dd class="m-0" data-testid="mailbox-entity">{{ filedUnder() ?? 'a player no longer on this account' }}</dd>
+          <dt class="text-ink2">Schedule</dt>
+          <dd class="m-0">{{ scheduleText(m.pickupMinutes) }}</dd>
+          <dt class="text-ink2">Last pickup</dt>
+          <dd class="m-0" data-testid="mailbox-last-pickup">
+            @if (m.lastPickupAt) {
+              {{ formatUploaded(m.lastPickupAt) }} · {{ m.lastPickupCount ?? 0 }} receipt{{ m.lastPickupCount === 1 ? '' : 's' }}
+            } @else {
+              Not yet
+            }
+          </dd>
+        </dl>
+        @if (m.lastError) {
+          <p class="pill pill-crit mb-3" data-testid="mailbox-last-error">{{ m.lastError }}</p>
+        }
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" class="btn btn-primary" [disabled]="!!busy()" (click)="pickUp()">
+            {{ busy() === 'pickup' ? 'Picking up…' : 'Pick up now' }}
+          </button>
+          @if (confirmingDisconnect()) {
+            <span class="text-sm">Disconnect Gmail?</span>
+            <button type="button" class="btn" [disabled]="!!busy()" (click)="disconnect()">Yes, disconnect</button>
+            <button type="button" class="btn" (click)="confirmingDisconnect.set(false)">No</button>
+          } @else {
+            <button type="button" class="btn" [disabled]="!!busy()" (click)="confirmingDisconnect.set(true)">Disconnect</button>
+          }
+          @if (pickupResult(); as r) {
+            <span role="status" class="pill pill-good" data-testid="pickup-result">{{ r }}</span>
+          }
+        </div>
+      }
+    }
+  } @else if (!error()) {
+    <p class="text-ink3 text-sm">Loading…</p>
+  }
+
+  @if (error(); as err) {
+    <p role="alert" class="pill pill-crit mt-3 mb-0">{{ err }}</p>
+  }
+</section>
