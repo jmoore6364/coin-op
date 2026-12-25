@@ -287,6 +287,54 @@
         }
       }
     },
+    "/api/ledger/month-summary": {
+      "get": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "GetMonthSummary",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthSummaryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ledger/accounts": {
       "get": {
         "tags": [
@@ -1487,6 +1535,37 @@
         }
       }
     },
+    "/api/subscriptions/at-risk": {
+      "get": {
+        "tags": [
+          "Subscriptions"
+        ],
+        "operationId": "GetLivesAtRisk",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LivesAtRiskResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/subscriptions": {
       "get": {
         "tags": [
@@ -2016,6 +2095,55 @@
           "Closed"
         ]
       },
+      "AtRiskLife": {
+        "required": [
+          "id",
+          "vendor",
+          "plan",
+          "priceCents",
+          "billingCycle",
+          "nextBillDate",
+          "drained",
+          "renewsInDays"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "vendor": {
+            "type": "string"
+          },
+          "plan": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "priceCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "billingCycle": {
+            "$ref": "#/components/schemas/BillingCycle"
+          },
+          "nextBillDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "drained": {
+            "type": "boolean"
+          },
+          "renewsInDays": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "BillingCycle": {
         "enum": [
           "Weekly",
@@ -2475,6 +2603,45 @@
           }
         }
       },
+      "LivesAtRiskResponse": {
+        "required": [
+          "entityId",
+          "today",
+          "renewalWindowDays",
+          "drainedCount",
+          "renewingCount",
+          "lives"
+        ],
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "today": {
+            "type": "string",
+            "format": "date"
+          },
+          "renewalWindowDays": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "drainedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "renewingCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lives": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AtRiskLife"
+            }
+          }
+        }
+      },
       "MarkPaidRequest": {
         "required": [
           "paidOn"
@@ -2580,6 +2747,46 @@
             "type": "string"
           },
           "eventSourced": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MonthSummaryResponse": {
+        "required": [
+          "entityId",
+          "month",
+          "inCents",
+          "outCents",
+          "netCents",
+          "transfersCents",
+          "hasActivity"
+        ],
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "month": {
+            "type": "string"
+          },
+          "inCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "netCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "transfersCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hasActivity": {
             "type": "boolean"
           }
         }

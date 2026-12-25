@@ -1,16 +1,25 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { Api } from '../../api/api';
+import { getMonthSummary } from '../../api/fn/ledger/get-month-summary';
+import { listTransactionMonths } from '../../api/fn/ledger/list-transaction-months';
+import { getLivesAtRisk } from '../../api/fn/subscriptions/get-lives-at-risk';
+import { LivesAtRiskResponse } from '../../api/models/lives-at-risk-response';
+import { MonthSummaryResponse } from '../../api/models/month-summary-response';
 import { listModules } from '../../api/fn/coin-op/list-modules';
 import { listIntakeResults } from '../../api/fn/documents/list-intake-results';
 import { pingIntake } from '../../api/fn/documents/ping-intake';
 import { IntakeResultResponse } from '../../api/models/intake-result-response';
 import { ModuleInfo } from '../../api/models/module-info';
 import { SessionStore } from '../../core/session.store';
+import { monthLabel } from '../coins/transactions';
+import { formatCents, formatDay } from '../lives/money';
+import { monthOptions, renewsLabel, thisMonth } from './home';
 
 @Component({
   selector: 'co-home-page',
-  imports: [DatePipe],
+  imports: [DatePipe, RouterLink],
   templateUrl: './home.page.html',
 })
 export class HomePage implements OnInit {
@@ -22,6 +31,34 @@ export class HomePage implements OnInit {
   protected readonly pinging = signal(false);
   protected readonly pingError = signal<string | null>(null);
   protected readonly today = new Date();
+
+  protected readonly formatCents = formatCents;
+  protected readonly formatDay = formatDay;
+  protected readonly monthLabel = monthLabel;
+  protected readonly renewsLabel = renewsLabel;
+
+  // The selected player's month and lives at risk. Never a figure across players.
+  protected readonly month = signal(thisMonth());
+  protected readonly months = signal<string[]>([thisMonth()]);
+  protected readonly summary = signal<MonthSummaryResponse | null>(null);
+  protected readonly atRisk = signal<LivesAtRiskResponse | null>(null);
+  protected readonly loadingPlayer = signal(false);
+  protected readonly playerError = signal<string | null>(null);
+  /** Drops answers for a player or month that is no longer selected. */
+  private loadToken = 0;
+
+  constructor() {
+    effect(() => {
+      const entity = this.session.activeEntity();
+      untracked(() => {
+        this.summary.set(null);
+        this.atRisk.set(null);
+        this.month.set(thisMonth());
+        this.months.set([thisMonth()]);
+        if (entity) void this.loadPlayer(entity.id);
+      });
+    });
+  }
 
   protected readonly greeting = computed(() => {
     const name = this.session.me()?.displayName ?? 'Player';
@@ -56,6 +93,41 @@ export class HomePage implements OnInit {
       this.pingError.set('The API rejected the request.');
     } finally {
       this.pinging.set(false);
+    }
+  }
+
+  private async loadPlayer(entityId: string): Promise<void> {
+    const token = ++this.loadToken;
+    this.loadingPlayer.set(true);
+    this.playerError.set(null);
+    try {
+      const [months, summary, atRisk] = await Promise.all([
+        this.api.invoke(listTransactionMonths, { entityId }),
+        this.api.invoke(getMonthSummary, { entityId, month: this.month() }),
+        this.api.invoke(getLivesAtRisk, { entityId }),
+      ]);
+      if (token !== this.loadToken) return;
+      this.months.set(monthOptions(thisMonth(), months));
+      this.summary.set(summary);
+      this.atRisk.set(atRisk);
+    } catch {
+      if (token === this.loadToken) this.playerError.set('Could not load this player\'s month.');
+    } finally {
+      if (token === this.loadToken) this.loadingPlayer.set(false);
+    }
+  }
+
+  protected async selectMonth(month: string): Promise<void> {
+    const entity = this.session.activeEntity();
+    if (!entity || !month) return;
+    this.month.set(month);
+    const token = ++this.loadToken;
+    this.playerError.set(null);
+    try {
+      const summary = await this.api.invoke(getMonthSummary, { entityId: entity.id, month });
+      if (token === this.loadToken) this.summary.set(summary);
+    } catch {
+      if (token === this.loadToken) this.playerError.set('Could not load this player\'s month.');
     }
   }
 

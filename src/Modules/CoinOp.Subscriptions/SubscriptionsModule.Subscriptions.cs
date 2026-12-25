@@ -24,6 +24,8 @@ public sealed partial class SubscriptionsModule
 
     static partial void MapRoutes(RouteGroupBuilder group)
     {
+        MapAtRiskRoutes(group);
+
         group.MapGet("/", async Task<Results<Ok<List<SubscriptionResponse>>, ProblemHttpResult>> (
             Guid? entityId, bool? includeCancelled, ICurrentUser user, ISubscriptionsStore store, TimeProvider clock, CancellationToken ct) =>
         {

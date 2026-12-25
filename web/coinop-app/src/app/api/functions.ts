@@ -19,6 +19,8 @@ export type { GetMileageRates$Params as GetMileageRates$Params } from './fn/ledg
 export { getMileageRates as getMileageRates } from './fn/ledger/get-mileage-rates';
 export type { UpdateMileageRates$Params as UpdateMileageRates$Params } from './fn/ledger/update-mileage-rates';
 export { updateMileageRates as updateMileageRates } from './fn/ledger/update-mileage-rates';
+export type { GetMonthSummary$Params as GetMonthSummary$Params } from './fn/ledger/get-month-summary';
+export { getMonthSummary as getMonthSummary } from './fn/ledger/get-month-summary';
 export type { ListAccounts$Params as ListAccounts$Params } from './fn/ledger/list-accounts';
 export { listAccounts as listAccounts } from './fn/ledger/list-accounts';
 export type { CreateAccount$Params as CreateAccount$Params } from './fn/ledger/create-account';
@@ -75,6 +77,8 @@ export type { GetClientsStatus$Params as GetClientsStatus$Params } from './fn/cl
 export { getClientsStatus as getClientsStatus } from './fn/clients/get-clients-status';
 export type { GetSubscriptionsStatus$Params as GetSubscriptionsStatus$Params } from './fn/subscriptions/get-subscriptions-status';
 export { getSubscriptionsStatus as getSubscriptionsStatus } from './fn/subscriptions/get-subscriptions-status';
+export type { GetLivesAtRisk$Params as GetLivesAtRisk$Params } from './fn/subscriptions/get-lives-at-risk';
+export { getLivesAtRisk as getLivesAtRisk } from './fn/subscriptions/get-lives-at-risk';
 export type { ListSubscriptions$Params as ListSubscriptions$Params } from './fn/subscriptions/list-subscriptions';
 export { listSubscriptions as listSubscriptions } from './fn/subscriptions/list-subscriptions';
 export type { CreateSubscription$Params as CreateSubscription$Params } from './fn/subscriptions/create-subscription';

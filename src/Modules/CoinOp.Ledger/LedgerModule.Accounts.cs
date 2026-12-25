@@ -104,6 +104,7 @@ public sealed partial class LedgerModule
         MapStatementRoutes(group, accounts);
         MapPeriodRoutes(accounts);
         MapTransactionRoutes(group);
+        MapHomeRoutes(group);
     }
 
     private static async Task<Results<Ok<AccountResponse>, NotFound>> SetStatus(

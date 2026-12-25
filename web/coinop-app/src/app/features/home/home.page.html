@@ -4,12 +4,89 @@
   @if (session.activeEntity(); as player) { · {{ player.name }} }
 </p>
 
-<div class="flex flex-wrap items-center gap-6 mb-5 text-[13px] text-ink2" aria-label="Game status">
-  <span>{{ session.arcadeMode() ? 'Lives' : 'Subscriptions' }} <b class="font-pixel text-xs text-ink3 ml-1.5">—</b></span>
-  <span>On-time streak <b class="font-pixel text-xs text-ink3 ml-1.5">—</b></span>
-  <span>High score <b class="font-pixel text-xs text-ink3 ml-1.5">—</b></span>
-  <span class="text-ink3 text-xs">Scores start counting in phase 1.</span>
-</div>
+@if (session.activeEntity(); as player) {
+  <!-- One player at a time: money never mixes between players, so there is no combined figure. -->
+  <div class="grid gap-4 mb-4 md:grid-cols-2">
+    <section class="card" aria-labelledby="month-h">
+      <div class="flex flex-wrap items-end gap-3 mb-3">
+        <h3 id="month-h" class="m-0 text-base font-bold">{{ session.arcadeMode() ? 'Coin count' : 'This month' }}</h3>
+        <span class="flex-1"></span>
+        <label class="field w-44">
+          <span>Month</span>
+          <select [value]="month()" (change)="selectMonth($any($event.target).value)">
+            @for (m of months(); track m) { <option [value]="m" [selected]="m === month()">{{ monthLabel(m) }}</option> }
+          </select>
+        </label>
+      </div>
+      @if (summary(); as s) {
+        <dl class="grid grid-cols-3 gap-3 m-0" [attr.aria-label]="'Money for ' + player.name + ', ' + monthLabel(s.month)">
+          <div>
+            <dt class="text-[11px] tracking-wider uppercase text-ink2">{{ session.arcadeMode() ? 'Coins in' : 'Money in' }}</dt>
+            <dd class="m-0 mt-1 font-pixel text-sm text-good tabular-nums" data-testid="home-in">{{ formatCents(s.inCents) }}</dd>
+          </div>
+          <div>
+            <dt class="text-[11px] tracking-wider uppercase text-ink2">{{ session.arcadeMode() ? 'Coins out' : 'Money out' }}</dt>
+            <dd class="m-0 mt-1 font-pixel text-sm text-pink tabular-nums" data-testid="home-out">{{ formatCents(s.outCents) }}</dd>
+          </div>
+          <div>
+            <dt class="text-[11px] tracking-wider uppercase text-ink2">{{ session.arcadeMode() ? 'Score' : 'Net' }}</dt>
+            <dd class="m-0 mt-1 font-pixel text-sm tabular-nums" [class.text-gold]="s.netCents >= 0" [class.text-pink]="s.netCents < 0" data-testid="home-net">{{ formatCents(s.netCents) }}</dd>
+          </div>
+        </dl>
+        <p class="m-0 mt-3 text-xs text-ink3">
+          @if (!s.hasActivity) {
+            Nothing imported or transferred in {{ monthLabel(s.month) }} yet.
+          } @else if (s.transfersCents !== 0) {
+            Includes {{ player.name }}'s side of transfers: <span data-testid="home-transfers">{{ formatCents(s.transfersCents) }}</span>.
+          } @else {
+            {{ player.name }} only.
+          }
+          <a routerLink="/coins" class="text-cyan ml-1">{{ session.arcadeMode() ? 'Open Coins' : 'Open Money' }}</a>
+        </p>
+      } @else if (loadingPlayer()) {
+        <p class="m-0 text-sm text-ink3">Loading…</p>
+      }
+      @if (playerError(); as err) {
+        <p role="alert" class="pill pill-crit mt-3">{{ err }}</p>
+      }
+    </section>
+
+    <section class="card" aria-labelledby="risk-h">
+      <div class="flex flex-wrap items-center gap-3 mb-3">
+        <h3 id="risk-h" class="m-0 text-base font-bold">{{ session.arcadeMode() ? 'Lives at risk' : 'Subscriptions to review' }}</h3>
+        @if (atRisk(); as r) {
+          <span class="text-[13px] text-ink2">
+            {{ session.arcadeMode() ? 'Drained' : 'Unused 60+ days' }}
+            <b class="font-pixel text-xs ml-1" [class.text-pink]="r.drainedCount > 0" data-testid="home-drained-count">{{ r.drainedCount }}</b>
+          </span>
+          <span class="text-[13px] text-ink2">
+            Renewing in {{ r.renewalWindowDays }} days
+            <b class="font-pixel text-xs ml-1" [class.text-gold]="r.renewingCount > 0" data-testid="home-renewing-count">{{ r.renewingCount }}</b>
+          </span>
+        }
+      </div>
+      @if (atRisk(); as r) {
+        @if (r.lives.length) {
+          <ul class="m-0 p-0 list-none text-sm" [attr.aria-label]="(session.arcadeMode() ? 'Lives at risk for ' : 'Subscriptions to review for ') + player.name">
+            @for (l of r.lives; track l.id) {
+              <li class="flex flex-wrap items-center gap-2 py-2 border-b border-line last:border-b-0">
+                <span class="font-semibold">{{ l.vendor }}</span>
+                @if (l.drained) { <span class="pill pill-crit">{{ session.arcadeMode() ? 'drained' : 'unused 60+ days' }}</span> }
+                @if (l.renewsInDays !== null) { <span class="pill pill-idle">renews {{ renewsLabel(l.renewsInDays) }}</span> }
+                <span class="ml-auto text-ink2 tabular-nums">{{ formatCents(l.priceCents) }} · {{ formatDay(l.nextBillDate) }}</span>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="m-0 text-sm text-ink3">{{ session.arcadeMode() ? 'No lives at risk.' : 'Nothing to review.' }} Nothing drained and nothing renews in the next {{ r.renewalWindowDays }} days.</p>
+        }
+        <p class="m-0 mt-3 text-xs"><a routerLink="/lives" class="text-cyan">{{ session.arcadeMode() ? 'Open Lives' : 'Open Subscriptions' }}</a></p>
+      } @else if (loadingPlayer()) {
+        <p class="m-0 text-sm text-ink3">Loading…</p>
+      }
+    </section>
+  </div>
+}
 
 <section class="card mb-4" aria-labelledby="modules-h">
   <h3 id="modules-h" class="m-0 mb-3 text-base font-bold">{{ session.arcadeMode() ? 'Cabinets online' : 'Modules' }}</h3>
