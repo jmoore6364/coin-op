@@ -1,0 +1,44 @@
+<section class="card mt-4" aria-labelledby="export-h">
+  <div class="flex flex-wrap items-end gap-3 mb-2">
+    <h3 id="export-h" class="m-0 text-base font-bold">{{ session.arcadeMode() ? 'Score sheet' : 'Export for the accountant' }}</h3>
+  </div>
+  <p class="text-[13px] text-ink2 mt-0 mb-3">
+    A CSV of {{ session.activeEntity()?.name }}'s transactions and transfers only: one row per split line, amounts in dollars, with
+    whether a receipt is matched.
+  </p>
+
+  <div class="flex flex-wrap items-end gap-3" role="group" aria-label="Export period">
+    <label class="field w-40">
+      <span>Period</span>
+      <select (change)="mode.set($any($event.target).value)">
+        <option value="month" [selected]="mode() === 'month'">One month</option>
+        <option value="range" [selected]="mode() === 'range'">Date range</option>
+      </select>
+    </label>
+    @if (mode() === 'month') {
+      <label class="field w-44">
+        <span>Month to export</span>
+        <input type="month" [value]="month()" (input)="month.set($any($event.target).value)" />
+      </label>
+    } @else {
+      <label class="field w-44">
+        <span>From</span>
+        <input type="date" [value]="from()" (input)="from.set($any($event.target).value)" />
+      </label>
+      <label class="field w-44">
+        <span>To</span>
+        <input type="date" [value]="to()" (input)="to.set($any($event.target).value)" />
+      </label>
+    }
+    <button type="button" class="btn btn-primary" (click)="download()" [disabled]="busy() || !session.activeEntity()">
+      {{ busy() ? 'EXPORTING…' : 'DOWNLOAD CSV' }}
+    </button>
+  </div>
+
+  @if (error(); as err) {
+    <p role="alert" class="pill pill-crit mt-3 mb-0">{{ err }}</p>
+  }
+  @if (done(); as msg) {
+    <p class="text-[13px] text-ink2 mt-3 mb-0" data-testid="export-result">{{ msg }}</p>
+  }
+</section>

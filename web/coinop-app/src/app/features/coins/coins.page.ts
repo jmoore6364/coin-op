@@ -16,6 +16,7 @@ import { KIND_LABEL, KINDS, masked, parseLast4 } from './accounts';
 import { StatementImport } from './statement-import';
 import { TransactionList } from './transaction-list';
 import { TransferList } from './transfer-list';
+import { LedgerExportPanel } from './ledger-export.panel';
 
 /**
  * Coins (Money): the bank and card accounts of the selected player, then its transactions and category totals. Always one player at a time:
@@ -23,7 +24,7 @@ import { TransferList } from './transfer-list';
  */
 @Component({
   selector: 'co-coins-page',
-  imports: [ReactiveFormsModule, AccountPeriods, StatementImport, TransactionList, TransferList],
+  imports: [ReactiveFormsModule, AccountPeriods, StatementImport, TransactionList, TransferList, LedgerExportPanel],
   templateUrl: './coins.page.html',
 })
 export class CoinsPage {

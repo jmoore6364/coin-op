@@ -118,3 +118,5 @@
 <co-transaction-list [accounts]="accounts()" [refresh]="imports() + transferChanges()" (changed)="chargeChanges.set(chargeChanges() + 1)" />
 
 <co-transfer-list [refresh]="chargeChanges()" (changed)="transferChanges.set(transferChanges() + 1)" />
+
+<co-ledger-export />

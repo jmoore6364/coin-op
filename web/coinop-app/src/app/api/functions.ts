@@ -23,6 +23,8 @@ export type { GetReceiptToDo$Params as GetReceiptToDo$Params } from './fn/ledger
 export { getReceiptToDo as getReceiptToDo } from './fn/ledger/get-receipt-to-do';
 export type { GetMonthSummary$Params as GetMonthSummary$Params } from './fn/ledger/get-month-summary';
 export { getMonthSummary as getMonthSummary } from './fn/ledger/get-month-summary';
+export type { ExportLedger$Params as ExportLedger$Params } from './fn/ledger/export-ledger';
+export { exportLedger as exportLedger } from './fn/ledger/export-ledger';
 export type { ListAccounts$Params as ListAccounts$Params } from './fn/ledger/list-accounts';
 export { listAccounts as listAccounts } from './fn/ledger/list-accounts';
 export type { CreateAccount$Params as CreateAccount$Params } from './fn/ledger/create-account';
