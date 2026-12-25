@@ -29,6 +29,7 @@ public sealed partial class LedgerModule
         opts.Projections.Snapshot<AccountPeriod>(SnapshotLifecycle.Inline);
         opts.Schema.For<AccountPeriod>().Index(x => x.AccountId);
         opts.Schema.For<ImportSettings>().Identity(x => x.Id);
+        ConfigurePdfStatements(opts);
     }
 
     private static void MapStatementRoutes(RouteGroupBuilder group, RouteGroupBuilder accounts)
@@ -75,23 +76,9 @@ public sealed partial class LedgerModule
                 return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["content"] = ["No rows could be read from the file. Check the column mapping."] });
 
             var now = clock.GetUtcNow();
-            var imported = 0;
-            var periods = new List<string>();
-            foreach (var group in read.Rows.GroupBy(r => r.Period).OrderBy(g => g.Key))
-            {
-                var stream = await session.Events.FetchForWriting<AccountPeriod>(AccountPeriod.StreamId(account.Id, group.Key), ct);
-                var known = stream.Aggregate?.Hashes() ?? [];
-                var fresh = group.Where(r => !known.Contains(r.Hash))
-                    .Select(r => new StatementRow(r.PostedOn, r.Description, r.AmountCents, r.Hash))
-                    .ToList();
-                if (fresh.Count == 0) continue;
-                // Nothing is saved: the whole file is refused, so it can be imported again once the month is reopened.
-                if (RefuseIfClosed(stream.Aggregate) is { } closed) return closed;
-
-                stream.AppendOne(new StatementImported(account.Id, account.EntityId, group.Key, read.Format, now, fresh));
-                imported += fresh.Count;
-                periods.Add(group.Key);
-            }
+            var appended = await AppendStatementRows(session, account, read.Rows, read.Format, now, ct);
+            // Nothing is saved: the whole file is refused, so it can be imported again once the month is reopened.
+            if (appended.ClosedMonth is { } month) return MonthClosed(month);
 
             // The mapping that worked is remembered for this account's next CSV.
             if (read.Format == StatementFormat.Csv && request.Csv is not null)
@@ -106,8 +93,39 @@ public sealed partial class LedgerModule
                 return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "Another import into this account finished first. Try again.");
             }
 
-            return TypedResults.Ok(new StatementImportResult(imported, read.Rows.Count - imported, read.Problems.Count, periods));
+            return TypedResults.Ok(new StatementImportResult(appended.Imported, read.Rows.Count - appended.Imported, read.Problems.Count, appended.Periods));
         }).WithName("ImportStatement");
+
+        MapPdfStatementRoutes(group, accounts);
+    }
+
+    /// <summary>What <see cref="AppendStatementRows"/> did. <see cref="ClosedMonth"/> is set when nothing was appended because of it.</summary>
+    internal sealed record StatementAppend(int Imported, List<string> Periods, string? ClosedMonth);
+
+    /// <summary>
+    /// The one way statement rows enter the ledger (#11; PDF statements too, #21): rows not already in their
+    /// account-month are appended as StatementImported, one event per month. When any month that would change is
+    /// closed, nothing at all is appended. The caller saves the session.
+    /// </summary>
+    internal static async Task<StatementAppend> AppendStatementRows(
+        IDocumentSession session, Account account, List<PreparedRow> rows, StatementFormat format, DateTimeOffset now, CancellationToken ct)
+    {
+        var plan = new List<(IEventStream<AccountPeriod> Stream, string Period, List<StatementRow> Fresh)>();
+        foreach (var group in rows.GroupBy(r => r.Period).OrderBy(g => g.Key))
+        {
+            var stream = await session.Events.FetchForWriting<AccountPeriod>(AccountPeriod.StreamId(account.Id, group.Key), ct);
+            var known = stream.Aggregate?.Hashes() ?? [];
+            var fresh = group.Where(r => !known.Contains(r.Hash))
+                .Select(r => new StatementRow(r.PostedOn, r.Description, r.AmountCents, r.Hash))
+                .ToList();
+            if (fresh.Count == 0) continue;
+            if (stream.Aggregate?.Closed == true) return new StatementAppend(0, [], group.Key);
+            plan.Add((stream, group.Key, fresh));
+        }
+
+        foreach (var (stream, period, fresh) in plan)
+            stream.AppendOne(new StatementImported(account.Id, account.EntityId, period, format, now, fresh));
+        return new StatementAppend(plan.Sum(p => p.Fresh.Count), plan.Select(p => p.Period).ToList(), null);
     }
 
     private sealed record ReadStatement(StatementFormat Format, List<PreparedRow> Rows, List<RowProblem> Problems);
@@ -126,7 +144,8 @@ public sealed partial class LedgerModule
         var errors = new Dictionary<string, string[]>();
         if (string.IsNullOrWhiteSpace(request.Content)) errors["content"] = ["Choose a statement file."];
         else if (request.Content.Length > MaxStatementChars) errors["content"] = ["The file is too big for a statement (2 MB at most)."];
-        if (request.Format is { } f && !Enum.IsDefined(f)) errors["format"] = ["Pick CSV or OFX/QFX."];
+        // PDF statements are uploaded as files and read by the intake worker (#21), not sent as text.
+        if (request.Format is { } f && f is not (StatementFormat.Csv or StatementFormat.Ofx)) errors["format"] = ["Pick CSV or OFX/QFX."];
         if (errors.Count > 0) return errors;
 
         var format = request.Format ?? StatementImporters.Detect(request.FileName, request.Content).Format;

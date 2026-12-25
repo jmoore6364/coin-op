@@ -8,12 +8,13 @@
   </div>
   <p class="text-ink2 text-[13px] mt-0 mb-3">
     CSV or OFX/QFX. The file is read for its rows only and is not kept. Rows already imported are skipped,
-    and any long number in a description is cut to its last four digits.
+    and any long number in a description is cut to its last four digits. If the account exports neither, upload its
+    PDF statement: the rows are read for you and each one waits for your review before it enters the ledger.
   </p>
 
   <label class="field max-w-md mb-3">
     <span>Statement file</span>
-    <input type="file" accept=".csv,.ofx,.qfx,text/csv" (change)="chooseFile($event)" />
+    <input type="file" accept=".csv,.ofx,.qfx,.pdf,text/csv,application/pdf" (change)="chooseFile($event)" />
   </label>
 
   @if (format(); as f) {
@@ -90,12 +91,22 @@
     </fieldset>
   }
 
+  @if (pdf(); as file) {
+    <p class="text-[13px] text-ink2 mb-3">
+      Format: <b class="text-ink" data-testid="statement-format">PDF</b>. It is read by the intake worker, and kept only
+      until you have approved or discarded its rows.
+    </p>
+    <div class="flex flex-wrap items-center gap-2 mb-3">
+      <button type="button" class="btn btn-primary" (click)="sendPdf()" [disabled]="busy()">SEND PDF FOR READING</button>
+    </div>
+  } @else {
   <div class="flex flex-wrap items-center gap-2 mb-3">
     <button type="button" class="btn" (click)="runPreview()" [disabled]="!content() || busy()">PREVIEW</button>
     <button type="button" class="btn btn-primary" (click)="runImport()" [disabled]="!canImport()">
       IMPORT {{ preview()?.newCount ?? 0 }} {{ preview()?.newCount === 1 ? 'ROW' : 'ROWS' }}
     </button>
   </div>
+  }
 
   @if (error(); as err) {
     <p role="alert" class="pill pill-crit mb-3">{{ err }}</p>
@@ -142,4 +153,6 @@
       </table>
     </div>
   }
+
+  <co-pdf-statements [account]="account()" [refresh]="pdfUploads()" (imported)="imported.emit()" />
 </section>

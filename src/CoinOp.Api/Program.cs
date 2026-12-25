@@ -80,6 +80,8 @@ builder.UseWolverine(opts =>
     opts.PublishMessage<IntakeRequested>().ToRabbitQueue(IntakeQueues.Requests);
     // Receipts are read there too (#19); ReceiptRead comes back on the results queue.
     opts.PublishMessage<ReceiptReceived>().ToRabbitQueue(IntakeQueues.Receipts);
+    // And PDF-only statements (#21); StatementPdfRead comes back on the results queue.
+    opts.PublishMessage<StatementPdfReceived>().ToRabbitQueue(IntakeQueues.Statements);
     opts.ListenToRabbitQueue(IntakeQueues.Results);
 });
 

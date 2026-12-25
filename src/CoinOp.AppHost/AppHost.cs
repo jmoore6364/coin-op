@@ -50,13 +50,17 @@ if (builder.Configuration["COINOP_SAMPLE_DATA"] == "1")
 
 // The worker reads receipts (#19) through short-lived links to the API, found by service discovery. The Claude API
 // key comes from the worker's user secrets or ANTHROPIC_API_KEY (docs/receipt-reading.md); without one, receipts are
-// left for manual entry.
+// left for manual entry. PDF-only statements (#21) are read there too, with the same key.
 var intake = builder.AddDotnetProject("intake", "../CoinOp.Intake.Worker/CoinOp.Intake.Worker.csproj")
     .WithReference(messaging).WaitFor(messaging)
     .WithReference(api);
 // Previews and the Playwright tests read with made-up figures: never a call to the Claude API.
 if (builder.Configuration["COINOP_SAMPLE_DATA"] == "1")
+{
     intake.WithEnvironment("CoinOp__Receipts__Reader", "Sample");
+    // ... and PDF statements (#21) with made-up rows.
+    intake.WithEnvironment("CoinOp__Statements__Reader", "Sample");
+}
 
 builder.AddJavaScriptApp("web", "../../web/coinop-app", "start")
     .WithReference(api).WaitFor(api)

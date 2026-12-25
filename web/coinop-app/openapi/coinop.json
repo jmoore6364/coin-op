@@ -758,6 +758,100 @@
         }
       }
     },
+    "/api/ledger/accounts/{id}/pdf-statements": {
+      "post": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "UploadStatementPdf",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "$ref": "#/components/schemas/IFormFile"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PdfStatementResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "ListPdfStatements",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PdfStatementResponse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
     "/api/ledger/accounts/{id}/periods": {
       "get": {
         "tags": [
@@ -1013,6 +1107,128 @@
               "application/problem\u002Bjson": {
                 "schema": {
                   "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/ledger/pdf-statements/{id}/approve": {
+      "post": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "ApprovePdfStatement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovePdfStatementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementImportResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/ledger/pdf-statements/{id}/discard": {
+      "post": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "DiscardPdfStatement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PdfStatementResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/ledger/pdf-statements/{id}/read-again": {
+      "post": {
+        "tags": [
+          "Ledger"
+        ],
+        "operationId": "ReadPdfStatementAgain",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PdfStatementResponse"
                 }
               }
             }
@@ -2570,6 +2786,20 @@
           "Closed"
         ]
       },
+      "ApprovePdfStatementRequest": {
+        "required": [
+          "rows"
+        ],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewedRow"
+            }
+          }
+        }
+      },
       "AtRiskLife": {
         "required": [
           "id",
@@ -3433,6 +3663,142 @@
           }
         }
       },
+      "PdfStatementResponse": {
+        "required": [
+          "id",
+          "accountId",
+          "entityId",
+          "fileName",
+          "length",
+          "status",
+          "uploadedAt",
+          "readAt",
+          "note",
+          "dropped",
+          "rows",
+          "newCount",
+          "alreadyImportedCount",
+          "finishedAt",
+          "importedCount",
+          "skippedCount"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "entityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "length": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PdfStatementStatus"
+          },
+          "uploadedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "readAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dropped": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PdfStatementRowResponse"
+            }
+          },
+          "newCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "alreadyImportedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "importedCount": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "skippedCount": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "PdfStatementRowResponse": {
+        "required": [
+          "postedOn",
+          "description",
+          "amountCents",
+          "alreadyImported"
+        ],
+        "type": "object",
+        "properties": {
+          "postedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "description": {
+            "type": "string"
+          },
+          "amountCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "alreadyImported": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PdfStatementStatus": {
+        "enum": [
+          "Reading",
+          "NeedsReview",
+          "Unreadable",
+          "NotSetUp",
+          "Imported",
+          "Discarded"
+        ]
+      },
       "PeriodStatus": {
         "enum": [
           "Open",
@@ -3730,6 +4096,36 @@
           }
         }
       },
+      "ReviewedRow": {
+        "required": [
+          "postedOn",
+          "description",
+          "amountCents"
+        ],
+        "type": "object",
+        "properties": {
+          "postedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "amountCents": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "RowProblem": {
         "required": [
           "line",
@@ -3809,7 +4205,8 @@
       "StatementFormat": {
         "enum": [
           "Csv",
-          "Ofx"
+          "Ofx",
+          "Pdf"
         ]
       },
       "StatementImportResult": {

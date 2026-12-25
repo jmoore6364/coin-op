@@ -17,6 +17,8 @@ public enum StatementFormat
     Csv,
     /// <summary>OFX or QFX (QFX is OFX with an extra header), SGML or XML.</summary>
     Ofx,
+    /// <summary>A PDF statement read by the intake worker, rows approved by the owner (#21).</summary>
+    Pdf,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<CsvAmountStyle>))]

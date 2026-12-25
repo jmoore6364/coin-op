@@ -1,8 +1,10 @@
 using Anthropic;
 using CoinOp.Contracts.Documents;
 using CoinOp.Contracts.Intake;
+using CoinOp.Contracts.Ledger;
 using CoinOp.Intake.Worker;
 using CoinOp.Intake.Worker.Receipts;
+using CoinOp.Intake.Worker.Statements;
 using Wolverine;
 using Wolverine.RabbitMQ;
 
@@ -19,19 +21,31 @@ builder.Services.AddSingleton(receiptOptions);
 // Plain registrations only: Wolverine builds its handlers from them without service location.
 builder.Services.AddHttpClient(HttpReceiptFileSource.ClientName, http => http.BaseAddress = new Uri(receiptOptions.ApiBaseUrl));
 builder.Services.AddSingleton<IReceiptFileSource, HttpReceiptFileSource>();
+var apiKey = ReceiptReadingOptions.ApiKey(builder.Configuration);
+if (apiKey is not null) builder.Services.AddSingleton(new AnthropicClient { ApiKey = apiKey });
 if (string.Equals(receiptOptions.Reader, "Sample", StringComparison.OrdinalIgnoreCase))
 {
     builder.Services.AddSingleton<IReceiptReader, SampleReceiptReader>();
 }
-else if (ReceiptReadingOptions.ApiKey(builder.Configuration) is { } apiKey)
+else if (apiKey is not null)
 {
-    builder.Services.AddSingleton(new AnthropicClient { ApiKey = apiKey });
     builder.Services.AddSingleton<IReceiptReader, ClaudeReceiptReader>();
 }
 else
 {
     builder.Services.AddSingleton<IReceiptReader, NoKeyReceiptReader>();
 }
+
+// PDF-only statements (#21): the same key. Without one, every PDF statement comes back as "not set up".
+var statementOptions = builder.Configuration.GetSection(StatementReadingOptions.Section).Get<StatementReadingOptions>() ?? new();
+builder.Services.AddSingleton(statementOptions);
+builder.Services.AddSingleton<IStatementFileSource, HttpStatementFileSource>();
+if (string.Equals(statementOptions.Reader, "Sample", StringComparison.OrdinalIgnoreCase))
+    builder.Services.AddSingleton<IStatementReader, SampleStatementReader>();
+else if (apiKey is not null)
+    builder.Services.AddSingleton<IStatementReader, ClaudeStatementReader>();
+else
+    builder.Services.AddSingleton<IStatementReader, NoKeyStatementReader>();
 
 builder.UseWolverine(opts =>
 {
@@ -40,8 +54,10 @@ builder.UseWolverine(opts =>
     opts.UseRabbitMq(new Uri(rabbit)).AutoProvision();
     opts.ListenToRabbitQueue(IntakeQueues.Requests);
     opts.ListenToRabbitQueue(IntakeQueues.Receipts);
+    opts.ListenToRabbitQueue(IntakeQueues.Statements);
     opts.PublishMessage<IntakeCompleted>().ToRabbitQueue(IntakeQueues.Results);
     opts.PublishMessage<ReceiptRead>().ToRabbitQueue(IntakeQueues.Results);
+    opts.PublishMessage<StatementPdfRead>().ToRabbitQueue(IntakeQueues.Results);
 });
 
 builder.Build().Run();

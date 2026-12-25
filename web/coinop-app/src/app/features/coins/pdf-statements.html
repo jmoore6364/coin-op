@@ -1,0 +1,104 @@
+@if (statements().length > 0) {
+  <section class="mt-4" [attr.aria-label]="'PDF statements of ' + account().name">
+    <h4 class="m-0 mb-2 text-sm font-bold">{{ session.arcadeMode() ? 'Coin bags to count' : 'PDF statements' }}</h4>
+    <ul class="list-none p-0 m-0 grid gap-3">
+      @for (s of statements(); track s.id) {
+        <li class="border-2 border-line p-3" [attr.aria-label]="'PDF statement ' + s.fileName">
+          <div class="flex flex-wrap items-center gap-2 mb-2">
+            <b class="text-sm truncate max-w-full" [title]="s.fileName">{{ s.fileName }}</b>
+            <span class="pill" [class]="statusPill(s.status)" data-testid="pdf-status">{{ statusLabel[s.status] }}</span>
+            <span class="text-[12px] text-ink3">Uploaded {{ formatUploaded(s.uploadedAt) }}</span>
+          </div>
+
+          @if (s.status === 'Reading') {
+            <p class="text-[13px] text-ink2 m-0">The intake worker is reading the rows. They will wait here for your review.</p>
+          }
+          @if (s.status === 'NotSetUp') {
+            <p class="text-[13px] m-0 mb-1 font-semibold" data-testid="pdf-not-set-up">PDF reading is not set up.</p>
+          }
+          @if (s.note; as note) {
+            <p class="text-[13px] text-ink2 m-0 mb-2" data-testid="pdf-note">{{ note }}</p>
+          }
+          @if (s.dropped > 0) {
+            <p class="text-[12px] text-crit m-0 mb-2" data-testid="pdf-dropped">
+              {{ s.dropped }} {{ s.dropped === 1 ? 'row' : 'rows' }} could not be read and {{ s.dropped === 1 ? 'is' : 'are' }} left out. Add them by hand if needed.
+            </p>
+          }
+          @if (s.status === 'Imported') {
+            <p class="text-[13px] text-ink2 m-0" data-testid="pdf-finished">{{ describeFinished(s) }}</p>
+          }
+
+          @if (s.status === 'NeedsReview') {
+            <p class="text-[13px] text-ink2 m-0 mb-2">
+              Check every row: nothing enters the ledger until you approve it. Negative amounts are money out.
+            </p>
+            <div class="overflow-x-auto max-h-96 overflow-y-auto mb-2">
+              <table class="w-full min-w-[44rem] table-fixed border-collapse text-sm" [attr.aria-label]="'Rows read from ' + s.fileName">
+                <thead>
+                  <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
+                    <th class="w-16 px-2 py-1.5 border-b-2 border-line font-semibold">Import</th>
+                    <th class="w-40 px-2 py-1.5 border-b-2 border-line font-semibold">Date</th>
+                    <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Description</th>
+                    <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Amount</th>
+                    <th class="w-36 px-2 py-1.5 border-b-2 border-line font-semibold">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (d of rowsOf(s); track $index; let i = $index) {
+                    <tr [class.opacity-60]="!d.include">
+                      <td class="px-2 py-1.5 border-b border-line">
+                        <input type="checkbox" class="accent-gold size-4" [checked]="d.include"
+                          [attr.aria-label]="'Import row ' + (i + 1)" (change)="edit(s, i, { include: $any($event.target).checked })" />
+                      </td>
+                      <td class="px-2 py-1.5 border-b border-line">
+                        <input type="date" class="w-full" [value]="d.date" [attr.aria-label]="'Date of row ' + (i + 1)"
+                          (input)="edit(s, i, { date: $any($event.target).value })" />
+                      </td>
+                      <td class="px-2 py-1.5 border-b border-line">
+                        <input class="w-full" [value]="d.description" autocomplete="off" [attr.aria-label]="'Description of row ' + (i + 1)"
+                          (input)="edit(s, i, { description: $any($event.target).value })" />
+                      </td>
+                      <td class="px-2 py-1.5 border-b border-line">
+                        <input class="w-full text-right tabular-nums" inputmode="decimal" [value]="d.amount" autocomplete="off"
+                          [attr.aria-label]="'Amount of row ' + (i + 1)" (input)="edit(s, i, { amount: $any($event.target).value })" />
+                      </td>
+                      <td class="px-2 py-1.5 border-b border-line">
+                        @if (d.alreadyImported) { <span class="pill pill-idle">already imported</span> } @else { <span class="pill pill-good">new</span> }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+
+          @if (errorFor() === s.id) {
+            @if (error(); as err) { <p role="alert" class="pill pill-crit mb-2">{{ err }}</p> }
+          }
+
+          @if (s.status !== 'Imported' && s.status !== 'Reading') {
+            <div class="flex flex-wrap items-center gap-2">
+              @if (s.status === 'NeedsReview') {
+                <button type="button" class="btn btn-primary" (click)="approve(s)" [disabled]="busy() || includedCount(s) === 0">
+                  APPROVE {{ includedCount(s) }} {{ includedCount(s) === 1 ? 'ROW' : 'ROWS' }}
+                </button>
+              } @else {
+                <button type="button" class="btn" (click)="readAgain(s)" [disabled]="busy()" [attr.aria-label]="'Read ' + s.fileName + ' again'">Read again</button>
+              }
+              @if (confirmingDiscard() === s.id) {
+                <span class="text-[13px] text-ink2">Discard it? Nothing is imported and the PDF is deleted.</span>
+                <button type="button" class="btn" (click)="discard(s)" [disabled]="busy()">Yes, discard</button>
+                <button type="button" class="btn" (click)="confirmingDiscard.set(null)">Keep</button>
+              } @else {
+                <button type="button" class="btn" (click)="confirmingDiscard.set(s.id)" [attr.aria-label]="'Discard ' + s.fileName">Discard</button>
+              }
+            </div>
+          }
+        </li>
+      }
+    </ul>
+  </section>
+}
+@if (result(); as r) {
+  <p role="status" class="pill pill-good mt-3" data-testid="pdf-import-result">{{ r }}</p>
+}

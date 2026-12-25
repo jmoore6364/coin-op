@@ -5,6 +5,7 @@ import { getImportSettings } from '../../api/fn/ledger/get-import-settings';
 import { importStatement } from '../../api/fn/ledger/import-statement';
 import { listCsvPresets } from '../../api/fn/ledger/list-csv-presets';
 import { previewStatement } from '../../api/fn/ledger/preview-statement';
+import { uploadStatementPdf } from '../../api/fn/ledger/upload-statement-pdf';
 import { AccountResponse } from '../../api/models/account-response';
 import { CsvAmountStyle } from '../../api/models/csv-amount-style';
 import { CsvMapping } from '../../api/models/csv-mapping';
@@ -14,15 +15,18 @@ import { StatementFormat } from '../../api/models/statement-format';
 import { StatementPreview } from '../../api/models/statement-preview';
 import { SessionStore } from '../../core/session.store';
 import { formatCents, formatDay } from '../lives/money';
+import { isPdfFile, MAX_PDF_BYTES } from './pdf-review';
+import { PdfStatements } from './pdf-statements';
 import { cleanMapping, DELIMITERS, describeResult, detectFormat, MAX_STATEMENT_BYTES } from './statements';
 
 /**
  * Statement import for one account: pick a CSV or OFX/QFX file, check the preview, then import.
  * The file is read in the browser and sent as text; the API keeps the rows, never the file.
+ * A PDF statement (#21) is uploaded instead: the intake worker reads its rows, which wait for review below.
  */
 @Component({
   selector: 'co-statement-import',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, PdfStatements],
   templateUrl: './statement-import.html',
 })
 export class StatementImport {
@@ -47,6 +51,10 @@ export class StatementImport {
   protected readonly result = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
+  /** A PDF statement picked instead of a CSV or OFX file (#21). */
+  protected readonly pdf = signal<File | null>(null);
+  /** Bumped after a PDF upload, so the list of PDF statements reloads. */
+  protected readonly pdfUploads = signal(0);
 
   protected readonly canImport = computed(() => (this.preview()?.newCount ?? 0) > 0 && !this.busy());
 
@@ -120,8 +128,14 @@ export class StatementImport {
     this.result.set(null);
     this.error.set(null);
     this.content.set(null);
+    this.pdf.set(null);
     this.fileName.set(file?.name ?? null);
     if (!file) return;
+    if (isPdfFile(file)) {
+      if (file.size > MAX_PDF_BYTES) this.error.set('That PDF is too big (10 MB at most).');
+      else this.pdf.set(file);
+      return;
+    }
     if (file.size > MAX_STATEMENT_BYTES) {
       this.error.set('That file is too big for a statement (2 MB at most).');
       return;
@@ -158,6 +172,25 @@ export class StatementImport {
     } catch (e: unknown) {
       this.preview.set(null);
       this.error.set(problemText(e, 'Could not read the file. Check the column mapping.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** Sends the PDF to be read; its rows come back for review in the list below. */
+  protected async sendPdf(): Promise<void> {
+    const file = this.pdf();
+    if (!file || this.busy()) return;
+    this.busy.set(true);
+    this.error.set(null);
+    this.result.set(null);
+    try {
+      await this.api.invoke(uploadStatementPdf, { id: this.account().id, body: { file } });
+      this.result.set(`Sent ${file.name} for reading. Its rows will wait below for your review.`);
+      this.pdf.set(null);
+      this.pdfUploads.update((n) => n + 1);
+    } catch (e: unknown) {
+      this.error.set(problemText(e, 'The PDF could not be sent. Nothing was imported.'));
     } finally {
       this.busy.set(false);
     }
