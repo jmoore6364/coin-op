@@ -32,6 +32,8 @@ export class StatementImport {
 
   readonly account = input.required<AccountResponse>();
   readonly closed = output<void>();
+  /** After rows were imported, so the transaction list can reload. */
+  readonly imported = output<void>();
 
   protected readonly formatCents = formatCents;
   protected readonly formatDay = formatDay;
@@ -169,6 +171,7 @@ export class StatementImport {
     try {
       const r = await this.api.invoke(importStatement, { id: this.account().id, body });
       this.result.set(describeResult(r));
+      if (r.imported > 0) this.imported.emit();
       // Refresh so the rows now show as already imported.
       this.preview.set(await this.api.invoke(previewStatement, { id: this.account().id, body }));
     } catch (e: unknown) {

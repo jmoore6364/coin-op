@@ -13,14 +13,15 @@ import { NAV } from '../../core/nav';
 import { SessionStore } from '../../core/session.store';
 import { KIND_LABEL, KINDS, masked, parseLast4 } from './accounts';
 import { StatementImport } from './statement-import';
+import { TransactionList } from './transaction-list';
 
 /**
- * Coins (Money): the bank and card accounts of the selected player. Always one player at a time:
+ * Coins (Money): the bank and card accounts of the selected player, then its transactions and category totals. Always one player at a time:
  * money never mixes between entities, so there is no All view here.
  */
 @Component({
   selector: 'co-coins-page',
-  imports: [ReactiveFormsModule, StatementImport],
+  imports: [ReactiveFormsModule, StatementImport, TransactionList],
   templateUrl: './coins.page.html',
 })
 export class CoinsPage {
@@ -44,6 +45,8 @@ export class CoinsPage {
   /** The account a statement is being imported into. */
   protected readonly importingId = signal<string | null>(null);
   protected readonly importing = computed(() => this.open().find((a) => a.id === this.importingId()) ?? null);
+  /** Bumped after an import so the transactions reload. */
+  protected readonly imports = signal(0);
   protected readonly saving = signal(false);
   protected readonly formError = signal<string | null>(null);
 

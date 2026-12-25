@@ -1,0 +1,301 @@
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Api } from '../../api/api';
+import { categorizeTransaction } from '../../api/fn/ledger/categorize-transaction';
+import { getCategories } from '../../api/fn/ledger/get-categories';
+import { getCategoryTotals } from '../../api/fn/ledger/get-category-totals';
+import { listTransactionMonths } from '../../api/fn/ledger/list-transaction-months';
+import { listTransactions } from '../../api/fn/ledger/list-transactions';
+import { moveTransaction } from '../../api/fn/ledger/move-transaction';
+import { updateCategories } from '../../api/fn/ledger/update-categories';
+import { AccountResponse } from '../../api/models/account-response';
+import { CategoryLine } from '../../api/models/category-line';
+import { CategoryTotalsResponse } from '../../api/models/category-totals-response';
+import { TransactionResponse } from '../../api/models/transaction-response';
+import { SessionStore } from '../../core/session.store';
+import { centsToInput, formatCents, formatDay } from '../lives/money';
+import { masked } from './accounts';
+import {
+  categoryLabel,
+  fillLast,
+  monthLabel,
+  parseCategories,
+  singleCategory,
+  SplitDraft,
+  splitLines,
+  splitProblem,
+  splitRemaining,
+} from './transactions';
+
+/**
+ * The selected player's transactions for one month, with that month's category totals.
+ * Categorize from the row, split into several categories, or move to another player on the same account.
+ * Only ever one player: moved transactions show under the player they were moved to.
+ */
+@Component({
+  selector: 'co-transaction-list',
+  templateUrl: './transaction-list.html',
+})
+export class TransactionList {
+  private readonly api = inject(Api);
+  protected readonly session = inject(SessionStore);
+
+  /** The player's accounts, for the account filter. */
+  readonly accounts = input.required<AccountResponse[]>();
+  /** Bumped by the page after an import so the list reloads. */
+  readonly refresh = input(0);
+
+  protected readonly formatCents = formatCents;
+  protected readonly formatDay = formatDay;
+  protected readonly monthLabel = monthLabel;
+  protected readonly categoryLabel = categoryLabel;
+  protected readonly singleCategory = singleCategory;
+  protected readonly masked = masked;
+
+  protected readonly months = signal<string[]>([]);
+  protected readonly month = signal<string | null>(null);
+  /** The account filter, kept with the player it was picked for so it never applies to another player. */
+  private readonly accountPick = signal<{ entityId: string; accountId: string } | null>(null);
+  protected readonly accountId = computed(() => {
+    const pick = this.accountPick();
+    const current = pick && pick.entityId === this.session.activeEntity()?.id ? pick.accountId : '';
+    // A closed account drops out of the list, and out of the filter with it.
+    return this.accounts().some((a) => a.id === current) ? current : '';
+  });
+  protected readonly transactions = signal<TransactionResponse[]>([]);
+  protected readonly totals = signal<CategoryTotalsResponse | null>(null);
+  protected readonly categories = signal<string[]>([]);
+  protected readonly loading = signal(false);
+  protected readonly error = signal<string | null>(null);
+
+  protected readonly splittingId = signal<string | null>(null);
+  protected readonly splitDrafts = signal<SplitDraft[]>([]);
+  protected readonly movingId = signal<string | null>(null);
+  protected readonly moveTo = signal('');
+  protected readonly editingCategories = signal(false);
+  protected readonly categoriesText = signal('');
+  protected readonly busy = signal(false);
+
+  protected readonly otherPlayers = computed(() => {
+    const active = this.session.activeEntity();
+    return this.session.entities().filter((e) => e.id !== active?.id);
+  });
+  protected readonly splitting = computed(() => this.transactions().find((t) => t.id === this.splittingId()) ?? null);
+  protected readonly remaining = computed(() => {
+    const t = this.splitting();
+    return t ? splitRemaining(t.amountCents, this.splitDrafts()) : null;
+  });
+  protected readonly splitError = computed(() => {
+    const t = this.splitting();
+    return t ? splitProblem(t.amountCents, this.splitDrafts()) : null;
+  });
+
+  constructor() {
+    effect(() => {
+      const entity = this.session.activeEntity();
+      const account = this.accountId();
+      this.refresh();
+      untracked(() => {
+        this.splittingId.set(null);
+        this.movingId.set(null);
+        if (entity?.id !== this.loadedFor) this.editingCategories.set(false);
+        this.loadedFor = entity?.id ?? null;
+        if (entity) void this.loadAll(entity.id, account);
+      });
+    });
+  }
+
+  private loadedFor: string | null = null;
+
+  protected selectAccount(accountId: string): void {
+    const entity = this.session.activeEntity();
+    if (entity) this.accountPick.set({ entityId: entity.id, accountId });
+  }
+
+  /** The account filter as the API wants it. */
+  private accountParam(): string | undefined {
+    return this.accountId() || undefined;
+  }
+
+  private async loadAll(entityId: string, accountId: string): Promise<void> {
+    this.loading.set(true);
+    this.error.set(null);
+    try {
+      const [months, set] = await Promise.all([
+        this.api.invoke(listTransactionMonths, { entityId, accountId: accountId || undefined }),
+        this.api.invoke(getCategories, { entityId }),
+      ]);
+      this.months.set(months);
+      this.categories.set([...set.categories]);
+      const current = this.month();
+      if (!current || !months.includes(current)) this.month.set(months[0] ?? null);
+      await this.loadMonth(entityId);
+    } catch {
+      this.error.set('Could not load transactions.');
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  private async loadMonth(entityId: string): Promise<void> {
+    const month = this.month();
+    if (!month) {
+      this.transactions.set([]);
+      this.totals.set(null);
+      return;
+    }
+    const accountId = this.accountParam();
+    const [list, totals] = await Promise.all([
+      this.api.invoke(listTransactions, { entityId, month, accountId }),
+      this.api.invoke(getCategoryTotals, { entityId, month, accountId }),
+    ]);
+    this.transactions.set(list);
+    this.totals.set(totals);
+  }
+
+  private async reload(): Promise<void> {
+    const entity = this.session.activeEntity();
+    if (entity) await this.loadAll(entity.id, this.accountId());
+  }
+
+  protected async selectMonth(month: string): Promise<void> {
+    const entity = this.session.activeEntity();
+    this.month.set(month || null);
+    this.splittingId.set(null);
+    this.movingId.set(null);
+    if (!entity) return;
+    try {
+      await this.loadMonth(entity.id);
+    } catch {
+      this.error.set('Could not load transactions.');
+    }
+  }
+
+  /** Categories to offer on a row: the set, plus one it already has that has since been removed. */
+  protected optionsFor(t: TransactionResponse): string[] {
+    const current = singleCategory(t.lines);
+    const set = this.categories();
+    return current && !set.includes(current) ? [...set, current] : set;
+  }
+
+  protected async categorize(t: TransactionResponse, category: string): Promise<void> {
+    const lines: CategoryLine[] = category ? [{ category, amountCents: t.amountCents }] : [];
+    await this.saveLines(t, lines);
+  }
+
+  private async saveLines(t: TransactionResponse, lines: CategoryLine[]): Promise<boolean> {
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      await this.api.invoke(categorizeTransaction, { id: t.id, body: { lines } });
+      await this.reload();
+      return true;
+    } catch (e: unknown) {
+      this.error.set(problemText(e, `Could not categorize ${t.description}.`));
+      await this.reload();
+      return false;
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected startSplit(t: TransactionResponse): void {
+    this.movingId.set(null);
+    const abs = (c: number) => centsToInput(Math.abs(c));
+    const drafts: SplitDraft[] =
+      t.lines.length > 1
+        ? t.lines.map((l) => ({ category: l.category, amount: abs(l.amountCents) }))
+        : [
+            { category: t.lines[0]?.category ?? '', amount: abs(t.amountCents) },
+            { category: '', amount: '' },
+          ];
+    this.splitDrafts.set(drafts);
+    this.splittingId.set(t.id);
+  }
+
+  protected setDraft(index: number, patch: Partial<SplitDraft>): void {
+    this.splitDrafts.update((ds) => ds.map((d, i) => (i === index ? { ...d, ...patch } : d)));
+  }
+
+  protected addDraft(): void {
+    this.splitDrafts.update((ds) => [...ds, { category: '', amount: '' }]);
+  }
+
+  protected removeDraft(index: number): void {
+    this.splitDrafts.update((ds) => ds.filter((_, i) => i !== index));
+  }
+
+  /** Puts whatever is left to assign on the last line. */
+  protected fillRemaining(): void {
+    const t = this.splitting();
+    if (t) this.splitDrafts.update((ds) => fillLast(t.amountCents, ds));
+  }
+
+  protected async saveSplit(): Promise<void> {
+    const t = this.splitting();
+    const lines = t && !this.splitError() ? splitLines(t.amountCents, this.splitDrafts()) : null;
+    if (!t || !lines) return;
+    if (await this.saveLines(t, lines)) this.splittingId.set(null);
+  }
+
+  protected startMove(t: TransactionResponse): void {
+    this.splittingId.set(null);
+    this.moveTo.set(this.otherPlayers()[0]?.id ?? '');
+    this.movingId.set(t.id);
+  }
+
+  protected async move(t: TransactionResponse): Promise<void> {
+    const target = this.moveTo();
+    if (!target) return;
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      await this.api.invoke(moveTransaction, { id: t.id, body: { entityId: target } });
+      this.movingId.set(null);
+      await this.reload();
+    } catch (e: unknown) {
+      this.error.set(problemText(e, `Could not move ${t.description}.`));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected startCategories(): void {
+    this.categoriesText.set(this.categories().join('\n'));
+    this.editingCategories.set(true);
+  }
+
+  protected async saveCategories(): Promise<void> {
+    const entity = this.session.activeEntity();
+    if (!entity) return;
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      const saved = await this.api.invoke(updateCategories, {
+        entityId: entity.id,
+        body: { categories: parseCategories(this.categoriesText()) },
+      });
+      this.categories.set([...saved.categories]);
+      this.editingCategories.set(false);
+    } catch (e: unknown) {
+      this.error.set(problemText(e, 'Could not save the categories.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected accountOf(t: TransactionResponse): string {
+    return `${t.accountName} ${masked(t.accountLast4)}`;
+  }
+
+  protected movedFrom(t: TransactionResponse): string | null {
+    if (t.homeEntityId === t.entityId) return null;
+    return this.session.entities().find((e) => e.id === t.homeEntityId)?.name ?? 'another player';
+  }
+}
+
+/** The first validation message or problem title from the API, else the fallback. */
+function problemText(e: unknown, fallback: string): string {
+  const err = (e as { error?: { title?: string; errors?: Record<string, string[]> } }).error;
+  const first = err?.errors ? Object.values(err.errors)[0]?.[0] : undefined;
+  return first ?? err?.title ?? fallback;
+}

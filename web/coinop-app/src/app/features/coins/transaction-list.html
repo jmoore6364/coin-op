@@ -1,0 +1,173 @@
+<section class="card mt-4" aria-labelledby="tx-h">
+  <div class="flex flex-wrap items-end gap-3 mb-3">
+    <h3 id="tx-h" class="m-0 text-base font-bold">{{ session.arcadeMode() ? 'Coin log' : 'Transactions' }}</h3>
+    <span class="flex-1"></span>
+    <label class="field w-44">
+      <span>Month</span>
+      <select [value]="month() ?? ''" (change)="selectMonth($any($event.target).value)" [disabled]="months().length === 0">
+        @for (m of months(); track m) { <option [value]="m" [selected]="m === month()">{{ monthLabel(m) }}</option> }
+        @if (months().length === 0) { <option value="">No months yet</option> }
+      </select>
+    </label>
+    <label class="field w-56">
+      <span>Account</span>
+      <select (change)="selectAccount($any($event.target).value)">
+        <option value="" [selected]="accountId() === ''">All accounts</option>
+        @for (a of accounts(); track a.id) { <option [value]="a.id" [selected]="a.id === accountId()">{{ a.name }} {{ masked(a.last4) }}</option> }
+      </select>
+    </label>
+    <button type="button" class="btn" (click)="editingCategories() ? editingCategories.set(false) : startCategories()">
+      {{ editingCategories() ? 'Close categories' : 'Categories' }}
+    </button>
+  </div>
+
+  @if (error(); as err) {
+    <p role="alert" class="pill pill-crit mb-3">{{ err }}</p>
+  }
+
+  @if (editingCategories()) {
+    <div class="border-2 border-line p-3 mb-3 max-w-md" role="group" aria-label="Edit categories">
+      <label class="field">
+        <span>Categories for {{ session.activeEntity()?.name }}, one per line</span>
+        <textarea rows="8" [value]="categoriesText()" (input)="categoriesText.set($any($event.target).value)"></textarea>
+      </label>
+      <p class="text-[12px] text-ink3 mt-1 mb-2">Transactions already in a category you remove keep it.</p>
+      <button type="button" class="btn btn-primary" (click)="saveCategories()" [disabled]="busy()">SAVE CATEGORIES</button>
+    </div>
+  }
+
+  @if (totals(); as tot) {
+    <div class="mb-4" role="region" [attr.aria-label]="'Category totals for ' + monthLabel(tot.month)">
+      <div class="flex flex-wrap gap-6 mb-2 text-[13px] text-ink2">
+        <span class="font-semibold text-ink">{{ session.arcadeMode() ? 'Scoreboard' : 'Category totals' }}, {{ monthLabel(tot.month) }}</span>
+        <span>In <b class="font-pixel text-xs text-ink ml-1.5" data-testid="month-in">{{ formatCents(tot.inCents) }}</b></span>
+        <span>Out <b class="font-pixel text-xs text-ink ml-1.5" data-testid="month-out">{{ formatCents(tot.outCents) }}</b></span>
+      </div>
+      <table class="w-full max-w-xl table-fixed border-collapse text-sm" aria-label="Category totals">
+        <thead>
+          <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
+            <th class="px-2 py-1 border-b-2 border-line font-semibold">Category</th>
+            <th class="w-24 px-2 py-1 border-b-2 border-line font-semibold text-right">Lines</th>
+            <th class="w-32 px-2 py-1 border-b-2 border-line font-semibold text-right">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (c of tot.categories; track c.category) {
+            <tr>
+              <td class="px-2 py-1.5 border-b border-line" [class.text-ink3]="!c.category">{{ categoryLabel(c.category) }}</td>
+              <td class="px-2 py-1.5 border-b border-line text-right tabular-nums">{{ c.lines }}</td>
+              <td class="px-2 py-1.5 border-b border-line text-right tabular-nums" data-testid="category-total">{{ formatCents(c.cents) }}</td>
+            </tr>
+          } @empty {
+            <tr><td colspan="3" class="px-2 py-2 text-ink3">Nothing this month.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+
+  <div class="overflow-x-auto">
+    <table class="w-full min-w-[56rem] table-fixed border-collapse text-sm" aria-label="Transactions">
+      <thead>
+        <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold">Date</th>
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Description</th>
+          <th class="w-44 px-2 py-1.5 border-b-2 border-line font-semibold">Account</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Amount</th>
+          <th class="w-48 px-2 py-1.5 border-b-2 border-line font-semibold">Category</th>
+          <th class="w-40 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (t of transactions(); track t.id) {
+          <tr>
+            <td class="px-2 py-2 border-b border-line tabular-nums">{{ formatDay(t.postedOn) }}</td>
+            <td class="px-2 py-2 border-b border-line truncate" [title]="t.description">
+              {{ t.description }}
+              @if (movedFrom(t); as from) { <span class="pill pill-idle ml-1">from {{ from }}</span> }
+            </td>
+            <td class="px-2 py-2 border-b border-line text-ink2 truncate">{{ accountOf(t) }}</td>
+            <td class="px-2 py-2 border-b border-line text-right tabular-nums" data-testid="transaction-amount">{{ formatCents(t.amountCents) }}</td>
+            <td class="px-2 py-1.5 border-b border-line">
+              @if (singleCategory(t.lines) === null) {
+                <span class="text-[13px]" data-testid="split-summary">Split: {{ t.lines.length }} categories</span>
+              } @else {
+                <select class="w-full" [attr.aria-label]="'Category for ' + t.description" [disabled]="busy()"
+                  (change)="categorize(t, $any($event.target).value)">
+                  <option value="" [selected]="singleCategory(t.lines) === ''">Uncategorized</option>
+                  @for (c of optionsFor(t); track c) { <option [value]="c" [selected]="c === singleCategory(t.lines)">{{ c }}</option> }
+                </select>
+              }
+            </td>
+            <td class="px-2 py-1.5 border-b border-line text-right whitespace-nowrap">
+              <button type="button" class="btn" (click)="startSplit(t)" [attr.aria-label]="'Split ' + t.description">Split</button>
+              @if (otherPlayers().length > 0) {
+                <button type="button" class="btn ml-1" (click)="startMove(t)" [attr.aria-label]="'Move ' + t.description">Move</button>
+              }
+            </td>
+          </tr>
+          @if (splittingId() === t.id) {
+            <tr>
+              <td colspan="6" class="px-2 py-3 border-b border-line bg-surface2">
+                <div role="group" [attr.aria-label]="'Split ' + t.description">
+                  <p class="m-0 mb-2 text-[13px]">Split {{ formatCents(t.amountCents) }} across categories. Amounts in dollars; they must add up exactly.</p>
+                  @for (d of splitDrafts(); track $index; let i = $index) {
+                    <div class="flex items-end gap-2 mb-2">
+                      <label class="field w-56">
+                        <span>Category {{ i + 1 }}</span>
+                        <select (change)="setDraft(i, { category: $any($event.target).value })">
+                          <option value="" [selected]="d.category === ''">Pick one</option>
+                          @for (c of categories(); track c) { <option [value]="c" [selected]="c === d.category">{{ c }}</option> }
+                        </select>
+                      </label>
+                      <label class="field w-36">
+                        <span>Amount {{ i + 1 }}</span>
+                        <input inputmode="decimal" autocomplete="off" [value]="d.amount" (input)="setDraft(i, { amount: $any($event.target).value })" />
+                      </label>
+                      @if (splitDrafts().length > 2) {
+                        <button type="button" class="btn" (click)="removeDraft(i)" [attr.aria-label]="'Remove line ' + (i + 1)">Remove</button>
+                      }
+                    </div>
+                  }
+                  <p class="text-[13px] text-ink2 my-2">
+                    Left to assign: <b class="text-ink tabular-nums" data-testid="split-remaining">{{ remaining() === null ? '—' : formatCents(remaining()!) }}</b>
+                    @if (splitError(); as problem) { <span class="ml-2 text-ink3">{{ problem }}</span> }
+                  </p>
+                  <div class="flex gap-2">
+                    <button type="button" class="btn" (click)="addDraft()">Add line</button>
+                    <button type="button" class="btn" (click)="fillRemaining()">Fill the rest</button>
+                    <button type="button" class="btn btn-primary" (click)="saveSplit()" [disabled]="!!splitError() || busy()">SAVE SPLIT</button>
+                    <button type="button" class="btn" (click)="splittingId.set(null)">Cancel</button>
+                  </div>
+                </div>
+              </td>
+            </tr>
+          }
+          @if (movingId() === t.id) {
+            <tr>
+              <td colspan="6" class="px-2 py-3 border-b border-line bg-surface2">
+                <div class="flex flex-wrap items-end gap-2" role="group" [attr.aria-label]="'Move ' + t.description">
+                  <label class="field w-56">
+                    <span>Move to</span>
+                    <select (change)="moveTo.set($any($event.target).value)">
+                      @for (p of otherPlayers(); track p.id) { <option [value]="p.id" [selected]="p.id === moveTo()">{{ p.name }}</option> }
+                    </select>
+                  </label>
+                  <span class="text-xs text-ink2">It stays on {{ t.accountName }}; its category is cleared.</span>
+                  <button type="button" class="btn !border-pink" (click)="move(t)" [disabled]="busy()">Yes, move</button>
+                  <button type="button" class="btn" (click)="movingId.set(null)">No</button>
+                </div>
+              </td>
+            </tr>
+          }
+        } @empty {
+          <tr>
+            <td colspan="6" class="px-2 py-3 text-ink3">
+              @if (loading()) { Loading… } @else { No transactions{{ month() ? ' in ' + monthLabel(month()!) : '' }}. Import a statement into an account. }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>

@@ -57,7 +57,7 @@
 }
 
 @if (importing(); as a) {
-  <co-statement-import [account]="a" (closed)="importingId.set(null)" />
+  <co-statement-import [account]="a" (closed)="importingId.set(null)" (imported)="imports.set(imports() + 1)" />
 }
 
 <section class="card" aria-label="Accounts">
@@ -109,3 +109,5 @@
     </table>
   </div>
 </section>
+
+<co-transaction-list [accounts]="accounts()" [refresh]="imports()" />
