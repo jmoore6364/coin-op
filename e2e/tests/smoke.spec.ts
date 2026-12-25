@@ -50,7 +50,7 @@ test('every area in the menu opens', async ({ page }) => {
   await page.goto('/home');
   const nav = page.getByRole('navigation', { name: 'Main' });
 
-  for (const name of ['Levels', 'Worlds', 'Inventory', 'Coins', 'Lives', 'Payroll']) {
+  for (const name of ['Levels', 'Worlds', 'Inventory', 'Coins', 'Tickets', 'Lives', 'Payroll']) {
     await nav.getByRole('link', { name: new RegExp(name) }).click();
     await expect(page.getByRole('heading', { level: 2 })).toHaveText(name.toUpperCase());
   }

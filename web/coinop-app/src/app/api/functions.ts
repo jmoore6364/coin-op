@@ -97,6 +97,12 @@ export type { PingIntake$Params as PingIntake$Params } from './fn/documents/ping
 export { pingIntake as pingIntake } from './fn/documents/ping-intake';
 export type { ListIntakeResults$Params as ListIntakeResults$Params } from './fn/documents/list-intake-results';
 export { listIntakeResults as listIntakeResults } from './fn/documents/list-intake-results';
+export type { ListReceipts$Params as ListReceipts$Params } from './fn/documents/list-receipts';
+export { listReceipts as listReceipts } from './fn/documents/list-receipts';
+export type { UploadReceipt$Params as UploadReceipt$Params } from './fn/documents/upload-receipt';
+export { uploadReceipt as uploadReceipt } from './fn/documents/upload-receipt';
+export type { GetReceiptFile$Params as GetReceiptFile$Params } from './fn/documents/get-receipt-file';
+export { getReceiptFile as getReceiptFile } from './fn/documents/get-receipt-file';
 export type { GetDeadlinesStatus$Params as GetDeadlinesStatus$Params } from './fn/deadlines/get-deadlines-status';
 export { getDeadlinesStatus as getDeadlinesStatus } from './fn/deadlines/get-deadlines-status';
 export type { GetPayrollStatus$Params as GetPayrollStatus$Params } from './fn/payroll/get-payroll-status';

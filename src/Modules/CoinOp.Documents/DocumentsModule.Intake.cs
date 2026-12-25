@@ -14,10 +14,13 @@ public sealed partial class DocumentsModule
     static partial void ConfigureStore(StoreOptions opts)
     {
         opts.Schema.For<IntakeResult>().Identity(x => x.Id);
+        ConfigureReceipts(opts);
     }
 
     static partial void MapRoutes(RouteGroupBuilder group)
     {
+        MapReceiptRoutes(group);
+
         // Phase 0 smoke test of the microservice path: API -> RabbitMQ -> intake worker -> RabbitMQ -> API.
         group.MapPost("/intake-ping", async Task<Results<Accepted<IntakePingAccepted>, ProblemHttpResult>> (
             Guid entityId, ICurrentUser user, IMessageBus bus) =>

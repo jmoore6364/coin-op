@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Hosting;
+using CoinOp.SharedKernel.Files;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Testcontainers.PostgreSql;
@@ -7,10 +9,13 @@ using Wolverine;
 
 namespace CoinOp.Api.IntegrationTests;
 
-/// <summary>Runs the real API host against a throwaway Postgres container. RabbitMQ is stubbed out.</summary>
+/// <summary>Runs the real API host against a throwaway Postgres container. RabbitMQ is stubbed out, and files are kept in memory.</summary>
 public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+
+    /// <summary>Stands in for blob storage: what the API stored, by key.</summary>
+    public InMemoryFileStore Files { get; } = new();
 
     /// <summary>The running host, for Wolverine message tracking.</summary>
     public IHost Host { get; private set; } = null!;
@@ -34,6 +39,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // Tests run the renewal sweep themselves instead of on a timer.
         builder.UseSetting("CoinOp:Subscriptions:RenewalCheck", "false");
         builder.ConfigureServices(services => services.DisableAllExternalWolverineTransports());
+        builder.ConfigureTestServices(services => services.AddSingleton<IFileStore>(Files));
     }
 
     protected override IHost CreateHost(IHostBuilder builder)

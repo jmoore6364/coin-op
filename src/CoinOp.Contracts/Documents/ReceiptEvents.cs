@@ -1,0 +1,18 @@
+namespace CoinOp.Contracts.Documents;
+
+/// <summary>
+/// Published by the Documents module when a receipt file arrives (#17: uploaded in the browser; later also
+/// picked up from email). The file is already stored: <paramref name="FileKey"/> is its key in the Documents
+/// module's file store, which owns every file. Reading the receipt (#19) starts from this event.
+/// </summary>
+/// <param name="Source">How it arrived: "Upload" for now.</param>
+public sealed record ReceiptReceived(
+    Guid ReceiptId,
+    string TenantId,
+    Guid EntityId,
+    string FileKey,
+    string FileName,
+    string ContentType,
+    long Length,
+    string Source,
+    DateTimeOffset ReceivedAt);
