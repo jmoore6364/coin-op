@@ -150,6 +150,9 @@ public sealed partial class LedgerModule
             if (request.Memo?.Trim().Length > TransferRules.MaxMemoLength) errors["memo"] = [$"Keep the note to {TransferRules.MaxMemoLength} characters."];
             if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
 
+            // It changes what the month's charge counts as, so a closed month refuses it like a recategorize.
+            if (RefuseIfClosed(await session.LoadAsync<AccountPeriod>(AccountPeriod.StreamId(t.AccountId, t.Period), ct)) is { } closed) return closed;
+
             var transferId = TransferRules.ReimbursementIdFor(t.Id);
             if (await session.LoadAsync<Transfer>(transferId, ct) is not null) return AlreadyReimbursed();
 

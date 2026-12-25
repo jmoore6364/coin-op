@@ -60,16 +60,20 @@
   <co-statement-import [account]="a" (closed)="importingId.set(null)" (imported)="imports.set(imports() + 1)" />
 }
 
+@if (reconciling(); as a) {
+  <co-account-periods [account]="a" [refresh]="imports()" (closed)="reconcilingId.set(null)" />
+}
+
 <section class="card" aria-label="Accounts">
   <div class="overflow-x-auto">
-    <table class="w-full min-w-[44rem] table-fixed border-collapse text-sm">
+    <table class="w-full min-w-[52rem] table-fixed border-collapse text-sm">
       <thead>
         <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
           <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Account</th>
           <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Type</th>
           <th class="w-44 px-2 py-1.5 border-b-2 border-line font-semibold">Bank or issuer</th>
           <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold">Ending in</th>
-          <th class="w-72 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+          <th class="w-96 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>
@@ -90,6 +94,7 @@
                   <button type="button" class="btn ml-1" (click)="confirmingClose.set(null)">No</button>
                 } @else {
                   <button type="button" class="btn" (click)="importingId.set(a.id)" [attr.aria-label]="'Import a statement into ' + a.name">Import</button>
+                  <button type="button" class="btn ml-1" (click)="reconcilingId.set(a.id)" [attr.aria-label]="'Reconcile months of ' + a.name">Months</button>
                   <button type="button" class="btn ml-1" (click)="startEdit(a)" [attr.aria-label]="'Edit ' + a.name">Edit</button>
                   <button type="button" class="btn ml-1" (click)="confirmingClose.set(a.id)" [attr.aria-label]="'Close ' + a.name">Close</button>
                 }

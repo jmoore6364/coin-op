@@ -117,6 +117,7 @@ public sealed partial class LedgerModule
             await using var session = store.LightweightSession(user.TenantId.Value);
             if (await LoadForWriting(session, id, user, ct) is not { } loaded) return TypedResults.NotFound();
             var (stream, t) = loaded;
+            if (RefuseIfClosed(stream.Aggregate) is { } closed) return closed;
 
             var player = Player(user, t.EntityId)!;
             var set = await session.LoadAsync<CategorySet>(t.EntityId, ct);
@@ -136,6 +137,7 @@ public sealed partial class LedgerModule
             if (await LoadForWriting(session, id, user, ct) is not { } loaded) return TypedResults.NotFound();
             var (stream, t) = loaded;
             if (Player(user, request.EntityId) is null) return NotYourPlayer();
+            if (RefuseIfClosed(stream.Aggregate) is { } closed) return closed;
             if (request.EntityId == t.EntityId)
                 return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "The transaction is already under that player.");
             // A business charge already stays on Personal's card with the business owing it back: moving it too would count the cost twice.

@@ -98,7 +98,7 @@
                 <span class="text-[13px]" data-testid="split-summary">Split: {{ t.lines.length }} categories</span>
               } @else {
                 <select class="w-full" [attr.aria-label]="'Category for ' + t.description" [disabled]="busy()"
-                  (change)="categorize(t, $any($event.target).value)">
+                  (change)="categorize(t, $any($event.target))">
                   <option value="" [selected]="singleCategory(t.lines) === ''">Uncategorized</option>
                   @for (c of optionsFor(t); track c) { <option [value]="c" [selected]="c === singleCategory(t.lines)">{{ c }}</option> }
                 </select>

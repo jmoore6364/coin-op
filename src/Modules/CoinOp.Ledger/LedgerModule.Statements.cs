@@ -85,6 +85,8 @@ public sealed partial class LedgerModule
                     .Select(r => new StatementRow(r.PostedOn, r.Description, r.AmountCents, r.Hash))
                     .ToList();
                 if (fresh.Count == 0) continue;
+                // Nothing is saved: the whole file is refused, so it can be imported again once the month is reopened.
+                if (RefuseIfClosed(stream.Aggregate) is { } closed) return closed;
 
                 stream.AppendOne(new StatementImported(account.Id, account.EntityId, group.Key, read.Format, now, fresh));
                 imported += fresh.Count;
@@ -181,13 +183,68 @@ public sealed class AccountPeriod : ITenanted
     public string Period { get; set; } = "";
     public List<StatementRow> Rows { get; set; } = [];
 
+    // Reconciliation (#14).
+    /// <summary>The opening balance entered for this month. Null = carried from the month before.</summary>
+    public long? OpeningCents { get; set; }
+    public long? StatementEndingCents { get; set; }
+    /// <summary>Marked reconciled; cleared again by new rows or a new statement balance.</summary>
+    public bool Reconciled { get; set; }
+    public DateTimeOffset? ReconciledAt { get; set; }
+    public bool Closed { get; set; }
+    public DateTimeOffset? ClosedAt { get; set; }
+    /// <summary>Why it was last reopened.</summary>
+    public string? ReopenReason { get; set; }
+
     public void Apply(StatementImported e)
     {
-        AccountId = e.AccountId;
-        EntityId = e.EntityId;
-        Period = e.Period;
+        Locate(e.AccountId, e.EntityId, e.Period);
         Rows.AddRange(e.Rows);
+        Unreconcile();
     }
+
+    public void Apply(StatementBalanceEntered e)
+    {
+        Locate(e.AccountId, e.EntityId, e.Period);
+        if (e.OpeningCents is { } opening) OpeningCents = opening;
+        StatementEndingCents = e.EndingCents;
+        Unreconcile();
+    }
+
+    public void Apply(PeriodReconciled e)
+    {
+        Reconciled = true;
+        ReconciledAt = e.At;
+    }
+
+    public void Apply(PeriodClosed e)
+    {
+        Closed = true;
+        ClosedAt = e.At;
+    }
+
+    // Still reconciled: reopening alone changes no balance.
+    public void Apply(PeriodReopened e)
+    {
+        Closed = false;
+        ClosedAt = null;
+        ReopenReason = e.Reason;
+    }
+
+    private void Locate(Guid accountId, Guid entityId, string period)
+    {
+        AccountId = accountId;
+        EntityId = entityId;
+        Period = period;
+    }
+
+    private void Unreconcile()
+    {
+        Reconciled = false;
+        ReconciledAt = null;
+    }
+
+    /// <summary>The month's rows added up: what it moved the account's cash balance by.</summary>
+    public long ActivityCents() => Rows.Sum(r => r.AmountCents);
 
     public HashSet<string> Hashes() => [.. Rows.Select(r => r.Hash)];
 

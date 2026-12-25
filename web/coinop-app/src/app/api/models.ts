@@ -3,6 +3,7 @@
 
 export type { AccountDetails } from './models/account-details';
 export type { AccountKind } from './models/account-kind';
+export type { AccountPeriodResponse } from './models/account-period-response';
 export type { AccountResponse } from './models/account-response';
 export type { AccountStatus } from './models/account-status';
 export type { BillingCycle } from './models/billing-cycle';
@@ -30,8 +31,11 @@ export type { MileageRatesRequest } from './models/mileage-rates-request';
 export type { MileageRatesResponse } from './models/mileage-rates-response';
 export type { ModuleInfo } from './models/module-info';
 export type { MoveTransactionRequest } from './models/move-transaction-request';
+export type { PeriodStatus } from './models/period-status';
 export type { PreviewRow } from './models/preview-row';
+export type { ReopenPeriodRequest } from './models/reopen-period-request';
 export type { RowProblem } from './models/row-problem';
+export type { StatementBalanceRequest } from './models/statement-balance-request';
 export type { StatementFileRequest } from './models/statement-file-request';
 export type { StatementFormat } from './models/statement-format';
 export type { StatementImportResult } from './models/statement-import-result';

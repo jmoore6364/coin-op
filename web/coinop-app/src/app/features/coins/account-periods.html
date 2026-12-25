@@ -1,0 +1,120 @@
+<section class="card mb-4" [attr.aria-label]="'Months of ' + account().name">
+  <div class="flex items-center gap-3 mb-3">
+    <h3 class="m-0 text-base font-bold">
+      {{ session.arcadeMode() ? 'High scores for' : 'Reconcile' }} {{ account().name }} {{ masked(account().last4) }}
+    </h3>
+    <span class="flex-1"></span>
+    <button type="button" class="btn" (click)="closed.emit()">Close months</button>
+  </div>
+  <p class="text-ink2 text-[13px] mt-0 mb-3">
+    Enter each statement's ending balance. A month reconciles when its opening balance plus its rows equals the statement.
+    Close a reconciled month to stop imports, categorizing and moves into it.
+  </p>
+
+  @if (error(); as err) {
+    <p role="alert" class="pill pill-crit mb-3">{{ err }}</p>
+  }
+
+  <div class="overflow-x-auto">
+    <table class="w-full min-w-[60rem] table-fixed border-collapse text-sm" aria-label="Months">
+      <thead>
+        <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
+          <th class="w-36 px-2 py-1.5 border-b-2 border-line font-semibold">Month</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Opening</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Rows</th>
+          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Cash balance</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Statement</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Difference</th>
+          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Status</th>
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (p of periods(); track p.period) {
+          <tr>
+            <td class="px-2 py-2 border-b border-line font-semibold">{{ monthLabel(p.period) }}</td>
+            <td class="px-2 py-2 border-b border-line text-right tabular-nums" data-testid="period-opening">{{ p.openingCents === null ? '—' : formatCents(p.openingCents) }}</td>
+            <td class="px-2 py-2 border-b border-line text-right tabular-nums" [title]="p.rowCount + ' rows'" data-testid="period-activity">{{ formatCents(p.activityCents) }}</td>
+            <td class="px-2 py-2 border-b border-line text-right tabular-nums font-semibold" data-testid="period-closing">{{ p.closingCents === null ? '—' : formatCents(p.closingCents) }}</td>
+            <td class="px-2 py-2 border-b border-line text-right tabular-nums" data-testid="period-statement">{{ p.statementEndingCents === null ? '—' : formatCents(p.statementEndingCents) }}</td>
+            <td class="px-2 py-2 border-b border-line text-right tabular-nums" [class.text-crit]="p.differenceCents" data-testid="period-difference">{{ p.differenceCents === null ? '—' : formatCents(p.differenceCents) }}</td>
+            <td class="px-2 py-2 border-b border-line">
+              <span class="pill {{ statusPill[p.status] }}" data-testid="period-status">{{ status(p) }}</span>
+            </td>
+            <td class="px-2 py-2 border-b border-line text-right whitespace-nowrap">
+              @if (p.status === 'Closed') {
+                <button type="button" class="btn" (click)="startReopen(p)" [attr.aria-label]="'Reopen ' + monthLabel(p.period)">Reopen</button>
+              } @else if (confirmingClose() === p.period) {
+                <span class="text-xs text-ink2 mr-2">Close it?</span>
+                <button type="button" class="btn !border-pink" (click)="close(p)" [disabled]="busy()">Yes, close</button>
+                <button type="button" class="btn ml-1" (click)="confirmingClose.set(null)">No</button>
+              } @else {
+                <button type="button" class="btn" (click)="startBalance(p)" [attr.aria-label]="'Enter the statement balance for ' + monthLabel(p.period)">Balance</button>
+                @if (canReconcile(p)) {
+                  <button type="button" class="btn btn-primary ml-1" (click)="reconcile(p)" [disabled]="busy()" [attr.aria-label]="'Reconcile ' + monthLabel(p.period)">RECONCILE</button>
+                }
+                @if (p.status === 'Reconciled') {
+                  <button type="button" class="btn ml-1" (click)="confirmingClose.set(p.period)" [attr.aria-label]="'Close ' + monthLabel(p.period)">Close month</button>
+                }
+              }
+            </td>
+          </tr>
+          @if (enteringFor() === p.period) {
+            <tr>
+              <td colspan="8" class="px-2 py-3 border-b border-line bg-surface2">
+                <div class="flex flex-wrap items-end gap-3" role="group" [attr.aria-label]="'Statement balance for ' + monthLabel(p.period)">
+                  @if (askOpening()) {
+                    <label class="field w-44">
+                      <span>Opening balance</span>
+                      <input inputmode="decimal" autocomplete="off" placeholder="0.00" [value]="openingText()" (input)="openingText.set($any($event.target).value)" />
+                    </label>
+                  } @else {
+                    <span class="text-[13px] text-ink2 pb-2">
+                      Opens at <b class="text-ink">{{ formatCents(p.openingCents ?? 0) }}</b>, carried from the month before.
+                      <button type="button" class="btn ml-1" (click)="askOpening.set(true)">Change</button>
+                    </span>
+                  }
+                  <label class="field w-44">
+                    <span>Statement ending balance</span>
+                    <input inputmode="decimal" autocomplete="off" placeholder="0.00" [value]="endingText()" (input)="endingText.set($any($event.target).value)" />
+                  </label>
+                  <button type="button" class="btn btn-primary" (click)="saveBalance(p)" [disabled]="busy()">SAVE BALANCE</button>
+                  <button type="button" class="btn" (click)="enteringFor.set(null)">Cancel</button>
+                </div>
+                <p class="text-[12px] text-ink3 mt-2 mb-0">On a card, a balance owed is negative, like -250.00.</p>
+                @if (formError(); as err) {
+                  <p role="alert" class="pill pill-crit mt-2 mb-0">{{ err }}</p>
+                }
+              </td>
+            </tr>
+          }
+          @if (reopeningFor() === p.period) {
+            <tr>
+              <td colspan="8" class="px-2 py-3 border-b border-line bg-surface2">
+                <div class="flex flex-wrap items-end gap-3" role="group" [attr.aria-label]="'Reopen ' + monthLabel(p.period)">
+                  <label class="field w-96">
+                    <span>Why reopen it?</span>
+                    <input maxlength="200" autocomplete="off" [value]="reason()" (input)="reason.set($any($event.target).value)" />
+                  </label>
+                  <button type="button" class="btn !border-pink" (click)="reopen(p)" [disabled]="busy() || !reason().trim()">Yes, reopen</button>
+                  <button type="button" class="btn" (click)="reopeningFor.set(null)">Cancel</button>
+                </div>
+              </td>
+            </tr>
+          }
+          @if (p.reopenReason && p.status !== 'Closed') {
+            <tr>
+              <td colspan="8" class="px-2 pb-2 border-b border-line text-[12px] text-ink3">Reopened: {{ p.reopenReason }}</td>
+            </tr>
+          }
+        } @empty {
+          <tr>
+            <td colspan="8" class="px-2 py-3 text-ink3">
+              @if (loading()) { Loading… } @else { No months yet. Import a statement first. }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>

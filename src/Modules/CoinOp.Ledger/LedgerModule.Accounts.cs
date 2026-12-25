@@ -23,6 +23,7 @@ public sealed partial class LedgerModule
         ConfigureStatements(opts);
         ConfigureTransactions(opts);
         ConfigureTransfers(opts);
+        ConfigurePeriods(opts);
     }
 
     static partial void MapRoutes(RouteGroupBuilder group)
@@ -100,6 +101,7 @@ public sealed partial class LedgerModule
             SetStatus(id, AccountStatus.Open, user, store, clock, ct)).WithName("ReopenAccount");
 
         MapStatementRoutes(group, accounts);
+        MapPeriodRoutes(accounts);
         MapTransactionRoutes(group);
     }
 

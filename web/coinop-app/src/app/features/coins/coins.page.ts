@@ -11,6 +11,7 @@ import { AccountKind } from '../../api/models/account-kind';
 import { AccountResponse } from '../../api/models/account-response';
 import { NAV } from '../../core/nav';
 import { SessionStore } from '../../core/session.store';
+import { AccountPeriods } from './account-periods';
 import { KIND_LABEL, KINDS, masked, parseLast4 } from './accounts';
 import { StatementImport } from './statement-import';
 import { TransactionList } from './transaction-list';
@@ -22,7 +23,7 @@ import { TransferList } from './transfer-list';
  */
 @Component({
   selector: 'co-coins-page',
-  imports: [ReactiveFormsModule, StatementImport, TransactionList, TransferList],
+  imports: [ReactiveFormsModule, AccountPeriods, StatementImport, TransactionList, TransferList],
   templateUrl: './coins.page.html',
 })
 export class CoinsPage {
@@ -46,6 +47,9 @@ export class CoinsPage {
   /** The account a statement is being imported into. */
   protected readonly importingId = signal<string | null>(null);
   protected readonly importing = computed(() => this.open().find((a) => a.id === this.importingId()) ?? null);
+  /** The account whose months are being reconciled. */
+  protected readonly reconcilingId = signal<string | null>(null);
+  protected readonly reconciling = computed(() => this.accounts().find((a) => a.id === this.reconcilingId()) ?? null);
   /** Bumped after an import so the transactions reload. */
   protected readonly imports = signal(0);
   /** Bumped when a transfer is recorded or paid: the transactions reload (the transfer list reloads itself). */
@@ -72,6 +76,7 @@ export class CoinsPage {
       this.editing.set(null);
       this.confirmingClose.set(null);
       this.importingId.set(null);
+      this.reconcilingId.set(null);
     });
     effect(() => {
       const entity = this.session.activeEntity();

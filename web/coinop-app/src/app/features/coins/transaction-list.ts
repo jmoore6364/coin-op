@@ -185,9 +185,11 @@ export class TransactionList {
     return current && !set.includes(current) ? [...set, current] : set;
   }
 
-  protected async categorize(t: TransactionResponse, category: string): Promise<void> {
+  protected async categorize(t: TransactionResponse, select: HTMLSelectElement): Promise<void> {
+    const category = select.value;
     const lines: CategoryLine[] = category ? [{ category, amountCents: t.amountCents }] : [];
-    await this.saveLines(t, lines);
+    // Refused (a closed month, say): put the picker back to what the transaction still has.
+    if (!(await this.saveLines(t, lines))) select.value = singleCategory(t.lines) ?? '';
   }
 
   private async saveLines(t: TransactionResponse, lines: CategoryLine[]): Promise<boolean> {
@@ -198,8 +200,9 @@ export class TransactionList {
       await this.reload();
       return true;
     } catch (e: unknown) {
-      this.error.set(problemText(e, `Could not categorize ${t.description}.`));
+      // Reload first: loading clears the error.
       await this.reload();
+      this.error.set(problemText(e, `Could not categorize ${t.description}.`));
       return false;
     } finally {
       this.busy.set(false);
