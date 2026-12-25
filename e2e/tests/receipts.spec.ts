@@ -31,7 +31,8 @@ test('upload a photo and a PDF, list them for this player only, and preview one'
   const list = page.getByRole('region', { name: 'Receipts' });
   const photoRow = list.getByRole('row').filter({ hasText: photo });
   await expect(photoRow).toContainText('PNG image');
-  await expect(photoRow).toContainText('new');
+  // Read by the intake worker straight away (#19, receipt-reading.spec.ts); here only the upload matters.
+  await expect(photoRow.getByTestId('receipt-status')).toBeVisible();
   await expect(list.getByRole('row').filter({ hasText: pdf })).toContainText('PDF');
 
   // The preview opens the stored file itself.

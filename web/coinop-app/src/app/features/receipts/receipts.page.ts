@@ -1,16 +1,37 @@
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Api } from '../../api/api';
+import { confirmReceipt } from '../../api/fn/documents/confirm-receipt';
 import { listReceipts } from '../../api/fn/documents/list-receipts';
+import { readReceiptAgain } from '../../api/fn/documents/read-receipt-again';
 import { uploadReceipt } from '../../api/fn/documents/upload-receipt';
 import { ReceiptResponse } from '../../api/models/receipt-response';
 import { NAV } from '../../core/nav';
 import { SessionStore } from '../../core/session.store';
-import { formatSize, formatUploaded, precheck, RECEIPT_ACCEPT, receiptKind } from './receipts';
+import { formatDay } from '../lives/money';
+import {
+  checkDraft,
+  draftFrom,
+  formatConfidence,
+  formatSize,
+  formatTotal,
+  formatUploaded,
+  inReviewQueue,
+  precheck,
+  RECEIPT_ACCEPT,
+  ReceiptDraft,
+  receiptKind,
+  STATUS_LABEL,
+  statusPill,
+} from './receipts';
+
+/** While a receipt is being read, the list is checked again this often. */
+const READING_POLL_MS = 3000;
 
 /**
  * Receipts: upload a receipt photo or PDF for the selected player, from the browser or a phone's camera,
- * and see that player's receipts. One player at a time, like Coins.
+ * and see that player's receipts. One player at a time, like Coins. The intake worker reads each one (#19);
+ * read receipts wait in the review queue until the owner confirms or corrects merchant, date and total.
  */
 @Component({
   selector: 'co-receipts-page',
@@ -26,6 +47,11 @@ export class ReceiptsPage {
   protected readonly receiptKind = receiptKind;
   protected readonly formatSize = formatSize;
   protected readonly formatUploaded = formatUploaded;
+  protected readonly formatDay = formatDay;
+  protected readonly formatTotal = formatTotal;
+  protected readonly formatConfidence = formatConfidence;
+  protected readonly statusLabel = STATUS_LABEL;
+  protected readonly statusPill = statusPill;
 
   protected readonly receipts = signal<ReceiptResponse[]>([]);
   protected readonly loading = signal(false);
@@ -36,24 +62,101 @@ export class ReceiptsPage {
   /** The names uploaded last time, for the confirmation line. */
   protected readonly uploaded = signal<string[]>([]);
 
+  /** Waiting for the owner, oldest first: the order they came in. */
+  protected readonly queue = computed(() =>
+    this.receipts()
+      .filter(inReviewQueue)
+      .sort((a, b) => a.uploadedAt.localeCompare(b.uploadedAt)),
+  );
+  /** The receipt whose figures are being edited, and the form. */
+  protected readonly reviewing = signal<string | null>(null);
+  protected readonly draft = signal<ReceiptDraft>({ merchant: '', date: '', amount: '', currency: 'USD' });
+  protected readonly reviewError = signal<string | null>(null);
+  /** The receipt the error is about. */
+  protected readonly errorFor = signal<string | null>(null);
+  protected readonly busy = signal(false);
+
+  private poll: ReturnType<typeof setTimeout> | null = null;
+
   constructor() {
     effect(() => {
       const entity = this.session.activeEntity();
       this.uploadError.set(null);
       this.uploaded.set([]);
+      this.reviewing.set(null);
       if (entity) void this.load(entity.id);
     });
+    inject(DestroyRef).onDestroy(() => this.stopPolling());
   }
 
-  private async load(entityId: string): Promise<void> {
-    this.loading.set(true);
+  private async load(entityId: string, quiet = false): Promise<void> {
+    this.stopPolling();
+    if (!quiet) this.loading.set(true);
     this.error.set(null);
     try {
-      this.receipts.set(await this.api.invoke(listReceipts, { entityId }));
+      const list = await this.api.invoke(listReceipts, { entityId });
+      if (this.session.activeEntity()?.id !== entityId) return;
+      this.receipts.set(list);
+      // Receipts still being read change on their own: look again shortly.
+      if (list.some((r) => r.status === 'New')) this.poll = setTimeout(() => void this.load(entityId, true), READING_POLL_MS);
     } catch {
       this.error.set('Could not load receipts.');
     } finally {
-      this.loading.set(false);
+      if (!quiet) this.loading.set(false);
+    }
+  }
+
+  private stopPolling(): void {
+    if (this.poll) clearTimeout(this.poll);
+    this.poll = null;
+  }
+
+  protected review(r: ReceiptResponse): void {
+    this.reviewing.set(r.id);
+    this.draft.set(draftFrom(r));
+    this.reviewError.set(null);
+  }
+
+  protected edit(field: keyof ReceiptDraft, value: string): void {
+    this.draft.update((d) => ({ ...d, [field]: value }));
+  }
+
+  /** Saves the owner's figures; the receipt leaves the review queue. */
+  protected async confirm(r: ReceiptResponse): Promise<void> {
+    this.errorFor.set(r.id);
+    const checked = checkDraft(this.draft());
+    if ('error' in checked) {
+      this.reviewError.set(checked.error);
+      return;
+    }
+    this.busy.set(true);
+    this.reviewError.set(null);
+    try {
+      const saved = await this.api.invoke(confirmReceipt, { id: r.id, body: checked.request });
+      this.receipts.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+      this.reviewing.set(null);
+    } catch (e) {
+      this.reviewError.set(problemText(e, 'Could not save. Try again.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** Sends the receipt to the reader again, for example after the API key was set up. */
+  protected async readAgain(r: ReceiptResponse): Promise<void> {
+    const entity = this.session.activeEntity();
+    if (!entity) return;
+    this.errorFor.set(r.id);
+    this.busy.set(true);
+    this.reviewError.set(null);
+    try {
+      await this.api.invoke(readReceiptAgain, { id: r.id });
+      this.reviewing.set(null);
+      await this.load(entity.id, true);
+    } catch (e) {
+      this.reviewError.set(problemText(e, 'Could not send it for reading. Try again.'));
+    } finally {
+      this.busy.set(false);
     }
   }
 

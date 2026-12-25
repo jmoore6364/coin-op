@@ -103,6 +103,10 @@ export type { UploadReceipt$Params as UploadReceipt$Params } from './fn/document
 export { uploadReceipt as uploadReceipt } from './fn/documents/upload-receipt';
 export type { GetReceiptFile$Params as GetReceiptFile$Params } from './fn/documents/get-receipt-file';
 export { getReceiptFile as getReceiptFile } from './fn/documents/get-receipt-file';
+export type { ConfirmReceipt$Params as ConfirmReceipt$Params } from './fn/documents/confirm-receipt';
+export { confirmReceipt as confirmReceipt } from './fn/documents/confirm-receipt';
+export type { ReadReceiptAgain$Params as ReadReceiptAgain$Params } from './fn/documents/read-receipt-again';
+export { readReceiptAgain as readReceiptAgain } from './fn/documents/read-receipt-again';
 export type { GetMailbox$Params as GetMailbox$Params } from './fn/documents/get-mailbox';
 export { getMailbox as getMailbox } from './fn/documents/get-mailbox';
 export type { DisconnectMailbox$Params as DisconnectMailbox$Params } from './fn/documents/disconnect-mailbox';

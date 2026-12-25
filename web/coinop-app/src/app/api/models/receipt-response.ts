@@ -4,13 +4,21 @@
 import { ReceiptSource } from '../models/receipt-source';
 import { ReceiptStatus } from '../models/receipt-status';
 export interface ReceiptResponse {
+  confidence: (number | null);
+  confirmedAt: (string | null);
   contentType: string;
+  currency: (string | null);
   entityId: string;
   fileName: string;
   fileUrl: string;
   id: string;
   length: number;
+  merchant: (string | null);
+  purchaseDate: (string | null);
+  readAt: (string | null);
+  readNote: (string | null);
   source: ReceiptSource;
   status: ReceiptStatus;
+  totalCents: (number | null);
   uploadedAt: string;
 }

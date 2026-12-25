@@ -28,6 +28,7 @@ public sealed partial class DocumentsModule : IModule
             Configure(opts);
         }).IntegrateWithWolverine();
         AddMailbox(services, configuration);
+        AddReceiptReading(services);
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)

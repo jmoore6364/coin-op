@@ -1,11 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk.Worker">
   <!-- The extracted service. It may reference Contracts and ServiceDefaults only: no modules, no shared database. -->
+  <PropertyGroup>
+    <!-- The Claude API key for reading receipts (#19) is kept here, outside the repo: see docs/receipt-reading.md. -->
+    <UserSecretsId>coinop-intake-worker</UserSecretsId>
+  </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Anthropic" />
     <PackageReference Include="WolverineFx.RabbitMQ" />
     <PackageReference Include="WolverineFx.RuntimeCompilation" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\CoinOp.ServiceDefaults\CoinOp.ServiceDefaults.csproj" />
     <ProjectReference Include="..\CoinOp.Contracts\CoinOp.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CoinOp.Intake.Worker.Tests" />
   </ItemGroup>
 </Project>

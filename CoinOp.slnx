@@ -17,6 +17,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/CoinOp.ArchitectureTests/CoinOp.ArchitectureTests.csproj" />
+    <Project Path="tests/CoinOp.Intake.Worker.Tests/CoinOp.Intake.Worker.Tests.csproj" />
     <Project Path="tests/CoinOp.Ledger.Tests/CoinOp.Ledger.Tests.csproj" />
     <Project Path="tests/CoinOp.Api.IntegrationTests/CoinOp.Api.IntegrationTests.csproj" />
   </Folder>

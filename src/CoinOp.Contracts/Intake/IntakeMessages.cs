@@ -30,4 +30,6 @@ public static class IntakeQueues
 {
     public const string Requests = "coinop.intake.requests";
     public const string Results = "coinop.intake.results";
+    /// <summary>Receipts to read (#19): ReceiptReceived, from the API to the worker. Results come back on <see cref="Results"/>.</summary>
+    public const string Receipts = "coinop.intake.receipts";
 }

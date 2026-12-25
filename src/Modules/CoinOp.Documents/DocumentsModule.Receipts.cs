@@ -97,6 +97,8 @@ public sealed partial class DocumentsModule
             }
             return TypedResults.Stream(await files.OpenReadAsync(receipt.FileKey, ct), contentType);
         }).WithName("GetReceiptFile");
+
+        MapReadingRoutes(receipts);
     }
 
     /// <summary>The checked content type, or null when the file is missing, empty, too big or not an allowed type.</summary>
@@ -131,8 +133,14 @@ public enum ReceiptSource
 [JsonConverter(typeof(JsonStringEnumConverter<ReceiptStatus>))]
 public enum ReceiptStatus
 {
-    /// <summary>Stored, not read yet.</summary>
+    /// <summary>Stored, not read yet: waiting for the intake worker (#19).</summary>
     New,
+    /// <summary>Read by the intake worker: the figures are suggestions waiting for the owner (#19).</summary>
+    NeedsReview,
+    /// <summary>Nothing could be read automatically (or reading is not set up): the owner types the figures in.</summary>
+    NeedsManualEntry,
+    /// <summary>The owner confirmed or corrected the figures.</summary>
+    Confirmed,
 }
 
 /// <summary>A receipt file of one entity. The file itself is in IFileStore under <see cref="FileKey"/>.</summary>
@@ -152,6 +160,19 @@ public sealed class Receipt : ITenanted
     public string? SourceMessageId { get; set; }
     public ReceiptStatus Status { get; set; } = ReceiptStatus.New;
     public DateTimeOffset UploadedAt { get; set; }
+
+    // Read by the intake worker (#19), then confirmed or corrected by the owner. Text is masked: no digit run longer than four.
+    public string? Merchant { get; set; }
+    /// <summary>The purchase date printed on the receipt.</summary>
+    public DateOnly? PurchaseDate { get; set; }
+    public long? TotalCents { get; set; }
+    public string? Currency { get; set; }
+    /// <summary>From 0 to 1: how sure the reader was. Null when not read automatically.</summary>
+    public double? Confidence { get; set; }
+    /// <summary>Why it needs manual entry, or what the reader was unsure of.</summary>
+    public string? ReadNote { get; set; }
+    public DateTimeOffset? ReadAt { get; set; }
+    public DateTimeOffset? ConfirmedAt { get; set; }
 }
 
 public sealed record ReceiptResponse(
@@ -163,10 +184,19 @@ public sealed record ReceiptResponse(
     ReceiptSource Source,
     ReceiptStatus Status,
     DateTimeOffset UploadedAt,
-    string FileUrl)
+    string FileUrl,
+    string? Merchant,
+    DateOnly? PurchaseDate,
+    long? TotalCents,
+    string? Currency,
+    double? Confidence,
+    string? ReadNote,
+    DateTimeOffset? ReadAt,
+    DateTimeOffset? ConfirmedAt)
 {
     public static ReceiptResponse From(Receipt r) =>
-        new(r.Id, r.EntityId, r.FileName, r.ContentType, r.Length, r.Source, r.Status, r.UploadedAt, $"/api/documents/receipts/{r.Id}/file");
+        new(r.Id, r.EntityId, r.FileName, r.ContentType, r.Length, r.Source, r.Status, r.UploadedAt, $"/api/documents/receipts/{r.Id}/file",
+            r.Merchant, r.PurchaseDate, r.TotalCents, r.Currency, r.Confidence, r.ReadNote, r.ReadAt, r.ConfirmedAt);
 }
 
 /// <summary>Record a stored file as a new receipt of <paramref name="EntityId"/>. Run for the file's tenant.</summary>
@@ -176,10 +206,10 @@ public sealed record RecordReceipt(Guid EntityId, string FileKey, string FileNam
 public static class RecordReceiptHandler
 {
     [Transactional]
-    public static (ReceiptResponse, OutgoingMessages) Handle(RecordReceipt command, IDocumentSession session, TimeProvider clock)
+    public static (ReceiptResponse, OutgoingMessages) Handle(RecordReceipt command, IDocumentSession session, TimeProvider clock, ReceiptReadLinks links)
     {
         var (receipt, received) = ReceiptBook.Record(session, command.EntityId, command.FileKey, command.FileName,
-            command.ContentType, command.Length, command.Source, sourceMessageId: null, clock);
+            command.ContentType, command.Length, command.Source, sourceMessageId: null, clock, links);
         return (ReceiptResponse.From(receipt), new OutgoingMessages { received });
     }
 }
@@ -188,7 +218,7 @@ public static class RecordReceiptHandler
 internal static class ReceiptBook
 {
     public static (Receipt, ReceiptReceived) Record(IDocumentSession session, Guid entityId, string fileKey, string fileName,
-        string contentType, long length, ReceiptSource source, string? sourceMessageId, TimeProvider clock)
+        string contentType, long length, ReceiptSource source, string? sourceMessageId, TimeProvider clock, ReceiptReadLinks links)
     {
         var receipt = new Receipt
         {
@@ -204,9 +234,11 @@ internal static class ReceiptBook
             UploadedAt = clock.GetUtcNow(),
         };
         session.Store(receipt);
-
-        var received = new ReceiptReceived(receipt.Id, session.TenantId, receipt.EntityId, receipt.FileKey, receipt.FileName,
-            receipt.ContentType, receipt.Length, receipt.Source.ToString(), receipt.UploadedAt);
-        return (receipt, received);
+        return (receipt, Received(receipt, session.TenantId, links));
     }
+
+    /// <summary>The event that sends <paramref name="receipt"/> to the intake worker (#19), with a fresh read link.</summary>
+    public static ReceiptReceived Received(Receipt receipt, string tenant, ReceiptReadLinks links) =>
+        new(receipt.Id, tenant, receipt.EntityId, receipt.FileKey, receipt.FileName, receipt.ContentType, receipt.Length,
+            receipt.Source.ToString(), receipt.UploadedAt, links.Create(tenant, receipt.Id));
 }

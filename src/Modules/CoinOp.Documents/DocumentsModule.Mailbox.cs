@@ -215,7 +215,7 @@ public static class RecordMailReceiptsHandler
 {
     [Transactional]
     public static async Task<(MailReceiptsRecorded, OutgoingMessages)> Handle(
-        RecordMailReceipts command, IDocumentSession session, TimeProvider clock, CancellationToken ct)
+        RecordMailReceipts command, IDocumentSession session, TimeProvider clock, ReceiptReadLinks links, CancellationToken ct)
     {
         var key = PickedUpMail.KeyOf(session.TenantId, command.MessageId);
         if (await session.LoadAsync<PickedUpMail>(key, ct) is not null) return (new MailReceiptsRecorded(true, 0), []);
@@ -234,7 +234,7 @@ public static class RecordMailReceiptsHandler
         foreach (var f in command.Files)
         {
             var (_, received) = ReceiptBook.Record(session, command.EntityId, f.FileKey, f.FileName, f.ContentType, f.Length,
-                ReceiptSource.Email, command.MessageId, clock);
+                ReceiptSource.Email, command.MessageId, clock, links);
             messages.Add(received);
         }
         return (new MailReceiptsRecorded(false, command.Files.Count), messages);

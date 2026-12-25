@@ -1984,6 +1984,94 @@
         }
       }
     },
+    "/api/documents/receipts/{id}/confirm": {
+      "post": {
+        "tags": [
+          "Documents"
+        ],
+        "operationId": "ConfirmReceipt",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmReceiptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/documents/receipts/{id}/read-again": {
+      "post": {
+        "tags": [
+          "Documents"
+        ],
+        "operationId": "ReadReceiptAgain",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
     "/api/documents/mailbox": {
       "get": {
         "tags": [
@@ -2475,6 +2563,43 @@
             "items": {
               "$ref": "#/components/schemas/CategoryTotal"
             }
+          }
+        }
+      },
+      "ConfirmReceiptRequest": {
+        "required": [
+          "merchant",
+          "date",
+          "totalCents",
+          "currency"
+        ],
+        "type": "object",
+        "properties": {
+          "merchant": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "date": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "totalCents": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "currency": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -3149,7 +3274,15 @@
           "source",
           "status",
           "uploadedAt",
-          "fileUrl"
+          "fileUrl",
+          "merchant",
+          "purchaseDate",
+          "totalCents",
+          "currency",
+          "confidence",
+          "readNote",
+          "readAt",
+          "confirmedAt"
         ],
         "type": "object",
         "properties": {
@@ -3183,6 +3316,59 @@
           },
           "fileUrl": {
             "type": "string"
+          },
+          "merchant": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "purchaseDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "totalCents": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "currency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "confidence": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "readNote": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "readAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "confirmedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -3194,7 +3380,10 @@
       },
       "ReceiptStatus": {
         "enum": [
-          "New"
+          "New",
+          "NeedsReview",
+          "NeedsManualEntry",
+          "Confirmed"
         ]
       },
       "ReopenPeriodRequest": {

@@ -14,6 +14,7 @@ export type { CategoryLine } from './models/category-line';
 export type { CategorySetResponse } from './models/category-set-response';
 export type { CategoryTotal } from './models/category-total';
 export type { CategoryTotalsResponse } from './models/category-totals-response';
+export type { ConfirmReceiptRequest } from './models/confirm-receipt-request';
 export type { CreateAccountRequest } from './models/create-account-request';
 export type { CreateSubscriptionRequest } from './models/create-subscription-request';
 export type { CreateTransferRequest } from './models/create-transfer-request';

@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using CoinOp.Api;
 using CoinOp.Api.Infrastructure;
+using CoinOp.Contracts.Documents;
 using CoinOp.Contracts.Intake;
 using CoinOp.Contracts.Ledger;
 using CoinOp.SharedKernel.Files;
@@ -73,6 +74,8 @@ builder.UseWolverine(opts =>
         ?? throw new InvalidOperationException("Connection string 'messaging' is missing.");
     opts.UseRabbitMq(new Uri(rabbit)).AutoProvision();
     opts.PublishMessage<IntakeRequested>().ToRabbitQueue(IntakeQueues.Requests);
+    // Receipts are read there too (#19); ReceiptRead comes back on the results queue.
+    opts.PublishMessage<ReceiptReceived>().ToRabbitQueue(IntakeQueues.Receipts);
     opts.ListenToRabbitQueue(IntakeQueues.Results);
 });
 

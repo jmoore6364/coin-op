@@ -48,8 +48,15 @@ if (builder.Configuration["COINOP_SAMPLE_DATA"] == "1")
     api.WithEnvironment("CoinOp__Gmail__PickupMinutes", "0");
 }
 
-builder.AddDotnetProject("intake", "../CoinOp.Intake.Worker/CoinOp.Intake.Worker.csproj")
-    .WithReference(messaging).WaitFor(messaging);
+// The worker reads receipts (#19) through short-lived links to the API, found by service discovery. The Claude API
+// key comes from the worker's user secrets or ANTHROPIC_API_KEY (docs/receipt-reading.md); without one, receipts are
+// left for manual entry.
+var intake = builder.AddDotnetProject("intake", "../CoinOp.Intake.Worker/CoinOp.Intake.Worker.csproj")
+    .WithReference(messaging).WaitFor(messaging)
+    .WithReference(api);
+// Previews and the Playwright tests read with made-up figures: never a call to the Claude API.
+if (builder.Configuration["COINOP_SAMPLE_DATA"] == "1")
+    intake.WithEnvironment("CoinOp__Receipts__Reader", "Sample");
 
 builder.AddJavaScriptApp("web", "../../web/coinop-app", "start")
     .WithReference(api).WaitFor(api)
