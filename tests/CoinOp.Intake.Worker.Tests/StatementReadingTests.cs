@@ -143,6 +143,21 @@ public sealed class StatementReadingTests
     }
 
     [Fact]
+    public async Task A_timeout_is_unreadable_but_shutting_down_still_cancels()
+    {
+        var handler = new StatementPdfReceivedHandler(new TimingOutFiles(), new FakeReader(StatementReading.Unreadable("never")),
+            new FixedClock(Now), NullLogger<StatementPdfReceivedHandler>.Instance);
+
+        var read = await handler.Handle(Statement(), TestContext.Current.CancellationToken);
+        read.Outcome.ShouldBe(StatementPdfRead.Unreadable);
+        read.Note.ShouldBe("Reading the statement took too long. Use Read again.");
+
+        using var stopping = new CancellationTokenSource();
+        await stopping.CancelAsync();
+        await Should.ThrowAsync<TaskCanceledException>(() => handler.Handle(Statement(), stopping.Token));
+    }
+
+    [Fact]
     public async Task Without_an_api_key_pdf_reading_is_not_set_up()
     {
         var handler = new StatementPdfReceivedHandler(new FakeFiles(new StatementFile("a.pdf", "Checking", [1])), new NoKeyStatementReader(),
@@ -178,6 +193,13 @@ public sealed class StatementReadingTests
             Asked.Add(statement.ReadLink);
             return Task.FromResult(file);
         }
+    }
+
+    /// <summary>Times out like HttpClient does: a TaskCanceledException that is not the caller's token.</summary>
+    private sealed class TimingOutFiles : IStatementFileSource
+    {
+        public Task<StatementFile?> FetchAsync(StatementPdfReceived statement, CancellationToken ct) =>
+            Task.FromException<StatementFile?>(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.", new TimeoutException(), ct));
     }
 
     private sealed class FakeReader(StatementReading reading) : IStatementReader

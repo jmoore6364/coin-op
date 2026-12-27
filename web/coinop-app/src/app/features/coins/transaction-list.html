@@ -43,12 +43,14 @@
         <span>In <b class="font-pixel text-xs text-ink ml-1.5" data-testid="month-in">{{ formatCents(tot.inCents) }}</b></span>
         <span>Out <b class="font-pixel text-xs text-ink ml-1.5" data-testid="month-out">{{ formatCents(tot.outCents) }}</b></span>
       </div>
-      <table class="w-full max-w-xl table-fixed border-collapse text-sm" aria-label="Category totals">
+      <table class="w-full max-w-2xl table-fixed border-collapse text-sm" aria-label="Category totals">
         <thead>
           <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
             <th class="px-2 py-1 border-b-2 border-line font-semibold">Category</th>
-            <th class="w-24 px-2 py-1 border-b-2 border-line font-semibold text-right">Lines</th>
-            <th class="w-32 px-2 py-1 border-b-2 border-line font-semibold text-right">Total</th>
+            <th class="w-20 px-2 py-1 border-b-2 border-line font-semibold text-right">Lines</th>
+            <th class="w-28 px-2 py-1 border-b-2 border-line font-semibold text-right">In</th>
+            <th class="w-28 px-2 py-1 border-b-2 border-line font-semibold text-right">Out</th>
+            <th class="w-28 px-2 py-1 border-b-2 border-line font-semibold text-right">Total</th>
           </tr>
         </thead>
         <tbody>
@@ -56,10 +58,12 @@
             <tr>
               <td class="px-2 py-1.5 border-b border-line" [class.text-ink3]="!c.category">{{ categoryLabel(c.category) }}</td>
               <td class="px-2 py-1.5 border-b border-line text-right tabular-nums">{{ c.lines }}</td>
+              <td class="px-2 py-1.5 border-b border-line text-right tabular-nums" [class.text-ink3]="!c.inCents" data-testid="category-in">{{ c.inCents ? formatCents(c.inCents) : '—' }}</td>
+              <td class="px-2 py-1.5 border-b border-line text-right tabular-nums" [class.text-ink3]="!c.outCents" data-testid="category-out">{{ c.outCents ? formatCents(c.outCents) : '—' }}</td>
               <td class="px-2 py-1.5 border-b border-line text-right tabular-nums" data-testid="category-total">{{ formatCents(c.cents) }}</td>
             </tr>
           } @empty {
-            <tr><td colspan="3" class="px-2 py-2 text-ink3">Nothing this month.</td></tr>
+            <tr><td colspan="5" class="px-2 py-2 text-ink3">Nothing this month.</td></tr>
           }
         </tbody>
       </table>
@@ -220,7 +224,7 @@
         } @empty {
           <tr>
             <td colspan="6" class="px-2 py-3 text-ink3">
-              @if (loading()) { Loading… } @else { No transactions{{ month() ? ' in ' + monthLabel(month()!) : '' }}. Import a statement into an account. }
+              @if (loading() || monthLoading()) { Loading… } @else { No transactions{{ month() ? ' in ' + monthLabel(month()!) : '' }}. Import a statement into an account. }
             </td>
           </tr>
         }

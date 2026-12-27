@@ -130,6 +130,8 @@ public sealed partial class DocumentsModule
             var result = await pickup.RunAsync(user.TenantId.Value, ct);
             if (result is null)
                 return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "No mailbox is connected.");
+            if (result.EntityGone)
+                return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: MailPickup.EntityGoneError);
             if (result.Error is { } problem)
                 return TypedResults.Problem(statusCode: StatusCodes.Status502BadGateway, title: problem);
             return TypedResults.Ok(new MailPickupResponse(result.Messages, result.Receipts));

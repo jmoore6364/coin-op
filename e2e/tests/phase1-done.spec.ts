@@ -126,6 +126,8 @@ test('Phase 1 Done line: a month of Personal spending is imported, categorized a
   await page.goto('/lives');
   await expect(page.getByText('Every recurring charge for Personal.', { exact: true })).toBeVisible();
   const drainedCount = page.getByTestId('drained-count');
+  // Read the count only once the list has loaded: before then it shows 0.
+  await expect(page.getByRole('region', { name: 'Subscriptions' })).toHaveAttribute('aria-busy', 'false');
   await expect(drainedCount).toHaveText(/^\d+$/);
   const drainedBefore = Number(await drainedCount.textContent());
   await page.getByRole('button', { name: /EXTRA LIFE|ADD/ }).click();

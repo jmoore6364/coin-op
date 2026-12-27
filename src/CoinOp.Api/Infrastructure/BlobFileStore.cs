@@ -1,3 +1,4 @@
+using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using CoinOp.SharedKernel.Files;
@@ -22,8 +23,18 @@ public sealed class BlobFileStore(BlobServiceClient client) : IFileStore
         return new StoredFile(key, fileName, contentType, props.Value.ContentLength);
     }
 
-    public async Task<Stream> OpenReadAsync(string key, CancellationToken ct = default) =>
-        await client.GetBlobContainerClient(ContainerName).GetBlobClient(key).OpenReadAsync(cancellationToken: ct);
+    public async Task<Stream> OpenReadAsync(string key, CancellationToken ct = default)
+    {
+        try
+        {
+            return await client.GetBlobContainerClient(ContainerName).GetBlobClient(key).OpenReadAsync(cancellationToken: ct);
+        }
+        catch (RequestFailedException e) when (e.Status == 404)
+        {
+            // The blob (or its container) is gone: callers answer 404 rather than fail.
+            throw new FileNotFoundException("No file is stored under that key.", key, e);
+        }
+    }
 
     public Task DeleteAsync(string key, CancellationToken ct = default) =>
         client.GetBlobContainerClient(ContainerName).GetBlobClient(key).DeleteIfExistsAsync(cancellationToken: ct);

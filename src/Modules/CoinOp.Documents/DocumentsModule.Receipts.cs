@@ -81,6 +81,8 @@ public sealed partial class DocumentsModule
             await using var session = store.QuerySession(user.TenantId.Value);
             var receipt = await session.LoadAsync<Receipt>(id, ct);
             if (receipt is null || !user.CanAccess(new EntityId(receipt.EntityId))) return TypedResults.NotFound();
+            // The record is there but its file is not (lost or removed from storage): nothing to show.
+            if (await OpenStored(files, receipt.FileKey, ct) is not { } content) return TypedResults.NotFound();
 
             // Shown in the browser (the type was checked on upload); never sniffed into anything else.
             var disposition = new ContentDispositionHeaderValue("inline");
@@ -95,7 +97,7 @@ public sealed partial class DocumentsModule
                 response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:";
                 contentType += "; charset=utf-8";
             }
-            return TypedResults.Stream(await files.OpenReadAsync(receipt.FileKey, ct), contentType);
+            return TypedResults.Stream(content, contentType);
         }).WithName("GetReceiptFile");
 
         MapReadingRoutes(receipts);
@@ -117,6 +119,19 @@ public sealed partial class DocumentsModule
         { Length: > ReceiptFiles.MaxBytes } => "The file is too big (15 MB at most).",
         _ => "That file is not a JPEG, PNG, HEIC photo or a PDF.",
     };
+
+    /// <summary>The stored file, or null when storage no longer has it.</summary>
+    internal static async Task<Stream?> OpenStored(IFileStore files, string key, CancellationToken ct)
+    {
+        try
+        {
+            return await files.OpenReadAsync(key, ct);
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+    }
 
     private static ProblemHttpResult NotYourPlayer() =>
         TypedResults.Problem(statusCode: StatusCodes.Status403Forbidden, title: "That player is not on this account.");

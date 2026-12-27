@@ -147,6 +147,21 @@ public sealed class ReceiptReadingTests
     }
 
     [Fact]
+    public async Task A_timeout_needs_manual_entry_but_shutting_down_still_cancels()
+    {
+        var handler = new ReceiptReceivedHandler(new TimingOutFiles(), new FakeReader(new ReceiptReading("never", null, null, null, 1, null)),
+            new FixedClock(Now), NullLogger<ReceiptReceivedHandler>.Instance);
+
+        var read = await handler.Handle(Receipt(), TestContext.Current.CancellationToken);
+        read.Outcome.ShouldBe(ReceiptRead.NeedsManualEntry);
+        read.Note.ShouldBe("Reading the receipt took too long. Use Read again.");
+
+        using var stopping = new CancellationTokenSource();
+        await stopping.CancelAsync();
+        await Should.ThrowAsync<TaskCanceledException>(() => handler.Handle(Receipt(), stopping.Token));
+    }
+
+    [Fact]
     public async Task Without_an_api_key_every_receipt_needs_manual_entry()
     {
         var handler = new ReceiptReceivedHandler(new FakeFiles(new ReceiptFile("a.pdf", "application/pdf", [1])), new NoKeyReceiptReader(),
@@ -175,6 +190,13 @@ public sealed class ReceiptReadingTests
             Asked.Add(receipt.ReadLink);
             return Task.FromResult(file);
         }
+    }
+
+    /// <summary>Times out like HttpClient does: a TaskCanceledException that is not the caller's token.</summary>
+    private sealed class TimingOutFiles : IReceiptFileSource
+    {
+        public Task<ReceiptFile?> FetchAsync(ReceiptReceived receipt, CancellationToken ct) =>
+            Task.FromException<ReceiptFile?>(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.", new TimeoutException(), ct));
     }
 
     private sealed class FakeReader(ReceiptReading reading) : IReceiptReader

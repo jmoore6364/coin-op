@@ -16,6 +16,7 @@ import { CategoryLine } from '../../api/models/category-line';
 import { CategoryTotalsResponse } from '../../api/models/category-totals-response';
 import { SubscriptionResponse } from '../../api/models/subscription-response';
 import { TransactionResponse } from '../../api/models/transaction-response';
+import { LatestRequest } from '../../core/latest';
 import { SessionStore } from '../../core/session.store';
 import { centsToInput, formatCents, formatDay } from '../lives/money';
 import { masked } from './accounts';
@@ -77,6 +78,8 @@ export class TransactionList {
   protected readonly categories = signal<string[]>([]);
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
+  /** A different month or account is loading: its rows aren't on screen yet. */
+  protected readonly monthLoading = signal(false);
 
   protected readonly splittingId = signal<string | null>(null);
   protected readonly splitDrafts = signal<SplitDraft[]>([]);
@@ -130,6 +133,11 @@ export class TransactionList {
   }
 
   private loadedFor: string | null = null;
+  /** Which entity, account and month the rows on screen are for. */
+  private shownKey: string | null = null;
+  /** The player-wide load (months, categories, subscriptions), and the month's list and totals. */
+  private readonly allLoad = new LatestRequest();
+  private readonly monthLoad = new LatestRequest();
 
   protected selectAccount(accountId: string): void {
     const entity = this.session.activeEntity();
@@ -142,6 +150,9 @@ export class TransactionList {
   }
 
   private async loadAll(entityId: string, accountId: string): Promise<void> {
+    const isCurrent = this.allLoad.start();
+    // A month still loading for the previous pick must not land either.
+    this.monthLoad.start();
     this.loading.set(true);
     this.error.set(null);
     try {
@@ -150,6 +161,8 @@ export class TransactionList {
         this.api.invoke(getCategories, { entityId }),
         this.api.invoke(listSubscriptions, { entityId, includeCancelled: true }),
       ]);
+      // Another player or account was picked meanwhile: its own load fills the list.
+      if (!isCurrent()) return;
       this.months.set(months);
       this.categories.set([...set.categories]);
       this.subscriptions.set(subscriptions);
@@ -157,24 +170,50 @@ export class TransactionList {
       if (!current || !months.includes(current)) this.month.set(months[0] ?? null);
       await this.loadMonth(entityId);
     } catch {
-      this.error.set('Could not load transactions.');
+      if (isCurrent()) this.error.set('Could not load transactions.');
     } finally {
-      this.loading.set(false);
+      if (isCurrent()) this.loading.set(false);
     }
   }
 
+  /** Loads the selected month. Drops the answer if a later month load started; throws only for the latest. */
   private async loadMonth(entityId: string): Promise<void> {
+    const isCurrent = this.monthLoad.start();
     const month = this.month();
     if (!month) {
+      this.monthLoading.set(false);
+      this.shownKey = null;
       this.transactions.set([]);
       this.totals.set(null);
       return;
     }
     const accountId = this.accountParam();
-    const [list, totals] = await Promise.all([
-      this.api.invoke(listTransactions, { entityId, month, accountId }),
-      this.api.invoke(getCategoryTotals, { entityId, month, accountId }),
-    ]);
+    // A different month or account: take the old rows down now, so none of them can be acted on while the new
+    // ones load. A reload of the same month (after categorizing, say) keeps its rows on screen.
+    const key = `${entityId}|${accountId ?? ''}|${month}`;
+    if (key !== this.shownKey) {
+      this.shownKey = null;
+      this.transactions.set([]);
+      this.totals.set(null);
+      this.monthLoading.set(true);
+    }
+    let list: TransactionResponse[];
+    let totals: CategoryTotalsResponse;
+    try {
+      [list, totals] = await Promise.all([
+        this.api.invoke(listTransactions, { entityId, month, accountId }),
+        this.api.invoke(getCategoryTotals, { entityId, month, accountId }),
+      ]);
+    } catch (e: unknown) {
+      if (isCurrent()) {
+        this.monthLoading.set(false);
+        throw e;
+      }
+      return;
+    }
+    if (!isCurrent()) return;
+    this.monthLoading.set(false);
+    this.shownKey = key;
     this.transactions.set(list);
     this.totals.set(totals);
   }

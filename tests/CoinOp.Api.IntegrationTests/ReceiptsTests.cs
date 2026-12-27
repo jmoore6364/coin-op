@@ -181,6 +181,40 @@ public sealed class ReceiptsTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Receipts_of_other_players_or_other_tenants_are_not_found()
+    {
+        var store = factory.Services.GetRequiredService<IVaultStore>();
+        var strangers = new List<Guid>();
+        // One on this account but under a player that is not on it; one under this player but in another tenant.
+        foreach (var (tenant, entity) in new[] { ("local", Guid.NewGuid()), ("another-tenant", Business) })
+        {
+            var stored = await factory.Files.SaveAsync(new(tenant), new(entity), "receipt.pdf", "application/pdf", new MemoryStream(ReceiptFilesTests.PdfBytes), Ct);
+            var receipt = new Receipt { Id = Guid.NewGuid(), EntityId = entity, FileKey = stored.Key, FileName = "receipt.pdf", ContentType = "application/pdf" };
+            await using var session = store.LightweightSession(tenant);
+            session.Store(receipt);
+            await session.SaveChangesAsync(Ct);
+            strangers.Add(receipt.Id);
+        }
+
+        foreach (var id in strangers)
+            (await _client.GetAsync($"/api/documents/receipts/{id}/file", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await List(Business)).ShouldNotContain(r => strangers.Contains(r.Id));
+    }
+
+    [Fact]
+    public async Task A_receipt_whose_file_is_gone_is_not_found()
+    {
+        var (receipt, _) = await UploadOk(Business, ReceiptFilesTests.JpegBytes, "gone.jpg");
+        var store = factory.Services.GetRequiredService<IVaultStore>();
+        await using (var session = store.QuerySession("local"))
+        {
+            await factory.Files.DeleteAsync((await session.LoadAsync<Receipt>(receipt.Id, Ct))!.FileKey, Ct);
+        }
+
+        (await _client.GetAsync(receipt.FileUrl, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task An_unknown_receipt_file_is_not_found()
     {
         (await _client.GetAsync($"/api/documents/receipts/{Guid.NewGuid()}/file", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);

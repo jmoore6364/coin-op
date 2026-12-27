@@ -28,6 +28,12 @@ public sealed class StatementPdfReceivedHandler(
             logger.LogWarning("Could not fetch PDF statement {StatementId}: {Status}", statement.StatementId, e.StatusCode);
             reading = StatementReading.Unreadable("The statement file could not be fetched. Use Read again.");
         }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // A timeout (fetching the file or reading it), not the worker shutting down: that cancellation still goes up.
+            logger.LogWarning("Reading PDF statement {StatementId} timed out", statement.StatementId);
+            reading = StatementReading.Unreadable("Reading the statement took too long. Use Read again.");
+        }
 
         var read = StatementReadings.ToMessage(statement, reading, clock.GetUtcNow());
         logger.LogInformation("PDF statement {StatementId} read: {Outcome}, {Rows} rows, {Dropped} left out",

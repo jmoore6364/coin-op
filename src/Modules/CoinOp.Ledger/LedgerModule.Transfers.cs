@@ -90,7 +90,7 @@ public sealed partial class LedgerModule
             return TypedResults.Created($"/api/ledger/transfers/{e.TransferId}", TransferResponse.From(saved!));
         }).WithName("CreateTransfer");
 
-        transfers.MapPost("/{id:guid}/paid", async Task<Results<Ok<TransferResponse>, NotFound, ProblemHttpResult>> (
+        transfers.MapPost("/{id:guid}/paid", async Task<Results<Ok<TransferResponse>, NotFound, ValidationProblem, ProblemHttpResult>> (
             Guid id, MarkPaidRequest request, ICurrentUser user, ILedgerStore store, TimeProvider clock, CancellationToken ct) =>
         {
             await using var session = store.LightweightSession(user.TenantId.Value);
@@ -100,7 +100,14 @@ public sealed partial class LedgerModule
                 return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict,
                     title: t.Status == TransferStatus.Paid ? "That reimbursement is already paid." : "Only a reimbursement or mileage can be paid.");
 
-            var paidOn = request.PaidOn ?? DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+            // Left out: today, or the transfer's own day when that is still ahead (a reimbursement is never paid before it is owed).
+            var today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+            var paidOn = request.PaidOn ?? (today < t.On ? t.On : today);
+            if (paidOn < t.On)
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["paidOn"] = [$"It can't be paid before the day it was owed ({t.On:yyyy-MM-dd})."],
+                });
             stream.AppendOne(new ReimbursementPaid(id, paidOn, clock.GetUtcNow()));
             try
             {
@@ -211,7 +218,7 @@ public sealed record CreateTransferRequest(
     decimal? Miles,
     string? Memo);
 
-/// <param name="PaidOn">Leave out for today.</param>
+/// <param name="PaidOn">Leave out for today (or the transfer's own day, when that is later). Never before the transfer's day.</param>
 public sealed record MarkPaidRequest(DateOnly? PaidOn);
 
 public sealed record BusinessChargeRequest(Guid BusinessEntityId, string? Memo);

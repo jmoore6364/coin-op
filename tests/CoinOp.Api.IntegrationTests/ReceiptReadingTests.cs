@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using CoinOp.Contracts.Documents;
 using CoinOp.Documents;
+using Marten;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Wolverine;
@@ -184,6 +185,43 @@ public sealed class ReceiptReadingTests(ApiFactory factory)
         futureErrors["totalCents"].ShouldBe(["Enter the total."]);
 
         (await Get(receipt.Id)).Status.ShouldBe(ReceiptStatus.New);
+    }
+
+    [Fact]
+    public async Task Receipts_of_other_players_are_refused_and_of_other_tenants_not_found()
+    {
+        var store = factory.Services.GetRequiredService<IVaultStore>();
+        async Task<Guid> Stranger(string tenant, Guid entity)
+        {
+            var stored = await factory.Files.SaveAsync(new(tenant), new(entity), "receipt.png", "image/png", new MemoryStream(ReceiptFilesTests.PngBytes), Ct);
+            var receipt = new Receipt
+            {
+                Id = Guid.NewGuid(), EntityId = entity, FileKey = stored.Key, FileName = "receipt.png", ContentType = "image/png",
+                Status = ReceiptStatus.NeedsReview, Merchant = "Sample Cafe",
+            };
+            await using var session = store.LightweightSession(tenant);
+            session.Store(receipt);
+            await session.SaveChangesAsync(Ct);
+            return receipt.Id;
+        }
+        var body = new { merchant = "Sample", date = "2026-12-01", totalCents = 100 };
+
+        // On this account but under a player that is not on it: refused, like the player itself.
+        var otherPlayer = await Stranger("local", Guid.NewGuid());
+        (await Confirm(otherPlayer, body)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await _client.PostAsync($"/api/documents/receipts/{otherPlayer}/read-again", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        // Another tenant's: not there at all.
+        var otherTenant = await Stranger("another-tenant", Business);
+        (await Confirm(otherTenant, body)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await _client.PostAsync($"/api/documents/receipts/{otherTenant}/read-again", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        // A read link made for another tenant's receipt only works in that tenant: this one has no such receipt.
+        var links = factory.Services.GetRequiredService<ReceiptReadLinks>();
+        (await _client.GetAsync(links.Create("local", otherTenant), Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        await using var check = store.QuerySession("local");
+        (await check.LoadAsync<Receipt>(otherPlayer, Ct))!.Status.ShouldBe(ReceiptStatus.NeedsReview);
     }
 
     [Fact]

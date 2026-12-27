@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using CoinOp.Contracts.Documents;
 
 namespace CoinOp.Ledger.Statements;
 
@@ -74,8 +75,11 @@ public sealed record RowProblem(int Line, string Message);
 
 public sealed record StatementParse(StatementFormat Format, List<ParsedRow> Rows, List<RowProblem> Problems);
 
-/// <summary>A row ready to store: description masked, amount in cents, and a hash for skipping it next time.</summary>
-public sealed record PreparedRow(DateOnly PostedOn, string Description, long AmountCents, string Hash)
+/// <summary>
+/// A row ready to store: description masked, amount in cents, and a hash for skipping it next time (the same whatever
+/// the file's format). <paramref name="IdHash"/> is a second key from the bank's own transaction id, when the file has one.
+/// </summary>
+public sealed record PreparedRow(DateOnly PostedOn, string Description, long AmountCents, string Hash, string? IdHash = null)
 {
     public string Period => StatementRows.PeriodOf(PostedOn);
 }
@@ -106,44 +110,60 @@ public static partial class StatementRows
     public static string PeriodOf(DateOnly day) => day.ToString("yyyy-MM", CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// Masks digit runs longer than four (spaces or dashes between groups count as one run),
-    /// keeping only the last four digits: "CARD 4111 1111 1111 1234" -> "CARD ••••1234".
+    /// The ledger's one masking rule (<see cref="AccountNumbers.MaskFolded"/>): digit runs longer than four, joined by
+    /// spaces, dashes, dots or slashes, keep only their last four digits; dates stay as written.
+    /// "CARD 4111 1111 1111 1234" -> "CARD ••••1234". Whitespace is collapsed and the text cut to <see cref="MaxDescription"/>.
     /// </summary>
     public static string Mask(string text)
     {
-        var masked = LongDigitRun().Replace(text, m =>
-        {
-            var digits = new string(m.Value.Where(char.IsAsciiDigit).ToArray());
-            return "••••" + digits[^4..];
-        });
-        masked = Whitespace().Replace(masked, " ").Trim();
+        var masked = Whitespace().Replace(AccountNumbers.MaskFolded(text) ?? "", " ").Trim();
         return masked.Length > MaxDescription ? masked[..MaxDescription] : masked;
     }
 
     /// <summary>
-    /// Masks descriptions and hashes every row. The hash is the bank's transaction id when the file
-    /// has one, otherwise date + amount + description; plus how many identical rows came before it in
-    /// the same file, so two real identical charges on one day both import, yet re-importing the
-    /// file (or an overlapping one) skips them.
+    /// Masks descriptions and hashes every row. The hash does not depend on the file's format: date + amount in cents +
+    /// the masked description (any case, spacing folded), plus how many identical rows came before it in the same
+    /// file. So two real identical charges on one day both import, yet re-importing the file, an overlapping one, or
+    /// the same rows exported as CSV after OFX (or the other way round) skips them. When the file has the bank's own
+    /// transaction id (OFX FITID), that id gives the row a second key, <see cref="PreparedRow.IdHash"/>, so a row the
+    /// bank reworded on a later download is still known.
     /// </summary>
     public static List<PreparedRow> Prepare(Guid accountId, IEnumerable<ParsedRow> rows)
     {
-        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+        var seenRows = new Dictionary<string, int>(StringComparer.Ordinal);
+        var seenIds = new Dictionary<string, int>(StringComparer.Ordinal);
         var prepared = new List<PreparedRow>();
         foreach (var row in rows)
         {
             var description = Mask(row.Description);
             if (description.Length == 0) description = "(no description)";
 
-            var key = string.IsNullOrWhiteSpace(row.ExternalId)
-                ? $"row|{row.PostedOn:yyyy-MM-dd}|{row.AmountCents}|{description.ToUpperInvariant()}"
-                : $"id|{row.ExternalId.Trim()}";
-            var occurrence = seen.TryGetValue(key, out var n) ? n + 1 : 0;
-            seen[key] = occurrence;
+            // Unchanged from the first imports, so rows already stored keep matching.
+            var key = $"row|{row.PostedOn:yyyy-MM-dd}|{row.AmountCents}|{description.ToUpperInvariant()}";
+            var hash = Hash($"{accountId:N}|{key}|{Occurrence(seenRows, key)}");
 
-            prepared.Add(new PreparedRow(row.PostedOn, description, row.AmountCents, Hash($"{accountId:N}|{key}|{occurrence}")));
+            string? idHash = null;
+            if (!string.IsNullOrWhiteSpace(row.ExternalId))
+            {
+                // The same key the first OFX imports used as their only hash.
+                var idKey = $"id|{row.ExternalId.Trim()}";
+                idHash = Hash($"{accountId:N}|{idKey}|{Occurrence(seenIds, idKey)}");
+            }
+
+            prepared.Add(new PreparedRow(row.PostedOn, description, row.AmountCents, hash, idHash));
         }
         return prepared;
+    }
+
+    /// <summary>True when the row is already among the stored rows' keys (<see cref="AccountPeriod.Hashes"/>).</summary>
+    public static bool IsKnown(this PreparedRow row, IReadOnlySet<string> known) =>
+        known.Contains(row.Hash) || (row.IdHash is { } id && known.Contains(id));
+
+    private static int Occurrence(Dictionary<string, int> seen, string key)
+    {
+        var occurrence = seen.TryGetValue(key, out var n) ? n + 1 : 0;
+        seen[key] = occurrence;
+        return occurrence;
     }
 
     private static string Hash(string value) =>
@@ -166,9 +186,6 @@ public static partial class StatementRows
         if (cents != decimal.Truncate(cents) || Math.Abs(cents) > long.MaxValue / 2) return null;
         return negative ? -(long)cents : (long)cents;
     }
-
-    [GeneratedRegex(@"\d(?:[ \-]?\d){4,}")]
-    private static partial Regex LongDigitRun();
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();

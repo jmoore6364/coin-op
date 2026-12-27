@@ -101,6 +101,12 @@ public sealed class TransfersTests(ApiFactory factory)
         t.BusinessCents.ShouldBe(-4599);
         (await List(Business, owedOnly: true)).ShouldContain(x => x.Id == t.Id);
 
+        // Never paid before the day it was owed.
+        var early = await _client.PostAsJsonAsync($"/api/ledger/transfers/{t.Id}/paid", new MarkPaidRequest(Day(3, 8)), Ct);
+        early.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await early.Content.ReadFromJsonAsync<ValidationProblemDetails>(Ct))!.Errors.Keys.ShouldContain("paidOn");
+        (await _client.GetFromJsonAsync<TransferResponse>($"/api/ledger/transfers/{t.Id}", Ct))!.Status.ShouldBe(TransferStatus.Owed);
+
         var paid = await _client.PostAsJsonAsync($"/api/ledger/transfers/{t.Id}/paid", new MarkPaidRequest(Day(3, 20)), Ct);
         paid.StatusCode.ShouldBe(HttpStatusCode.OK, await paid.Content.ReadAsStringAsync(Ct));
         var after = (await paid.Content.ReadFromJsonAsync<TransferResponse>(Ct))!;
@@ -229,8 +235,11 @@ public sealed class TransfersTests(ApiFactory factory)
         (await _client.PostAsJsonAsync($"/api/ledger/transactions/{Guid.NewGuid()}/business-charge", new BusinessChargeRequest(Business, null), Ct))
             .StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
-        // Paid: shows on the transaction too.
-        (await _client.PostAsJsonAsync($"/api/ledger/transfers/{r.Id}/paid", new MarkPaidRequest(null), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        // Paid: shows on the transaction too. Left out, the day paid is today, or the charge's own day while that is ahead.
+        var paid = await _client.PostAsJsonAsync($"/api/ledger/transfers/{r.Id}/paid", new MarkPaidRequest(null), Ct);
+        paid.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var today = DateOnly.FromDateTime(TimeProvider.System.GetLocalNow().DateTime);
+        (await paid.Content.ReadFromJsonAsync<TransferResponse>(Ct))!.PaidOn.ShouldBe(today < on ? on : today);
         (await _client.GetFromJsonAsync<TransactionResponse>($"/api/ledger/transactions/{charge.Id}", Ct))!.ReimbursementStatus.ShouldBe(TransferStatus.Paid);
     }
 
@@ -274,5 +283,28 @@ public sealed class TransfersTests(ApiFactory factory)
         var after = (await _client.GetFromJsonAsync<TransactionResponse>($"/api/ledger/transactions/{ink.Id}", Ct))!;
         after.EntityId.ShouldBe(Personal);
         after.ReimbursementStatus.ShouldBe(TransferStatus.Owed);
+    }
+
+    [Fact]
+    public async Task A_moved_charge_loses_its_no_receipt_needed_mark()
+    {
+        var created = await _client.PostAsJsonAsync("/api/ledger/accounts",
+            new CreateAccountRequest(Personal, new AccountDetails($"Card {Guid.NewGuid():N}"[..20], AccountKind.CreditCard, "Sample Card",
+                Random.Shared.Next(0, 10_000).ToString("D4"))), Ct);
+        var card = (await created.Content.ReadFromJsonAsync<AccountResponse>(Ct))!;
+        (await _client.PostAsJsonAsync($"/api/ledger/accounts/{card.Id}/statements",
+            new StatementFileRequest("n.csv", "Date,Description,Amount\n08/02/2031,Sample Parking,-6.00\n", null, Signed), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var parking = (await _client.GetFromJsonAsync<List<TransactionResponse>>($"/api/ledger/transactions?entityId={Personal}&accountId={card.Id}", Ct))!.Single();
+
+        var marked = await _client.PutAsync($"/api/ledger/transactions/{parking.Id}/no-receipt-needed", null, Ct);
+        marked.StatusCode.ShouldBe(HttpStatusCode.OK, await marked.Content.ReadAsStringAsync(Ct));
+        (await marked.Content.ReadFromJsonAsync<TransactionResponse>(Ct))!.NoReceiptNeeded.ShouldBeTrue();
+
+        // Personal said it needs no receipt; the business decides that for itself.
+        var moved = await _client.PostAsJsonAsync($"/api/ledger/transactions/{parking.Id}/move", new MoveTransactionRequest(Business), Ct);
+        moved.StatusCode.ShouldBe(HttpStatusCode.OK, await moved.Content.ReadAsStringAsync(Ct));
+        var after = (await moved.Content.ReadFromJsonAsync<TransactionResponse>(Ct))!;
+        after.EntityId.ShouldBe(Business);
+        after.NoReceiptNeeded.ShouldBeFalse();
     }
 }

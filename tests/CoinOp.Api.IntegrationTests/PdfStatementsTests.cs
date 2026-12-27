@@ -149,6 +149,43 @@ public sealed class PdfStatementsTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Pdf_statements_of_other_players_or_other_tenants_are_not_found()
+    {
+        var store = factory.Services.GetRequiredService<ILedgerStore>();
+        var strangers = new List<(Guid Account, Guid Statement)>();
+        // One on this account but under a player that is not on it; one under this player but in another tenant.
+        foreach (var (tenant, entity) in new[] { ("local", Guid.NewGuid()), ("another-tenant", Business) })
+        {
+            await using var session = store.LightweightSession(tenant);
+            var account = new Account { Id = Guid.NewGuid(), EntityId = entity, Name = "Not yours", Kind = AccountKind.Checking, Last4 = "4242" };
+            var pdf = new PdfStatement
+            {
+                Id = Guid.NewGuid(), AccountId = account.Id, EntityId = entity, FileName = "statement.pdf",
+                Status = PdfStatementStatus.NeedsReview, Rows = [new(new DateOnly(2026, 11, 3), "Sample Grocery", -4215)],
+            };
+            session.Store(account);
+            session.Store(pdf);
+            await session.SaveChangesAsync(Ct);
+            strangers.Add((account.Id, pdf.Id));
+        }
+
+        foreach (var (account, statement) in strangers)
+        {
+            (await Post(account, Pdf, "statement.pdf")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await _client.GetAsync($"/api/ledger/accounts/{account}/pdf-statements", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            var approve = new ApprovePdfStatementRequest([new ReviewedRow(new DateOnly(2026, 11, 3), "Sample Grocery", -4215)]);
+            (await _client.PostAsJsonAsync($"/api/ledger/pdf-statements/{statement}/approve", approve, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await _client.PostAsync($"/api/ledger/pdf-statements/{statement}/discard", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await _client.PostAsync($"/api/ledger/pdf-statements/{statement}/read-again", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        }
+
+        // Nothing was imported or changed.
+        await using var check = store.QuerySession("local");
+        (await check.LoadAsync<PdfStatement>(strangers[0].Statement, Ct))!.Status.ShouldBe(PdfStatementStatus.NeedsReview);
+        (await check.LoadAsync<AccountPeriod>(AccountPeriod.StreamId(strangers[0].Account, "2026-11"), Ct)).ShouldBeNull();
+    }
+
+    [Fact]
     public async Task A_closed_account_takes_no_pdf()
     {
         var account = await NewAccount();

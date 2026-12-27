@@ -224,6 +224,11 @@ public sealed class StatementRowsTests
     [InlineData("REF 123456789", "REF ••••6789")]
     [InlineData("ACCT 9999-0000-1234", "ACCT ••••1234")]
     [InlineData("STORE #1234", "STORE #1234")]
+    [InlineData("CARD 4111.1111.1111.1234", "CARD ••••1234")]
+    [InlineData("CARD 4111/1111/1111/1234", "CARD ••••1234")]
+    [InlineData("PAID 2026-12-25 CARD 4111 1111 1111 1234", "PAID 2026-12-25 CARD ••••1234")]
+    [InlineData("DUE 12-25-2026 AND 12/25/2026", "DUE 12-25-2026 AND 12/25/2026")]
+    [InlineData("TOTAL 1234.56", "TOTAL 1234.56")]
     [InlineData("  Two   spaces ", "Two spaces")]
     public void Masks_digit_runs_longer_than_four(string raw, string masked)
     {
@@ -275,7 +280,21 @@ public sealed class StatementRowsTests
         // Same id, description reworded by the bank on a later download: still the same row.
         var b = StatementRows.Prepare(Account, [new ParsedRow(1, day, "SHOP INC", -100, "FIT-1")]).Single();
 
-        b.Hash.ShouldBe(a.Hash);
+        b.IdHash.ShouldNotBeNull();
+        b.IdHash.ShouldBe(a.IdHash);
+        b.IsKnown(new HashSet<string> { a.Hash, a.IdHash! }).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void The_same_row_from_csv_or_ofx_gets_the_same_hash()
+    {
+        var day = new DateOnly(2026, 12, 1);
+        var fromCsv = StatementRows.Prepare(Account, [new ParsedRow(2, day, "Sample  Diner", -1500, null), new ParsedRow(3, day, "Sample Diner", -1500, null)]);
+        var fromOfx = StatementRows.Prepare(Account, [new ParsedRow(1, day, "SAMPLE DINER", -1500, "FIT-9"), new ParsedRow(2, day, "Sample Diner", -1500, "FIT-10")]);
+
+        fromOfx.Select(r => r.Hash).ShouldBe(fromCsv.Select(r => r.Hash));
+        // Another account never shares them.
+        StatementRows.Prepare(Guid.NewGuid(), [new ParsedRow(2, day, "Sample Diner", -1500, null)]).Single().Hash.ShouldNotBe(fromCsv[0].Hash);
     }
 
     [Fact]

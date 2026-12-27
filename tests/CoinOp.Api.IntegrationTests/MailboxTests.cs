@@ -256,6 +256,36 @@ public sealed class MailboxTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_mailbox_whose_player_left_the_account_picks_nothing_up()
+    {
+        await ConnectGmail();
+        var tag = Tag();
+        Add($"orphan-{tag}", $"Sample Bakery {tag}", 1, text: "Thanks");
+        // The player it files under is no longer on the account (removed from the account's players since connecting).
+        var store = _factory.Services.GetRequiredService<IVaultStore>();
+        await using (var session = store.LightweightSession("local"))
+        {
+            var connection = (await session.LoadAsync<MailboxConnection>(MailboxConnection.KeyOf("local"), Ct))!;
+            connection.EntityId = Guid.NewGuid();
+            session.Store(connection);
+            await session.SaveChangesAsync(Ct);
+        }
+
+        var response = await _client.PostAsync("/api/documents/mailbox/pickup", null, Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await response.Content.ReadFromJsonAsync<ProblemDetails>(Ct))!.Title.ShouldBe(MailPickup.EntityGoneError);
+        (await Status()).LastError.ShouldBe(MailPickup.EntityGoneError);
+        _factory.Files.Keys.ShouldNotContain(k => k.Contains(tag));
+        await using (var query = store.QuerySession("local"))
+        {
+            // Not marked picked up: it waits under the label for a mailbox connected for a player on the account.
+            (await query.LoadAsync<PickedUpMail>(PickedUpMail.KeyOf("local", $"orphan-{tag}"), Ct)).ShouldBeNull();
+            (await query.Query<Receipt>().Where(r => r.SourceMessageId == $"orphan-{tag}").CountAsync(Ct)).ShouldBe(0);
+        }
+    }
+
+    [Fact]
     public async Task Disconnect_forgets_the_mailbox()
     {
         await ConnectGmail();

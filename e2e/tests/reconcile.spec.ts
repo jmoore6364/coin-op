@@ -78,6 +78,8 @@ test('reconcile and close a month, then reopen it to change it', async ({ page }
   await page.getByRole('combobox', { name: 'Account', exact: true }).selectOption({ label: `${name} •••• ${last4}` });
   await page.getByRole('combobox', { name: 'Month', exact: true }).selectOption({ label: 'February 2026' });
   await expect(list.getByRole('row')).toHaveCount(4);
+  // Other accounts have a Sample Diner too: make sure the rows on screen are this account's.
+  await expect(list.getByRole('row').filter({ hasText: 'Sample Diner' })).toContainText(name);
   await list.getByLabel('Category for Sample Diner').selectOption('Meals');
   await expect(page.locator('section[aria-labelledby="tx-h"]').getByRole('alert'))
     .toContainText('February 2026 is closed for this account');

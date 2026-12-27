@@ -19,6 +19,7 @@ public sealed class PdfStatementsTests
 
     [Theory]
     [InlineData("Statement_1234567890.pdf", "Statement_••••7890.pdf")]
+    [InlineData("Statement 2026-11-30 4111-1111-1111-1234.pdf", "Statement 2026-11-30 ••••1234.pdf")]
     [InlineData(@"C:\Users\x\Downloads\Nov.pdf", "Nov.pdf")]
     [InlineData("  ", "statement.pdf")]
     [InlineData(null, "statement.pdf")]
@@ -46,7 +47,9 @@ public sealed class PdfStatementsTests
     [Fact]
     public void Notes_are_masked_and_cut()
     {
-        PdfStatements.CleanNote("Account 1234567890 page 2\nfaint").ShouldBe("Account ••••••7890 page 2 faint");
+        // The same rule and the same folded style as the rows and the file name.
+        PdfStatements.CleanNote("Account 1234567890 page 2\nfaint").ShouldBe("Account ••••7890 page 2 faint");
+        PdfStatements.CleanNote("Card 4111.1111.1111.1234, read 2026-12-25").ShouldBe("Card ••••1234, read 2026-12-25");
         PdfStatements.CleanNote(" ").ShouldBeNull();
         PdfStatements.CleanNote(new string('a', 400))!.Length.ShouldBe(PdfStatements.MaxNoteLength);
     }

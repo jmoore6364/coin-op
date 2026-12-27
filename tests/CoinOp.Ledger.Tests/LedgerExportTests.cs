@@ -127,7 +127,7 @@ public sealed class LedgerExportTests
         var t = Tx(Business, Card, new(2026, 3, 2), "Payment to card 4111 1111 1111 1234", -100);
 
         LedgerExport.Rows(Business, March1, March31, [t], Accounts, []).ShouldHaveSingleItem()
-            .Description.ShouldBe("Payment to card •••• •••• •••• 1234");
+            .Description.ShouldBe("Payment to card ••••1234");
     }
 
     [Theory]

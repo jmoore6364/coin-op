@@ -94,7 +94,7 @@
   </form>
 }
 
-<section class="card" aria-label="Subscriptions">
+<section class="card" aria-label="Subscriptions" [attr.aria-busy]="loading()">
   <div class="overflow-x-auto">
     <!-- Fixed layout: column widths come from the headers, so badges and buttons never move the columns. -->
     <table class="w-full table-fixed min-w-[68rem] border-collapse text-sm">

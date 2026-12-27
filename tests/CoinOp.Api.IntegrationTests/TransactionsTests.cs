@@ -131,6 +131,31 @@ public sealed class TransactionsTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task A_refund_in_a_category_shows_as_money_in_without_hiding_the_charge()
+    {
+        var (account, march) = await Imported();
+        var software = march.Single(t => t.Description == "Sample Software Co");
+        var income = march.Single(t => t.Description == "Sample Client payment");
+        await CategorizeOk(software.Id, new CategoryLine("Software", -12000));
+        // Not a real refund, but a positive line under the same category does the same thing to the totals.
+        await CategorizeOk(income.Id, new CategoryLine("Software", 2000), new CategoryLine("Income", 248000));
+
+        var totals = await Totals(Business, account, "2026-03");
+        var row = totals.Categories.Single(c => c.Category == "Software");
+        row.Cents.ShouldBe(-10000);
+        row.InCents.ShouldBe(2000);
+        row.OutCents.ShouldBe(-12000);
+        totals.InCents.ShouldBe(250000);
+        totals.OutCents.ShouldBe(-16510);
+
+        // Taking the positive line away leaves only the charge.
+        await CategorizeOk(income.Id, new CategoryLine("Income", 250000));
+        row = (await Totals(Business, account, "2026-03")).Categories.Single(c => c.Category == "Software");
+        row.InCents.ShouldBe(0);
+        row.OutCents.ShouldBe(-12000);
+    }
+
+    [Fact]
     public async Task Splits_that_do_not_add_up_or_unknown_categories_are_refused()
     {
         var (_, march) = await Imported();
@@ -169,7 +194,7 @@ public sealed class TransactionsTests(ApiFactory factory)
         (await List(Personal, account, "2026-03")).Single().Id.ShouldBe(diner.Id);
         Of(await Totals(Business, account, "2026-03"), "Meals").ShouldBe(0);
         var personal = await Totals(Personal, account, "2026-03");
-        personal.Categories.ShouldBe([new CategoryTotal(null, -4510, 1)]);
+        personal.Categories.ShouldBe([new CategoryTotal(null, -4510, 1, 0, -4510)]);
 
         // Under Personal it takes Personal's categories.
         (await Categorize(diner.Id, new CategoryLine("Meals", -4510))).StatusCode.ShouldBe(HttpStatusCode.BadRequest);

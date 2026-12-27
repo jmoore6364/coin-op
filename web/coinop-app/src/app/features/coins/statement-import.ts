@@ -13,6 +13,7 @@ import { CsvPreset } from '../../api/models/csv-preset';
 import { StatementFileRequest } from '../../api/models/statement-file-request';
 import { StatementFormat } from '../../api/models/statement-format';
 import { StatementPreview } from '../../api/models/statement-preview';
+import { LatestRequest } from '../../core/latest';
 import { SessionStore } from '../../core/session.store';
 import { formatCents, formatDay } from '../lives/money';
 import { isPdfFile, MAX_PDF_BYTES } from './pdf-review';
@@ -91,10 +92,14 @@ export class StatementImport {
     }
   }
 
+  /** Drops saved settings for an account that is no longer the one being imported into. */
+  private readonly settingsLoad = new LatestRequest();
+
   private async loadSettings(accountId: string): Promise<void> {
+    const isCurrent = this.settingsLoad.start();
     try {
       const saved = (await this.api.invoke(getImportSettings, { id: accountId })).csv;
-      if (saved) this.applyMapping(saved, '');
+      if (saved && isCurrent()) this.applyMapping(saved, '');
     } catch {
       // Keep the defaults.
     }

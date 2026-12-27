@@ -40,9 +40,11 @@ public sealed partial class DocumentsModule
             await using var session = store.QuerySession(grant.Tenant);
             if (await session.LoadAsync<Receipt>(id, ct) is not { } receipt) return TypedResults.NotFound();
 
+            if (await OpenStored(files, receipt.FileKey, ct) is not { } content) return TypedResults.NotFound();
+
             response.Headers.XContentTypeOptions = "nosniff";
             response.Headers.CacheControl = "no-store";
-            return TypedResults.Stream(await files.OpenReadAsync(receipt.FileKey, ct), receipt.ContentType);
+            return TypedResults.Stream(content, receipt.ContentType);
         })
         .ExcludeFromDescription();
 

@@ -1,5 +1,5 @@
 using System.Text;
-using System.Text.RegularExpressions;
+using CoinOp.Contracts.Documents;
 using CoinOp.Documents.Receipts;
 
 namespace CoinOp.Documents.Mail;
@@ -12,7 +12,7 @@ public sealed record MailReceiptFile(string FileName, string ContentType, byte[]
 /// their content like an upload. When there is none, the message itself is the receipt: its HTML body, or
 /// its text body. Inline images (logos) are never receipts on their own.
 /// </summary>
-public static partial class MailReceipts
+public static class MailReceipts
 {
     public const string Html = "text/html";
     public const string Text = "text/plain";
@@ -38,11 +38,11 @@ public static partial class MailReceipts
     }
 
     /// <summary>
-    /// Masks digit runs longer than four (spaces or dashes between groups count as one run), keeping only the last
-    /// four: a card or account number in a subject or file name never reaches a stored name.
+    /// The Documents module's one masking rule (<see cref="AccountNumbers.Mask"/>, as receipts read by the intake
+    /// worker are masked): a card or account number in a subject or file name never reaches a stored name, and a
+    /// date in it stays readable.
     /// </summary>
-    public static string Mask(string text) =>
-        LongDigitRun().Replace(text, m => "••••" + new string(m.Value.Where(char.IsAsciiDigit).ToArray())[^4..]);
+    public static string Mask(string text) => AccountNumbers.Mask(text) ?? "";
 
     private static string NameOf(string? name, string extension, bool replaceExtension = false)
     {
@@ -68,7 +68,4 @@ public static partial class MailReceipts
     };
 
     private static byte[] Bytes(string body) => Encoding.UTF8.GetBytes(body);
-
-    [GeneratedRegex(@"\d(?:[ -]?\d){4,}")]
-    private static partial Regex LongDigitRun();
 }

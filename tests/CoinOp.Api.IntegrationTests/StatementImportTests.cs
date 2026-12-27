@@ -145,6 +145,69 @@ public sealed class StatementImportTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task The_same_rows_from_csv_and_then_ofx_import_once()
+    {
+        var account = await NewAccount(AccountKind.CreditCard);
+        const string csv = """
+            Date,Description,Amount
+            10/10/2026,Sample Diner,-15.00
+            10/10/2026,Sample Diner,-15.00
+            10/12/2026,Sample  Bookshop,-22.40
+            """;
+        (await ImportOk(account.Id, csv, Signed)).Imported.ShouldBe(3);
+
+        // The same three charges downloaded again as OFX, with the bank's ids and its own capitals and spacing.
+        const string ofx = """
+            OFXHEADER:100
+            DATA:OFXSGML
+
+            <OFX><CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS>
+            <BANKTRANLIST>
+            <STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261010<TRNAMT>-15.00<FITID>S-10<NAME>SAMPLE DINER</STMTTRN>
+            <STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261010<TRNAMT>-15.00<FITID>S-11<NAME>Sample Diner</STMTTRN>
+            <STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261012<TRNAMT>-22.40<FITID>S-12<NAME>Sample Bookshop</STMTTRN>
+            <STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261013<TRNAMT>-3.00<FITID>S-13<NAME>Sample Parking</STMTTRN>
+            </BANKTRANLIST></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>
+            """;
+        var preview = await Preview(account.Id, ofx, null, "card.ofx");
+        preview.AlreadyImportedCount.ShouldBe(3);
+        preview.NewCount.ShouldBe(1);
+
+        var result = await ImportOk(account.Id, ofx, fileName: "card.ofx");
+        result.Imported.ShouldBe(1);
+        result.Skipped.ShouldBe(3);
+        (await Period(account.Id, "2026-10"))!.Rows.Count.ShouldBe(4);
+
+        // And back: the CSV again adds nothing.
+        (await ImportOk(account.Id, csv, Signed)).Skipped.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task Accounts_of_other_players_or_other_tenants_are_not_found()
+    {
+        var store = factory.Services.GetRequiredService<ILedgerStore>();
+        var strangers = new List<Guid>();
+        // One on this account but under a player that is not on it; one under this player but in another tenant.
+        foreach (var (tenant, entity) in new[] { ("local", Guid.NewGuid()), ("another-tenant", Business) })
+        {
+            await using var session = store.LightweightSession(tenant);
+            var stranger = new Account { Id = Guid.NewGuid(), EntityId = entity, Name = "Not yours", Kind = AccountKind.Checking, Last4 = "4242" };
+            session.Store(stranger);
+            await session.SaveChangesAsync(Ct);
+            strangers.Add(stranger.Id);
+        }
+
+        foreach (var id in strangers)
+        {
+            (await _client.GetAsync($"/api/ledger/accounts/{id}/import-settings", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await _client.PostAsJsonAsync($"/api/ledger/accounts/{id}/statements/preview", new StatementFileRequest("s.csv", November, null, Signed), Ct))
+                .StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await Import(id, November, Signed)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await Period(id, "2026-11")).ShouldBeNull();
+        }
+    }
+
+    [Fact]
     public async Task Remembers_the_csv_mapping_for_the_account()
     {
         var account = await NewAccount();

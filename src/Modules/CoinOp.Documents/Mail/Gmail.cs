@@ -172,10 +172,30 @@ public static class GmailParts
                 var inline = disposition.TrimStart().StartsWith("inline", StringComparison.OrdinalIgnoreCase);
                 attachments.Add(new GmailAttachmentPart(part.Filename, type, part.Body?.AttachmentId, part.Body?.Data, inline));
             }
-            else if (type == "text/html" && html is null && part.Body?.Data is { } h) html = Encoding.UTF8.GetString(Decode(h));
-            else if (type == "text/plain" && text is null && part.Body?.Data is { } t) text = Encoding.UTF8.GetString(Decode(t));
+            else if (type == "text/html" && html is null && part.Body?.Data is { } h) html = EncodingOf(part).GetString(Decode(h));
+            else if (type == "text/plain" && text is null && part.Body?.Data is { } t) text = EncodingOf(part).GetString(Decode(t));
 
             foreach (var child in part.Parts ?? []) Walk(child);
+        }
+    }
+
+    /// <summary>
+    /// The charset the part says it is written in (its Content-Type header), such as ISO-8859-1 or windows-1252.
+    /// UTF-8 when it names none, or one this machine does not know.
+    /// </summary>
+    public static Encoding EncodingOf(GmailPart part)
+    {
+        if (!MediaTypeHeaderValue.TryParse(Header(part, "Content-Type"), out var contentType)) return Encoding.UTF8;
+        var charset = contentType.CharSet?.Trim().Trim('"');
+        if (string.IsNullOrEmpty(charset)) return Encoding.UTF8;
+        try
+        {
+            // The code pages (windows-1252 and the like) without registering them for the whole process.
+            return CodePagesEncodingProvider.Instance.GetEncoding(charset) ?? Encoding.GetEncoding(charset);
+        }
+        catch (ArgumentException)
+        {
+            return Encoding.UTF8;
         }
     }
 

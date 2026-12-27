@@ -175,7 +175,7 @@ public sealed partial class LedgerModule
         {
             var prepared = PdfStatements.Prepare(pdf.AccountId, pdf.Rows);
             var existing = await ExistingHashes(session, pdf.AccountId, prepared, ct);
-            rows = pdf.Rows.Zip(prepared, (r, p) => new PdfStatementRowResponse(r.PostedOn, r.Description, r.AmountCents, existing.Contains(p.Hash))).ToList();
+            rows = pdf.Rows.Zip(prepared, (r, p) => new PdfStatementRowResponse(r.PostedOn, r.Description, r.AmountCents, p.IsKnown(existing))).ToList();
         }
         else
         {

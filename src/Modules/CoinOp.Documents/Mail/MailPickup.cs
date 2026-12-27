@@ -24,6 +24,7 @@ public sealed class MailPickup(
     IMessageBus bus,
     IMailProvider provider,
     MailboxSecrets secrets,
+    ICurrentUser account,
     IOptions<MailOptions> options,
     TimeProvider clock,
     ILogger<MailPickup> logger)
@@ -57,37 +58,48 @@ public sealed class MailPickup(
         var label = options.Value.Label;
         int messages = 0, receipts = 0;
         string? error = null;
-        try
+        var entityGone = !IsOnTheAccount(tenant, connection.EntityId);
+        if (entityGone)
         {
-            var mailbox = provider.Open(secrets.UnprotectRefreshToken(connection.ProtectedRefreshToken));
-            var ids = await mailbox.ListMessageIdsAsync(label, Math.Max(1, options.Value.MaxMessages), ct);
-
-            HashSet<string> known;
-            await using (var query = store.QuerySession(tenant))
-            {
-                var keys = ids.Select(id => PickedUpMail.KeyOf(tenant, id)).ToArray();
-                known = (await query.Query<PickedUpMail>().Where(m => m.Id.IsOneOf(keys)).Select(m => m.MessageId).ToListAsync(ct)).ToHashSet();
-            }
-
-            // Oldest first, so receipts arrive in the order they were sent.
-            foreach (var id in ids.Reverse().Where(id => !known.Contains(id)))
-            {
-                var made = await PickUp(tenant, connection.EntityId, await mailbox.GetMessageAsync(id, ct), ct);
-                if (made is null) continue;
-                messages++;
-                receipts += made.Value;
-            }
+            // Receipts are never filed under a player that is no longer on the account. Nothing is picked up, so the
+            // messages wait under the label until the mailbox is connected again for a player that is.
+            error = EntityGoneError;
+            logger.LogWarning("Mail pickup for {Tenant} skipped: its player is no longer on the account", tenant);
         }
-        catch (MailboxException e)
+        else
         {
-            error = e.Message;
-            logger.LogWarning("Mail pickup for {Tenant} stopped: {Error}", tenant, e.Message);
-        }
-        catch (CryptographicException)
-        {
-            // The key that protected the refresh token is gone (another machine, keys removed).
-            error = "The saved Gmail access can no longer be read. Disconnect and connect again.";
-            logger.LogWarning("Mail pickup for {Tenant} stopped: the refresh token could not be unprotected", tenant);
+            try
+            {
+                var mailbox = provider.Open(secrets.UnprotectRefreshToken(connection.ProtectedRefreshToken));
+                var ids = await mailbox.ListMessageIdsAsync(label, Math.Max(1, options.Value.MaxMessages), ct);
+
+                HashSet<string> known;
+                await using (var query = store.QuerySession(tenant))
+                {
+                    var keys = ids.Select(id => PickedUpMail.KeyOf(tenant, id)).ToArray();
+                    known = (await query.Query<PickedUpMail>().Where(m => m.Id.IsOneOf(keys)).Select(m => m.MessageId).ToListAsync(ct)).ToHashSet();
+                }
+
+                // Oldest first, so receipts arrive in the order they were sent.
+                foreach (var id in ids.Reverse().Where(id => !known.Contains(id)))
+                {
+                    var made = await PickUp(tenant, connection.EntityId, await mailbox.GetMessageAsync(id, ct), ct);
+                    if (made is null) continue;
+                    messages++;
+                    receipts += made.Value;
+                }
+            }
+            catch (MailboxException e)
+            {
+                error = e.Message;
+                logger.LogWarning("Mail pickup for {Tenant} stopped: {Error}", tenant, e.Message);
+            }
+            catch (CryptographicException)
+            {
+                // The key that protected the refresh token is gone (another machine, keys removed).
+                error = "The saved Gmail access can no longer be read. Disconnect and connect again.";
+                logger.LogWarning("Mail pickup for {Tenant} stopped: the refresh token could not be unprotected", tenant);
+            }
         }
 
         await using (var session = store.LightweightSession(tenant))
@@ -104,8 +116,13 @@ public sealed class MailPickup(
             }
         }
 
-        return new MailPickupResult(messages, receipts, error);
+        return new MailPickupResult(messages, receipts, error, entityGone);
     }
+
+    public const string EntityGoneError = "The player this mailbox files receipts under is no longer on the account. Disconnect and connect again.";
+
+    private bool IsOnTheAccount(string tenant, Guid entityId) =>
+        account.TenantId.Value == tenant && account.CanAccess(new EntityId(entityId));
 
     /// <summary>The receipts made from one message, or null when another run picked it up first.</summary>
     private async Task<int?> PickUp(string tenant, Guid entityId, MailMessage message, CancellationToken ct)
@@ -144,7 +161,8 @@ public sealed class MailPickup(
     }
 }
 
-public sealed record MailPickupResult(int Messages, int Receipts, string? Error);
+/// <param name="EntityGone">True when nothing was picked up because the mailbox's player is no longer on the account.</param>
+public sealed record MailPickupResult(int Messages, int Receipts, string? Error, bool EntityGone = false);
 
 /// <summary>
 /// Protects what the mailbox needs with ASP.NET Data Protection: the refresh token at rest (never stored in

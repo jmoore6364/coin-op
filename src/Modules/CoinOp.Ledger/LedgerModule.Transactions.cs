@@ -168,22 +168,33 @@ public sealed partial class LedgerModule
 
             var cents = new Dictionary<string, long>();
             var counts = new Dictionary<string, int>();
+            var ins = new Dictionary<string, long>();
+            var outs = new Dictionary<string, long>();
             foreach (var doc in docs)
-            foreach (var (category, c) in doc.Cents)
             {
-                cents[category] = cents.GetValueOrDefault(category) + c;
-                counts[category] = counts.GetValueOrDefault(category) + doc.Counts.GetValueOrDefault(category);
+                // A month saved before in and out were kept apart has only its net: count that by its sign.
+                var split = doc.InCents.Count > 0 || doc.OutCents.Count > 0;
+                foreach (var (category, c) in doc.Cents)
+                {
+                    cents[category] = cents.GetValueOrDefault(category) + c;
+                    counts[category] = counts.GetValueOrDefault(category) + doc.Counts.GetValueOrDefault(category);
+                    var i = split ? doc.InCents.GetValueOrDefault(category) : Math.Max(c, 0);
+                    var o = split ? doc.OutCents.GetValueOrDefault(category) : Math.Min(c, 0);
+                    ins[category] = ins.GetValueOrDefault(category) + i;
+                    outs[category] = outs.GetValueOrDefault(category) + o;
+                }
             }
 
             var totals = cents
-                .Select(kv => new CategoryTotal(kv.Key == CategoryTotals.Uncategorized ? null : kv.Key, kv.Value, counts.GetValueOrDefault(kv.Key)))
+                .Select(kv => new CategoryTotal(kv.Key == CategoryTotals.Uncategorized ? null : kv.Key, kv.Value, counts.GetValueOrDefault(kv.Key),
+                    ins.GetValueOrDefault(kv.Key), outs.GetValueOrDefault(kv.Key)))
                 .OrderBy(t => t.Category is null)
                 .ThenByDescending(t => Math.Abs(t.Cents))
                 .ThenBy(t => t.Category, StringComparer.OrdinalIgnoreCase)
                 .ToList();
             return TypedResults.Ok(new CategoryTotalsResponse(entityId, month!,
-                totals.Where(t => t.Cents > 0).Sum(t => t.Cents),
-                totals.Where(t => t.Cents < 0).Sum(t => t.Cents),
+                totals.Sum(t => t.InCents),
+                totals.Sum(t => t.OutCents),
                 totals));
         }).WithName("GetCategoryTotals");
 
@@ -288,10 +299,13 @@ public sealed record TransactionResponse(
     bool NoReceiptNeeded = false);
 
 /// <param name="Category">Null for uncategorized.</param>
+/// <param name="Cents">Net: in plus out.</param>
 /// <param name="Lines">How many transactions or split lines make it up.</param>
-public sealed record CategoryTotal(string? Category, long Cents, int Lines);
+/// <param name="InCents">Money in under this category (zero or more).</param>
+/// <param name="OutCents">Money out under this category (zero or less).</param>
+public sealed record CategoryTotal(string? Category, long Cents, int Lines, long InCents, long OutCents);
 
-/// <summary>One entity's month. In and out are sums of the category totals that are positive and negative.</summary>
+/// <summary>One entity's month. In and out are summed line by line, so a refund doesn't hide a charge.</summary>
 public sealed record CategoryTotalsResponse(Guid EntityId, string Month, long InCents, long OutCents, List<CategoryTotal> Categories);
 
 /// <summary>
@@ -382,6 +396,8 @@ public sealed class TransactionListProjection : MultiStreamProjection<LedgerTran
     {
         t.EntityId = e.ToEntityId;
         t.Lines = [];
+        // "No receipt needed" was the old entity's call: the new one decides for itself.
+        t.NoReceiptNeeded = false;
     }
 }
 
@@ -418,8 +434,8 @@ public sealed class CategoryTotalsProjection : MultiStreamProjection<CategoryMon
     public void Apply(TotalsShift e, CategoryMonth m)
     {
         m.Locate(e.EntityId, e.AccountId, e.Period);
-        CategoryTotals.Apply(m.Cents, m.Counts, e.Remove, -1);
-        CategoryTotals.Apply(m.Cents, m.Counts, e.Add, 1);
+        CategoryTotals.Apply(m.Cents, m.Counts, m.InCents, m.OutCents, e.Remove, -1);
+        CategoryTotals.Apply(m.Cents, m.Counts, m.InCents, m.OutCents, e.Add, 1);
     }
 }
 
@@ -460,6 +476,10 @@ public sealed class CategoryMonth : ITenanted
     public string Period { get; set; } = "";
     public Dictionary<string, long> Cents { get; set; } = [];
     public Dictionary<string, int> Counts { get; set; } = [];
+    /// <summary>Money in per category (positive lines only).</summary>
+    public Dictionary<string, long> InCents { get; set; } = [];
+    /// <summary>Money out per category (negative lines only, kept negative).</summary>
+    public Dictionary<string, long> OutCents { get; set; } = [];
 
     public static string Key(Guid entityId, Guid accountId, string period) => $"{entityId:N}:{accountId:N}:{period}";
 

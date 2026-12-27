@@ -10,6 +10,7 @@ import { BillingCycle } from '../../api/models/billing-cycle';
 import { SubscriptionDetails } from '../../api/models/subscription-details';
 import { SubscriptionResponse } from '../../api/models/subscription-response';
 import { NAV } from '../../core/nav';
+import { LatestRequest } from '../../core/latest';
 import { SessionStore } from '../../core/session.store';
 import { centsToInput, formatCents, formatDay, parseDollars, today } from './money';
 import { monthlyByEntity } from './totals';
@@ -42,7 +43,8 @@ export class LivesPage {
   protected readonly showCancelled = signal(false);
   /** All players at once, instead of the selected one. Remembered between visits. */
   protected readonly allPlayers = signal(localStorage.getItem(ALL_KEY) === 'true');
-  protected readonly loading = signal(false);
+  /** True until the first list arrives, so counts are never read from an empty list. */
+  protected readonly loading = signal(true);
   protected readonly error = signal<string | null>(null);
 
   /** null = form closed, 'new' = adding, otherwise the id being edited. */
@@ -79,16 +81,21 @@ export class LivesPage {
     });
   }
 
+  /** Drops subscriptions for a player or view that is no longer selected. */
+  private readonly subscriptionsLoad = new LatestRequest();
+
   /** entityId null = every player on the account. */
   private async load(entityId: string | null, includeCancelled: boolean): Promise<void> {
+    const isCurrent = this.subscriptionsLoad.start();
     this.loading.set(true);
     this.error.set(null);
     try {
-      this.subscriptions.set(await this.api.invoke(listSubscriptions, entityId ? { entityId, includeCancelled } : { includeCancelled }));
+      const list = await this.api.invoke(listSubscriptions, entityId ? { entityId, includeCancelled } : { includeCancelled });
+      if (isCurrent()) this.subscriptions.set(list);
     } catch {
-      this.error.set('Could not load subscriptions.');
+      if (isCurrent()) this.error.set('Could not load subscriptions.');
     } finally {
-      this.loading.set(false);
+      if (isCurrent()) this.loading.set(false);
     }
   }
 

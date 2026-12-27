@@ -158,7 +158,7 @@ public static class LedgerExport
         return memo.Length == 0 ? kind : memo;
     }
 
-    private static string Masked(string text) => AccountNumbers.Mask(text) ?? "";
+    private static string Masked(string text) => AccountNumbers.MaskFolded(text) ?? "";
 
     /// <summary>
     /// Text that a spreadsheet would read as a formula (starting with =, +, - or @, or a tab or carriage return)

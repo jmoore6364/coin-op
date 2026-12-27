@@ -28,6 +28,12 @@ public sealed class ReceiptReceivedHandler(
             logger.LogWarning("Could not fetch receipt {ReceiptId}: {Status}", receipt.ReceiptId, e.StatusCode);
             reading = ReceiptReading.Manual("The receipt file could not be fetched. Use Read again.");
         }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // A timeout (fetching the file or reading it), not the worker shutting down: that cancellation still goes up.
+            logger.LogWarning("Reading receipt {ReceiptId} timed out", receipt.ReceiptId);
+            reading = ReceiptReading.Manual("Reading the receipt took too long. Use Read again.");
+        }
 
         var read = ReceiptReadings.ToMessage(receipt, reading, clock.GetUtcNow());
         logger.LogInformation("Receipt {ReceiptId} read: {Outcome}", receipt.ReceiptId, read.Outcome);

@@ -92,16 +92,31 @@ public static class CategoryTotals
         lines.Count > 0 ? lines : [new CategoryLine(Uncategorized, amountCents)];
 
     /// <summary>Adds (sign 1) or takes away (sign -1) lines. A category with nothing left drops out.</summary>
-    public static void Apply(Dictionary<string, long> cents, Dictionary<string, int> counts, IEnumerable<CategoryLine> lines, int sign)
+    public static void Apply(Dictionary<string, long> cents, Dictionary<string, int> counts, IEnumerable<CategoryLine> lines, int sign) =>
+        Apply(cents, counts, null, null, lines, sign);
+
+    /// <summary>
+    /// As above, also keeping money in and money out apart per category, so a refund never hides a charge.
+    /// A line counts as in when its amount is positive, out when negative.
+    /// </summary>
+    public static void Apply(Dictionary<string, long> cents, Dictionary<string, int> counts,
+        Dictionary<string, long>? inCents, Dictionary<string, long>? outCents, IEnumerable<CategoryLine> lines, int sign)
     {
         foreach (var line in lines)
         {
             cents[line.Category] = cents.GetValueOrDefault(line.Category) + sign * line.AmountCents;
             counts[line.Category] = counts.GetValueOrDefault(line.Category) + sign;
-            if (counts[line.Category] <= 0 && cents[line.Category] == 0)
+            var side = line.AmountCents >= 0 ? inCents : outCents;
+            if (side is not null && line.AmountCents != 0)
+                side[line.Category] = side.GetValueOrDefault(line.Category) + sign * line.AmountCents;
+            if (counts[line.Category] <= 0 && cents[line.Category] == 0
+                && inCents?.GetValueOrDefault(line.Category) is null or 0
+                && outCents?.GetValueOrDefault(line.Category) is null or 0)
             {
                 cents.Remove(line.Category);
                 counts.Remove(line.Category);
+                inCents?.Remove(line.Category);
+                outCents?.Remove(line.Category);
             }
         }
     }

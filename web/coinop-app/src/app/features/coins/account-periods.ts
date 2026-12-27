@@ -7,6 +7,7 @@ import { reconcilePeriod } from '../../api/fn/ledger/reconcile-period';
 import { reopenPeriod } from '../../api/fn/ledger/reopen-period';
 import { AccountPeriodResponse } from '../../api/models/account-period-response';
 import { AccountResponse } from '../../api/models/account-response';
+import { LatestRequest } from '../../core/latest';
 import { SessionStore } from '../../core/session.store';
 import { formatCents } from '../lives/money';
 import { masked } from './accounts';
@@ -71,15 +72,20 @@ export class AccountPeriods {
     return this.session.arcadeMode() ? label.arcade : label.plain;
   }
 
+  /** Drops months for an account that is no longer open here, or an older reload. */
+  private readonly periodsLoad = new LatestRequest();
+
   private async load(accountId: string): Promise<void> {
+    const isCurrent = this.periodsLoad.start();
     this.loading.set(true);
     this.error.set(null);
     try {
-      this.periods.set(await this.api.invoke(listAccountPeriods, { id: accountId }));
+      const periods = await this.api.invoke(listAccountPeriods, { id: accountId });
+      if (isCurrent()) this.periods.set(periods);
     } catch {
-      this.error.set('Could not load the months.');
+      if (isCurrent()) this.error.set('Could not load the months.');
     } finally {
-      this.loading.set(false);
+      if (isCurrent()) this.loading.set(false);
     }
   }
 

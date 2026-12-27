@@ -72,7 +72,7 @@ public static class PdfStatements
     public static string? CleanNote(string? note)
     {
         if (string.IsNullOrWhiteSpace(note)) return null;
-        var masked = AccountNumbers.Mask(string.Join(' ', note.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))!;
+        var masked = AccountNumbers.MaskFolded(string.Join(' ', note.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))!;
         return masked.Length <= MaxNoteLength ? masked : masked[..MaxNoteLength].TrimEnd();
     }
 

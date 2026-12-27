@@ -10,13 +10,19 @@ namespace CoinOp.Api.IntegrationTests;
 
 // Home screen (#16): one player's month (coins in, coins out, net) and lives at risk. Never across players.
 [Collection(ApiCollection.Name)]
-public sealed class HomeTests(ApiFactory factory)
+public sealed class HomeTests(ApiFactory factory) : IDisposable
 {
     private static readonly Guid Business = Guid.Parse("0b9f6a52-3c1d-4b8e-9a51-0c0f1e7d2a01");
     private static readonly Guid Personal = Guid.Parse("0b9f6a52-3c1d-4b8e-9a51-0c0f1e7d2a02");
-    private static readonly DateOnly Today = DateOnly.FromDateTime(DateTime.Now);
+    // The app's clock stands still for each of these tests, so a run that crosses midnight (or a month end) can't
+    // move "today" between the test and the server. It stops at the real time: the host's background work never
+    // sees a jump.
+    private readonly IDisposable _pinned = factory.Clock.Pin(TimeProvider.System.GetUtcNow());
+    private DateOnly Today => factory.Clock.Today;
     private CancellationToken Ct => TestContext.Current.CancellationToken;
     private readonly HttpClient _client = factory.CreateClient();
+
+    public void Dispose() => _pinned.Dispose();
 
     private static readonly CsvMapping Signed = CsvPresets.All.Single(p => p.Id == "signed-amount").Mapping;
 

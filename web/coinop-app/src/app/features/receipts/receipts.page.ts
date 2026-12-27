@@ -8,6 +8,7 @@ import { uploadReceipt } from '../../api/fn/documents/upload-receipt';
 import { unmatchReceipt } from '../../api/fn/ledger/unmatch-receipt';
 import { ReceiptResponse } from '../../api/models/receipt-response';
 import { NAV } from '../../core/nav';
+import { LatestRequest } from '../../core/latest';
 import { SessionStore } from '../../core/session.store';
 import { formatDay } from '../lives/money';
 import { markMatched, markUnmatched, matchedLabel } from './matching';
@@ -99,20 +100,24 @@ export class ReceiptsPage {
     inject(DestroyRef).onDestroy(() => this.stopPolling());
   }
 
+  /** Drops receipts for a player that is no longer selected, or an older reload. */
+  private readonly receiptsLoad = new LatestRequest();
+
   private async load(entityId: string, quiet = false): Promise<void> {
+    const isCurrent = this.receiptsLoad.start();
     this.stopPolling();
     if (!quiet) this.loading.set(true);
     this.error.set(null);
     try {
       const list = await this.api.invoke(listReceipts, { entityId });
-      if (this.session.activeEntity()?.id !== entityId) return;
+      if (!isCurrent() || this.session.activeEntity()?.id !== entityId) return;
       this.receipts.set(list);
       // Receipts still being read change on their own: look again shortly.
       if (list.some((r) => r.status === 'New')) this.poll = setTimeout(() => void this.load(entityId, true), READING_POLL_MS);
     } catch {
-      this.error.set('Could not load receipts.');
+      if (isCurrent()) this.error.set('Could not load receipts.');
     } finally {
-      if (!quiet) this.loading.set(false);
+      if (isCurrent()) this.loading.set(false);
     }
   }
 

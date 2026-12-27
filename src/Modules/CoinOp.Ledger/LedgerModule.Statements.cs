@@ -57,7 +57,7 @@ public sealed partial class LedgerModule
 
             var existing = await ExistingHashes(session, account.Id, read.Rows, ct);
             var rows = read.Rows
-                .Select(r => new PreviewRow(r.PostedOn, r.Description, r.AmountCents, existing.Contains(r.Hash)))
+                .Select(r => new PreviewRow(r.PostedOn, r.Description, r.AmountCents, r.IsKnown(existing)))
                 .ToList();
             var already = rows.Count(r => r.AlreadyImported);
             return TypedResults.Ok(new StatementPreview(read.Format, rows, rows.Count - already, already, read.Problems));
@@ -115,8 +115,8 @@ public sealed partial class LedgerModule
         {
             var stream = await session.Events.FetchForWriting<AccountPeriod>(AccountPeriod.StreamId(account.Id, group.Key), ct);
             var known = stream.Aggregate?.Hashes() ?? [];
-            var fresh = group.Where(r => !known.Contains(r.Hash))
-                .Select(r => new StatementRow(r.PostedOn, r.Description, r.AmountCents, r.Hash))
+            var fresh = group.Where(r => !r.IsKnown(known))
+                .Select(r => new StatementRow(r.PostedOn, r.Description, r.AmountCents, r.Hash, r.IdHash))
                 .ToList();
             if (fresh.Count == 0) continue;
             if (stream.Aggregate?.Closed == true) return new StatementAppend(0, [], group.Key);
@@ -159,7 +159,7 @@ public sealed partial class LedgerModule
         var ids = rows.Select(r => r.Period).Distinct().Select(p => AccountPeriod.StreamId(accountId, p)).ToArray();
         if (ids.Length == 0) return [];
         var periods = await session.LoadManyAsync<AccountPeriod>(ct, ids);
-        return [.. periods.SelectMany(p => p.Rows.Select(r => r.Hash))];
+        return [.. periods.SelectMany(p => p.Hashes())];
     }
 }
 
@@ -179,8 +179,11 @@ public sealed record StatementImportResult(int Imported, int Skipped, int Unread
 
 public sealed record ImportSettingsResponse(CsvMapping? Csv);
 
-/// <summary>A row on an account statement. Negative cents = money out.</summary>
-public sealed record StatementRow(DateOnly PostedOn, string Description, long AmountCents, string Hash);
+/// <summary>
+/// A row on an account statement. Negative cents = money out. <paramref name="Hash"/> is the same whatever the file's
+/// format; <paramref name="IdHash"/> is a second key from the bank's own transaction id, when the file had one.
+/// </summary>
+public sealed record StatementRow(DateOnly PostedOn, string Description, long AmountCents, string Hash, string? IdHash = null);
 
 /// <summary>Rows from one statement file landing in one account-month.</summary>
 public sealed record StatementImported(
@@ -265,7 +268,8 @@ public sealed class AccountPeriod : ITenanted
     /// <summary>The month's rows added up: what it moved the account's cash balance by.</summary>
     public long ActivityCents() => Rows.Sum(r => r.AmountCents);
 
-    public HashSet<string> Hashes() => [.. Rows.Select(r => r.Hash)];
+    /// <summary>Every key the month's rows are known by: their hashes, and the bank's ids where there were any.</summary>
+    public HashSet<string> Hashes() => [.. Rows.Select(r => r.Hash), .. Rows.Where(r => r.IdHash is not null).Select(r => r.IdHash!)];
 
     /// <summary>The same account and month always give the same stream id.</summary>
     public static Guid StreamId(Guid accountId, string period)

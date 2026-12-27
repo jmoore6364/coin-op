@@ -4,5 +4,7 @@
 export interface CategoryTotal {
   category: (string | null);
   cents: number;
+  inCents: number;
   lines: number;
+  outCents: number;
 }

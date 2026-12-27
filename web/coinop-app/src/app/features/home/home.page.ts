@@ -12,6 +12,7 @@ import { listIntakeResults } from '../../api/fn/documents/list-intake-results';
 import { pingIntake } from '../../api/fn/documents/ping-intake';
 import { IntakeResultResponse } from '../../api/models/intake-result-response';
 import { ModuleInfo } from '../../api/models/module-info';
+import { LatestRequest } from '../../core/latest';
 import { SessionStore } from '../../core/session.store';
 import { monthLabel } from '../coins/transactions';
 import { formatCents, formatDay } from '../lives/money';
@@ -42,10 +43,13 @@ export class HomePage implements OnInit {
   protected readonly months = signal<string[]>([thisMonth()]);
   protected readonly summary = signal<MonthSummaryResponse | null>(null);
   protected readonly atRisk = signal<LivesAtRiskResponse | null>(null);
-  protected readonly loadingPlayer = signal(false);
+  private readonly loadingPlayerData = signal(false);
+  private readonly loadingMonth = signal(false);
+  protected readonly loadingPlayer = computed(() => this.loadingPlayerData() || this.loadingMonth());
   protected readonly playerError = signal<string | null>(null);
-  /** Drops answers for a player or month that is no longer selected. */
-  private loadToken = 0;
+  /** Drop answers for a player or month that is no longer selected. */
+  private readonly playerLoad = new LatestRequest();
+  private readonly summaryLoad = new LatestRequest();
 
   constructor() {
     effect(() => {
@@ -97,23 +101,37 @@ export class HomePage implements OnInit {
   }
 
   private async loadPlayer(entityId: string): Promise<void> {
-    const token = ++this.loadToken;
-    this.loadingPlayer.set(true);
+    const isCurrent = this.playerLoad.start();
+    this.loadingPlayerData.set(true);
     this.playerError.set(null);
+    const summary = this.loadSummary(entityId, this.month());
     try {
-      const [months, summary, atRisk] = await Promise.all([
+      const [months, atRisk] = await Promise.all([
         this.api.invoke(listTransactionMonths, { entityId }),
-        this.api.invoke(getMonthSummary, { entityId, month: this.month() }),
         this.api.invoke(getLivesAtRisk, { entityId }),
       ]);
-      if (token !== this.loadToken) return;
+      if (!isCurrent()) return;
       this.months.set(monthOptions(thisMonth(), months));
-      this.summary.set(summary);
       this.atRisk.set(atRisk);
     } catch {
-      if (token === this.loadToken) this.playerError.set('Could not load this player\'s month.');
+      if (isCurrent()) this.playerError.set('Could not load this player\'s month.');
     } finally {
-      if (token === this.loadToken) this.loadingPlayer.set(false);
+      if (isCurrent()) this.loadingPlayerData.set(false);
+    }
+    await summary;
+  }
+
+  /** One player's month. A later player or month pick drops this answer. */
+  private async loadSummary(entityId: string, month: string): Promise<void> {
+    const isCurrent = this.summaryLoad.start();
+    this.loadingMonth.set(true);
+    try {
+      const summary = await this.api.invoke(getMonthSummary, { entityId, month });
+      if (isCurrent()) this.summary.set(summary);
+    } catch {
+      if (isCurrent()) this.playerError.set('Could not load this player\'s month.');
+    } finally {
+      if (isCurrent()) this.loadingMonth.set(false);
     }
   }
 
@@ -121,14 +139,10 @@ export class HomePage implements OnInit {
     const entity = this.session.activeEntity();
     if (!entity || !month) return;
     this.month.set(month);
-    const token = ++this.loadToken;
+    // The old month's figures go, so they are never shown under the new month's name.
+    this.summary.set(null);
     this.playerError.set(null);
-    try {
-      const summary = await this.api.invoke(getMonthSummary, { entityId: entity.id, month });
-      if (token === this.loadToken) this.summary.set(summary);
-    } catch {
-      if (token === this.loadToken) this.playerError.set('Could not load this player\'s month.');
-    }
+    await this.loadSummary(entity.id, month);
   }
 
   private async refreshResults(): Promise<void> {

@@ -10,6 +10,7 @@ import { AccountDetails } from '../../api/models/account-details';
 import { AccountKind } from '../../api/models/account-kind';
 import { AccountResponse } from '../../api/models/account-response';
 import { NAV } from '../../core/nav';
+import { LatestRequest } from '../../core/latest';
 import { SessionStore } from '../../core/session.store';
 import { AccountPeriods } from './account-periods';
 import { KIND_LABEL, KINDS, masked, parseLast4 } from './accounts';
@@ -86,15 +87,20 @@ export class CoinsPage {
     });
   }
 
+  /** Drops accounts for a player or filter that is no longer selected. */
+  private readonly accountsLoad = new LatestRequest();
+
   private async load(entityId: string, includeClosed: boolean): Promise<void> {
+    const isCurrent = this.accountsLoad.start();
     this.loading.set(true);
     this.error.set(null);
     try {
-      this.accounts.set(await this.api.invoke(listAccounts, { entityId, includeClosed }));
+      const accounts = await this.api.invoke(listAccounts, { entityId, includeClosed });
+      if (isCurrent()) this.accounts.set(accounts);
     } catch {
-      this.error.set('Could not load accounts.');
+      if (isCurrent()) this.error.set('Could not load accounts.');
     } finally {
-      this.loading.set(false);
+      if (isCurrent()) this.loading.set(false);
     }
   }
 

@@ -1959,6 +1959,16 @@
               }
             }
           },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Not Found"
           }
@@ -2997,7 +3007,9 @@
         "required": [
           "category",
           "cents",
-          "lines"
+          "lines",
+          "inCents",
+          "outCents"
         ],
         "type": "object",
         "properties": {
@@ -3014,6 +3026,14 @@
           "lines": {
             "type": "integer",
             "format": "int32"
+          },
+          "inCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outCents": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

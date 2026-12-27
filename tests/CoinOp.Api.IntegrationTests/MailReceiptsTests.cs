@@ -45,9 +45,15 @@ public sealed class MailReceiptsTests
     [Fact]
     public void Card_and_account_numbers_never_reach_a_file_name()
     {
-        MailReceipts.FilesOf(Message("Card 4111 1111 1111 1234 charged", text: "x")).Single().FileName.ShouldBe("Card ••••1234 charged.txt");
+        MailReceipts.FilesOf(Message("Card 4111 1111 1111 1234 charged", text: "x")).Single().FileName.ShouldBe("Card •••• •••• •••• 1234 charged.txt");
         MailReceipts.FilesOf(Message(attachments: [Attached("statement-000123456789.pdf", ReceiptFilesTests.PdfBytes)])).Single()
-            .FileName.ShouldBe("statement-••••6789.pdf");
+            .FileName.ShouldBe("statement-••••••••6789.pdf");
+        // Dots and slashes join a number's groups too.
+        MailReceipts.Mask("Card 4111.1111.1111.1234").ShouldBe("Card ••••.••••.••••.1234");
+        MailReceipts.Mask("Card 4111/1111/1111/1234").ShouldBe("Card ••••/••••/••••/1234");
+        // Dates stay readable.
+        MailReceipts.FilesOf(Message("Your order of 2026-12-25", text: "x")).Single().FileName.ShouldBe("Your order of 2026-12-25.txt");
+        MailReceipts.Mask("Shipped 12-25-2026, total 1234.56").ShouldBe("Shipped 12-25-2026, total 1234.56");
         MailReceipts.Mask("Order 1234 on 12/25").ShouldBe("Order 1234 on 12/25");
         MailReceipts.Mask("Subject: Re/Fwd: a/b").ShouldBe("Subject: Re/Fwd: a/b");
         MailReceipts.FilesOf(Message("Fwd: Re: a/b receipt", text: "x")).Single().FileName.ShouldBe("Fwd: Re: a-b receipt.txt");
@@ -79,6 +85,30 @@ public sealed class MailReceiptsTests
             new GmailAttachmentPart("invoice.pdf", "application/pdf", "att-1", null, Inline: false),
             new GmailAttachmentPart("logo.png", "image/png", "att-2", null, Inline: true),
         ]);
+    }
+
+    private static string B64(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    [Fact]
+    public void Bodies_are_read_in_the_charset_their_part_names()
+    {
+        var latin1 = Encoding.Latin1.GetBytes("Caf\u00e9 cr\u00e8me");
+        var cp1252 = new byte[] { 0x93, 0x51, 0x94, 0x20, 0x80, 0x35 }; // “Q” €5 in windows-1252
+        GmailPart Part(string type, string? contentType, byte[] data) =>
+            new(type, "", contentType is null ? null : [new GmailHeader("Content-Type", contentType)], new GmailBody(null, data.Length, B64(data)), null);
+
+        var read = GmailParts.Read(new GmailMessage("cs", null, new GmailPart("multipart/alternative", "", null, null,
+        [
+            Part("text/plain", "text/plain; charset=ISO-8859-1", latin1),
+            Part("text/html", "text/html; charset=\"windows-1252\"", cp1252),
+        ])));
+        read.Text.ShouldBe("Caf\u00e9 cr\u00e8me");
+        read.Html.ShouldBe("\u201cQ\u201d \u20ac5");
+
+        // No charset, or one nobody knows: UTF-8.
+        var utf8 = Encoding.UTF8.GetBytes("Caf\u00e9");
+        GmailParts.Read(new GmailMessage("n", null, Part("text/plain", null, utf8))).Text.ShouldBe("Caf\u00e9");
+        GmailParts.Read(new GmailMessage("u", null, Part("text/plain", "text/plain; charset=x-made-up", utf8))).Text.ShouldBe("Caf\u00e9");
     }
 
     [Fact]

@@ -8,6 +8,7 @@ import { updateMileageRates } from '../../api/fn/ledger/update-mileage-rates';
 import { MileageRate } from '../../api/models/mileage-rate';
 import { TransferKind } from '../../api/models/transfer-kind';
 import { TransferResponse } from '../../api/models/transfer-response';
+import { LatestRequest } from '../../core/latest';
 import { SessionStore } from '../../core/session.store';
 import { formatCents, formatDay, parseDollars, today } from '../lives/money';
 import {
@@ -104,19 +105,23 @@ export class TransferList {
   }
 
   private loadedFor: string | null = null;
+  /** Drops transfers for a player that is no longer selected. */
+  private readonly transfersLoad = new LatestRequest();
 
   private async load(entityId: string): Promise<void> {
+    const isCurrent = this.transfersLoad.start();
     this.loading.set(true);
     this.error.set(null);
     try {
       const [list, rates] = await Promise.all([this.api.invoke(listTransfers, { entityId }), this.api.invoke(getMileageRates)]);
+      if (!isCurrent()) return;
       this.transfers.set(list);
       this.rates.set(rates.rates);
       this.ratesAreDefault.set(rates.isDefault);
     } catch {
-      this.error.set('Could not load transfers.');
+      if (isCurrent()) this.error.set('Could not load transfers.');
     } finally {
-      this.loading.set(false);
+      if (isCurrent()) this.loading.set(false);
     }
   }
 
@@ -191,7 +196,7 @@ export class TransferList {
     this.busy.set(true);
     this.error.set(null);
     try {
-      await this.api.invoke(markTransferPaid, { id: t.id, body: { paidOn: today() } });
+      await this.api.invoke(markTransferPaid, { id: t.id, body: { paidOn: null } });
       await this.reload();
       this.changed.emit();
     } catch (e: unknown) {
