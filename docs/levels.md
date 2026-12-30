@@ -94,3 +94,17 @@ unknown id is 404.
 | `POST /api/deadlines/sources/check?entityId=` (check now; the ones added for this player, and a count for the others) | `CheckDeadlineSources` |
 
 Open deadlines are listed soonest first; done and skipped ones latest first.
+
+## Home: needs you this week (#34)
+
+Home has a "Needs you this week" panel for every player at once, each item labelled with its player. It lists what is due in
+the next 7 days or overdue:
+
+- open deadlines, the Boss level included (Levels),
+- documents that have expired or expire within 7 days (Inventory),
+- drained lives and lives renewing within 7 days (Lives), each with its own price,
+- receipts waiting in the review queue, one line per player (Tickets).
+
+The browser builds the list from each module's existing endpoints, every player and module in parallel, so no module reads
+another's data. If one source fails the rest still show, with a short note naming what could not be loaded. Opening an item
+selects its player first. Nothing is ever added up across items or players.

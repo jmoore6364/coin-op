@@ -17,10 +17,11 @@ import { SessionStore } from '../../core/session.store';
 import { monthLabel } from '../coins/transactions';
 import { formatCents, formatDay } from '../lives/money';
 import { monthOptions, renewsLabel, thisMonth } from './home';
+import { NeedsYouPanel } from './needs-you.panel';
 
 @Component({
   selector: 'co-home-page',
-  imports: [DatePipe, RouterLink],
+  imports: [DatePipe, RouterLink, NeedsYouPanel],
   templateUrl: './home.page.html',
 })
 export class HomePage implements OnInit {

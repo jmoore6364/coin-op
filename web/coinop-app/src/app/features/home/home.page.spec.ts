@@ -1,3 +1,4 @@
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { Api } from '../../api/api';
@@ -12,6 +13,11 @@ import { SessionStore } from '../../core/session.store';
 import { deferred, Deferred, FakeApi, settle } from '../../testing/fake-api';
 import { HomePage } from './home.page';
 import { thisMonth } from './home';
+import { NeedsYouPanel } from './needs-you.panel';
+
+/** The week panel asks every player's modules; it has its own tests, so it stays out of these. */
+@Component({ selector: 'co-needs-you', template: '' })
+class NoNeedsYou {}
 
 const PERSONAL = { id: 'p', kind: 'Personal', name: 'Personal', playerLabel: 'P1' };
 const BUSINESS = { id: 'b', kind: 'Business', name: 'Acme LLC', playerLabel: 'P2' };
@@ -50,7 +56,9 @@ describe('HomePage stale answers', () => {
     await TestBed.configureTestingModule({
       imports: [HomePage],
       providers: [{ provide: Api, useValue: api }, provideRouter([])],
-    }).compileComponents();
+    })
+      .overrideComponent(HomePage, { remove: { imports: [NeedsYouPanel] }, add: { imports: [NoNeedsYou] } })
+      .compileComponents();
     const session = TestBed.inject(SessionStore);
     session.me.set({ displayName: 'Owner', tenantId: 't', entities: [PERSONAL, BUSINESS] });
     session.selectPlayer(PERSONAL.id);

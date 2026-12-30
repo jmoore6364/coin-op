@@ -4,6 +4,8 @@
   @if (session.activeEntity(); as player) { · {{ player.name }} }
 </p>
 
+<co-needs-you />
+
 @if (session.activeEntity(); as player) {
   <!-- One player at a time: money never mixes between players, so there is no combined figure. -->
   <div class="grid gap-4 mb-4 md:grid-cols-2">
