@@ -1,4 +1,4 @@
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Api } from '../../api/api';
 import { createVaultShareLink } from '../../api/fn/documents/create-vault-share-link';
@@ -7,6 +7,8 @@ import { listVaultAudit } from '../../api/fn/documents/list-vault-audit';
 import { listVaultShareLinks } from '../../api/fn/documents/list-vault-share-links';
 import { revokeVaultShareLink } from '../../api/fn/documents/revoke-vault-share-link';
 import { listVaultDocuments } from '../../api/fn/documents/list-vault-documents';
+import { pinVaultPowerUp } from '../../api/fn/documents/pin-vault-power-up';
+import { unpinVaultPowerUp } from '../../api/fn/documents/unpin-vault-power-up';
 import { uploadVaultDocument } from '../../api/fn/documents/upload-vault-document';
 import { uploadVaultDocumentVersion } from '../../api/fn/documents/upload-vault-document-version';
 import { VaultAuditEntryResponse } from '../../api/models/vault-audit-entry-response';
@@ -20,6 +22,7 @@ import { formatDay, today } from '../lives/money';
 import { formatSize, formatUploaded } from '../receipts/receipts';
 import {
   actorLabel,
+  applyPowerUps,
   AUDIT_LABEL,
   DEFAULT_LINK_DAYS,
   EXPIRY_LABEL,
@@ -29,6 +32,8 @@ import {
   LINK_STATE_LABEL,
   linkStatePill,
   MAX_LINK_DAYS,
+  MAX_POWER_UPS,
+  powerUpsOf,
   precheckDocument,
   precheckLinkDays,
   shareUrl,
@@ -116,6 +121,13 @@ export class InventoryPage {
   /** Drops links and activity of a document whose panel is no longer open, or an older reload. */
   private readonly detailsLoad = new LatestRequest();
 
+  /** Power-ups (#27): the pinned documents, in the owner's order, shown as a strip above the list. */
+  protected readonly powerUps = computed(() => powerUpsOf(this.documents()));
+  protected readonly maxPowerUps = MAX_POWER_UPS;
+  protected readonly powerUpError = signal<string | null>(null);
+  /** The share link just made from the strip: which document, its full address, and whether it reached the clipboard. */
+  protected readonly powerUpLink = signal<{ id: string; title: string; url: string; copied: boolean } | null>(null);
+
   constructor() {
     effect(() => {
       const entity = this.session.activeEntity();
@@ -123,6 +135,8 @@ export class InventoryPage {
       this.uploaded.set(null);
       this.closeRowForms();
       this.closeDetails();
+      this.powerUpError.set(null);
+      this.powerUpLink.set(null);
       if (entity) void this.load(entity.id, true);
     });
   }
@@ -233,6 +247,7 @@ export class InventoryPage {
       await this.api.invoke(deleteVaultDocument, { id: d.id, entityId: d.entityId });
       this.documents.update((list) => list.filter((x) => x.id !== d.id));
       this.confirmingDelete.set(null);
+      if (this.powerUpLink()?.id === d.id) this.powerUpLink.set(null);
       if (this.detailsFor() === d.id) this.closeDetails();
     } catch (e) {
       this.rowError.set(problemText(e, 'Could not delete it. Try again.'));
@@ -359,6 +374,71 @@ export class InventoryPage {
     } finally {
       this.busy.set(false);
     }
+  }
+  // Power-ups (#27).
+
+  /** Pins the document last, or unpins it. */
+  protected togglePowerUp(d: VaultDocumentResponse): Promise<void> {
+    return this.changePowerUps(d, d.powerUpPosition == null ? 'pin' : 'unpin');
+  }
+
+  /** Moves the power-up at <index> in the strip one place earlier (-1) or later (+1). */
+  protected movePowerUp(d: VaultDocumentResponse, index: number, by: -1 | 1): Promise<void> {
+    return this.changePowerUps(d, 'pin', index + by);
+  }
+
+  private async changePowerUps(d: VaultDocumentResponse, change: 'pin' | 'unpin', position: number | null = null): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.powerUpError.set(null);
+    try {
+      const powerUps =
+        change === 'pin'
+          ? await this.api.invoke(pinVaultPowerUp, { id: d.id, entityId: d.entityId, body: { position } })
+          : await this.api.invoke(unpinVaultPowerUp, { id: d.id, entityId: d.entityId });
+      if (this.session.activeEntity()?.id !== d.entityId) return;
+      this.documents.update((list) => applyPowerUps(list, powerUps));
+      if (change === 'unpin' && this.powerUpLink()?.id === d.id) this.powerUpLink.set(null);
+    } catch (e) {
+      if (this.session.activeEntity()?.id === d.entityId) {
+        this.powerUpError.set(problemText(e, change === 'pin' ? 'Could not pin it. Try again.' : 'Could not unpin it. Try again.'));
+      }
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** One click: a share link for the current version, lasting the default 7 days, copied to the clipboard. It is in the audit log. */
+  protected async copyPowerUpLink(d: VaultDocumentResponse): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.powerUpError.set(null);
+    this.powerUpLink.set(null);
+    let url: string;
+    try {
+      const created = await this.api.invoke(createVaultShareLink, {
+        id: d.id,
+        entityId: d.entityId,
+        body: { version: null, days: DEFAULT_LINK_DAYS },
+      });
+      if (this.session.activeEntity()?.id !== d.entityId) return;
+      url = shareUrl(window.location.origin, created.url);
+    } catch (e) {
+      if (this.session.activeEntity()?.id === d.entityId) this.powerUpError.set(problemText(e, 'Could not make the link. Try again.'));
+      return;
+    } finally {
+      this.busy.set(false);
+    }
+    let copied = true;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      copied = false;
+    }
+    if (this.session.activeEntity()?.id !== d.entityId) return;
+    this.powerUpLink.set({ id: d.id, title: d.title, url, copied });
+    // An open panel for this document shows the new link and its log entry.
+    if (this.detailsFor() === d.id) void this.loadDetails(d);
   }
 }
 

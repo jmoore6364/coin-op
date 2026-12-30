@@ -12,6 +12,7 @@ export interface VaultDocumentResponse {
   fileUrl: string;
   id: string;
   length: number;
+  powerUpPosition: (number | null);
   title: string;
   type: VaultDocumentType;
   version: number;

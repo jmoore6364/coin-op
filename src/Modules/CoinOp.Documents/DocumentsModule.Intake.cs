@@ -28,6 +28,7 @@ public sealed partial class DocumentsModule
         MapStatementPdfRoutes(group);
         MapInventoryRoutes(group);
         MapSharingRoutes(group);
+        MapPowerUpRoutes(group);
 
         // Phase 0 smoke test of the microservice path: API -> RabbitMQ -> intake worker -> RabbitMQ -> API.
         group.MapPost("/intake-ping", async Task<Results<Accepted<IntakePingAccepted>, ProblemHttpResult>> (

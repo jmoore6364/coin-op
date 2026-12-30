@@ -6,6 +6,8 @@ import { listVaultAudit } from '../../api/fn/documents/list-vault-audit';
 import { listVaultShareLinks } from '../../api/fn/documents/list-vault-share-links';
 import { revokeVaultShareLink } from '../../api/fn/documents/revoke-vault-share-link';
 import { listVaultDocuments } from '../../api/fn/documents/list-vault-documents';
+import { pinVaultPowerUp } from '../../api/fn/documents/pin-vault-power-up';
+import { unpinVaultPowerUp } from '../../api/fn/documents/unpin-vault-power-up';
 import { uploadVaultDocument } from '../../api/fn/documents/upload-vault-document';
 import { uploadVaultDocumentVersion } from '../../api/fn/documents/upload-vault-document-version';
 import { VaultAuditEntryResponse } from '../../api/models/vault-audit-entry-response';
@@ -15,12 +17,14 @@ import { SessionStore } from '../../core/session.store';
 import { deferred, Deferred, FakeApi, settle } from '../../testing/fake-api';
 import {
   actorLabel,
+  applyPowerUps,
   AUDIT_LABEL,
   expiryPill,
   expiryState,
   fileKind,
   linkStatePill,
   MAX_VAULT_BYTES,
+  powerUpsOf,
   precheckDocument,
   precheckLinkDays,
   shareUrl,
@@ -92,7 +96,7 @@ describe('share link and activity helpers (#26)', () => {
 const PERSONAL = { id: 'p', kind: 'Personal', name: 'Personal', playerLabel: 'P2' };
 const BUSINESS = { id: 'b', kind: 'Business', name: 'Acme LLC', playerLabel: 'P1' };
 
-function doc(entityId: string, id: string, title: string, version = 1): VaultDocumentResponse {
+function doc(entityId: string, id: string, title: string, version = 1, powerUpPosition: number | null = null): VaultDocumentResponse {
   const versions = Array.from({ length: version }, (_, i) => ({
     version: version - i,
     fileName: `${title} v${version - i}.pdf`,
@@ -115,6 +119,7 @@ function doc(entityId: string, id: string, title: string, version = 1): VaultDoc
     versionUploadedAt: '2026-12-20T10:00:00Z',
     fileUrl: `/api/documents/vault/${id}/file?entityId=${entityId}`,
     versions,
+    powerUpPosition,
   };
 }
 
@@ -450,3 +455,174 @@ describe('InventoryPage details (#26)', () => {
     expect(el.querySelector('section[aria-label^="Details of"]')).toBeNull();
   });
 });
+
+describe('power-up helpers (#27)', () => {
+  const d = (id: string, powerUpPosition: number | null) => ({ id, powerUpPosition });
+
+  it('lists the pinned documents in their order', () => {
+    expect(powerUpsOf([d('a', null), d('b', 2), d('c', 0), d('e', 5)]).map((x) => x.id)).toEqual(['c', 'b', 'e']);
+    expect(powerUpsOf([d('a', null)])).toEqual([]);
+  });
+
+  it('takes the places the API gave back and leaves unchanged documents as they were', () => {
+    const a = d('a', 0);
+    const list = [a, d('b', null), d('c', 1)];
+    const next = applyPowerUps(list, [{ id: 'a' }, { id: 'b' }]);
+    expect(next.map((x) => x.powerUpPosition)).toEqual([0, 1, null]);
+    expect(next[0]).toBe(a);
+    expect(applyPowerUps(list, []).map((x) => x.powerUpPosition)).toEqual([null, null, null]);
+  });
+});
+
+describe('InventoryPage power-ups (#27)', () => {
+  let api: FakeApi;
+  let session: SessionStore;
+  let writes: string[];
+
+  beforeEach(async () => {
+    localStorage.clear();
+    writes = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: (text: string) => (writes.push(text), Promise.resolve()) },
+    });
+    api = new FakeApi().on(listVaultDocuments, (p) =>
+      p.entityId === 'b'
+        ? [doc('b', 'd1', 'Acme W-9', 1, 1), doc('b', 'd2', 'Acme COI', 1, 0), doc('b', 'd3', 'Acme agreement')]
+        : [doc('p', 'd4', 'Sample license')],
+    );
+    await TestBed.configureTestingModule({
+      imports: [InventoryPage],
+      providers: [{ provide: Api, useValue: api }],
+    }).compileComponents();
+    session = TestBed.inject(SessionStore);
+    session.me.set({ displayName: 'Owner', tenantId: 't', entities: [BUSINESS, PERSONAL] });
+    session.selectPlayer(BUSINESS.id);
+  });
+
+  async function render() {
+    const fixture = TestBed.createComponent(InventoryPage);
+    fixture.detectChanges();
+    await settle();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  async function step(fixture: { detectChanges(): void }) {
+    await settle();
+    fixture.detectChanges();
+  }
+
+  const button = (el: HTMLElement, label: string) => el.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement;
+  const strip = (el: HTMLElement) =>
+    Array.from(el.querySelectorAll('[data-testid="power-up-title"]')).map((t) => t.textContent?.trim());
+
+  it('shows the pinned documents in order and pins one from the list', async () => {
+    const pins: unknown[] = [];
+    api.on(pinVaultPowerUp, (p) => {
+      pins.push(p);
+      return [doc('b', 'd2', 'Acme COI', 1, 0), doc('b', 'd1', 'Acme W-9', 1, 1), doc('b', 'd3', 'Acme agreement', 1, 2)];
+    });
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(strip(el)).toEqual(['Acme COI', 'Acme W-9']);
+    expect(el.querySelectorAll('[data-testid="vault-power-up"]').length).toBe(2);
+    expect(button(el, 'Move Acme COI earlier').disabled).toBe(true);
+    expect(button(el, 'Move Acme W-9 later').disabled).toBe(true);
+
+    button(el, 'Pin Acme agreement').click();
+    await step(fixture);
+
+    expect(pins).toEqual([{ id: 'd3', entityId: 'b', body: { position: null } }]);
+    expect(strip(el)).toEqual(['Acme COI', 'Acme W-9', 'Acme agreement']);
+    expect(button(el, 'Unpin Acme agreement')).not.toBeNull();
+  });
+
+  it('moves a power-up by its place in the strip and unpins one', async () => {
+    const pins: unknown[] = [];
+    api
+      .on(pinVaultPowerUp, (p) => {
+        pins.push(p);
+        return [doc('b', 'd1', 'Acme W-9', 1, 0), doc('b', 'd2', 'Acme COI', 1, 1)];
+      })
+      .on(unpinVaultPowerUp, () => [doc('b', 'd1', 'Acme W-9', 1, 0)]);
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+
+    button(el, 'Move Acme W-9 earlier').click();
+    await step(fixture);
+    expect(pins).toEqual([{ id: 'd1', entityId: 'b', body: { position: 0 } }]);
+    expect(strip(el)).toEqual(['Acme W-9', 'Acme COI']);
+
+    button(el, 'Unpin Acme COI').click();
+    await step(fixture);
+    expect(strip(el)).toEqual(['Acme W-9']);
+    expect(button(el, 'Pin Acme COI')).not.toBeNull();
+  });
+
+  it('makes a 7-day link for the current version in one click and copies it', async () => {
+    const creates: unknown[] = [];
+    api.on(createVaultShareLink, (p) => {
+      creates.push(p);
+      return { link: link('l1'), url: '/api/documents/shared/tok_en-1' };
+    });
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+
+    button(el, 'Copy share link of Acme W-9').click();
+    await step(fixture);
+
+    const url = `${window.location.origin}/api/documents/shared/tok_en-1`;
+    expect(creates).toEqual([{ id: 'd1', entityId: 'b', body: { version: null, days: 7 } }]);
+    expect(writes).toEqual([url]);
+    expect(el.querySelector('[data-testid="power-up-link-status"]')?.textContent?.trim()).toBe('Link copied. It lasts 7 days.');
+    expect((el.querySelector('[data-testid="power-up-link-url"]') as HTMLInputElement).value).toBe(url);
+  });
+
+  it('shows the link to copy by hand when the clipboard refuses', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('no')) } });
+    api.on(createVaultShareLink, () => ({ link: link('l1'), url: '/api/documents/shared/tok_en-2' }));
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+
+    button(el, 'Copy share link of Acme COI').click();
+    await step(fixture);
+
+    expect(el.querySelector('[data-testid="power-up-link-status"]')?.textContent).toContain('Could not copy it');
+    expect((el.querySelector('[data-testid="power-up-link-url"]') as HTMLInputElement).value).toContain('tok_en-2');
+  });
+
+  it('shows why a pin was refused', async () => {
+    api.on(pinVaultPowerUp, () => Promise.reject({ error: { title: 'There are already 12 power-ups. Unpin one first.' } }));
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+
+    button(el, 'Pin Acme agreement').click();
+    await step(fixture);
+
+    expect(el.querySelector('section[aria-label="Power-ups"] [role="alert"]')?.textContent?.trim()).toBe(
+      'There are already 12 power-ups. Unpin one first.',
+    );
+    expect(strip(el)).toEqual(['Acme COI', 'Acme W-9']);
+  });
+
+  it('drops a pin answer that comes after the player changed', async () => {
+    const answer = deferred<VaultDocumentResponse[]>();
+    api.on(pinVaultPowerUp, () => answer.promise);
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+
+    button(el, 'Pin Acme agreement').click();
+    await step(fixture);
+    session.selectPlayer(PERSONAL.id);
+    await step(fixture);
+    answer.resolve([doc('b', 'd3', 'Acme agreement', 1, 0)]);
+    await step(fixture);
+
+    expect(titles(el)).toEqual(['Sample license']);
+    expect(strip(el)).toEqual([]);
+    expect(el.querySelector('section[aria-label="Power-ups"]')?.textContent).toContain('Nothing pinned yet.');
+  });
+});
+
+const titles = (el: HTMLElement) => Array.from(el.querySelectorAll('[data-testid="vault-title"]')).map((t) => t.textContent?.trim());

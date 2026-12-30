@@ -202,6 +202,8 @@ public sealed partial class DocumentsModule
             await using var session = store.LightweightSession(user.TenantId.Value);
             if (await LoadLive(session, id, entityId, ct) is not { } document) return TypedResults.NotFound();
             document.DeletedAt = clock.GetUtcNow();
+            // A deleted document is no power-up any more (#27); the others keep their order.
+            document.PowerUpPosition = null;
             session.Store(document);
             session.Insert(AuditEntry(document, VaultAuditAction.Deleted, user.UserId, document.DeletedAt.Value));
             try
@@ -353,6 +355,8 @@ public sealed class VaultDocument : ITenanted
     public DateTimeOffset? DeletedAt { get; set; }
     /// <summary>Oldest first; the last one is the current version.</summary>
     public List<VaultFileVersion> Versions { get; set; } = [];
+    /// <summary>Where it is in the entity's power-ups (#27), from 0; null when it is not pinned.</summary>
+    public int? PowerUpPosition { get; set; }
 
     [JsonIgnore]
     public VaultFileVersion Current => Versions[^1];
@@ -389,7 +393,8 @@ public sealed record VaultDocumentResponse(
     long Length,
     DateTimeOffset VersionUploadedAt,
     string FileUrl,
-    List<VaultVersionResponse> Versions)
+    List<VaultVersionResponse> Versions,
+    int? PowerUpPosition)
 {
     public static VaultDocumentResponse From(VaultDocument d)
     {
@@ -398,7 +403,8 @@ public sealed record VaultDocumentResponse(
             current.Length, current.UploadedAt, UrlOf(d, null),
             d.Versions.OrderByDescending(v => v.Number)
                 .Select(v => new VaultVersionResponse(v.Number, v.FileName, v.ContentType, v.Length, v.UploadedAt, UrlOf(d, v.Number)))
-                .ToList());
+                .ToList(),
+            d.PowerUpPosition);
     }
 
     private static string UrlOf(VaultDocument d, int? version) =>

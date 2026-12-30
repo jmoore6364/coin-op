@@ -156,3 +156,25 @@ export function actorLabel(actor: string): string {
 export function versionLabel(version: number | null | undefined): string {
   return version == null ? 'current version' : `v${version}`;
 }
+
+// Power-ups (#27).
+
+/** Same limit as the API. */
+export const MAX_POWER_UPS = 12;
+
+/** The pinned documents, in the owner's order. */
+export function powerUpsOf<T extends { powerUpPosition: number | null }>(documents: readonly T[]): T[] {
+  return documents.filter((d) => d.powerUpPosition != null).sort((a, b) => a.powerUpPosition! - b.powerUpPosition!);
+}
+
+/** The list with each document's place among the power-ups the API gave back after a pin, move or unpin. */
+export function applyPowerUps<T extends { id: string; powerUpPosition: number | null }>(
+  documents: readonly T[],
+  powerUps: readonly { id: string }[],
+): T[] {
+  const position = new Map(powerUps.map((p, i) => [p.id, i]));
+  return documents.map((d) => {
+    const next = position.get(d.id) ?? null;
+    return d.powerUpPosition === next ? d : { ...d, powerUpPosition: next };
+  });
+}

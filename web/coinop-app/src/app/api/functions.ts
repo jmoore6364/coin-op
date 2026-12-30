@@ -159,6 +159,12 @@ export type { RevokeVaultShareLink$Params as RevokeVaultShareLink$Params } from 
 export { revokeVaultShareLink as revokeVaultShareLink } from './fn/documents/revoke-vault-share-link';
 export type { ListVaultAudit$Params as ListVaultAudit$Params } from './fn/documents/list-vault-audit';
 export { listVaultAudit as listVaultAudit } from './fn/documents/list-vault-audit';
+export type { ListVaultPowerUps$Params as ListVaultPowerUps$Params } from './fn/documents/list-vault-power-ups';
+export { listVaultPowerUps as listVaultPowerUps } from './fn/documents/list-vault-power-ups';
+export type { PinVaultPowerUp$Params as PinVaultPowerUp$Params } from './fn/documents/pin-vault-power-up';
+export { pinVaultPowerUp as pinVaultPowerUp } from './fn/documents/pin-vault-power-up';
+export type { UnpinVaultPowerUp$Params as UnpinVaultPowerUp$Params } from './fn/documents/unpin-vault-power-up';
+export { unpinVaultPowerUp as unpinVaultPowerUp } from './fn/documents/unpin-vault-power-up';
 export type { GetDeadlinesStatus$Params as GetDeadlinesStatus$Params } from './fn/deadlines/get-deadlines-status';
 export { getDeadlinesStatus as getDeadlinesStatus } from './fn/deadlines/get-deadlines-status';
 export type { GetPayrollStatus$Params as GetPayrollStatus$Params } from './fn/payroll/get-payroll-status';

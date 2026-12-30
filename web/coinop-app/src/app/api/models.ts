@@ -47,6 +47,7 @@ export type { PdfStatementResponse } from './models/pdf-statement-response';
 export type { PdfStatementRowResponse } from './models/pdf-statement-row-response';
 export type { PdfStatementStatus } from './models/pdf-statement-status';
 export type { PeriodStatus } from './models/period-status';
+export type { PinVaultPowerUpRequest } from './models/pin-vault-power-up-request';
 export type { PreviewRow } from './models/preview-row';
 export type { ReceiptResponse } from './models/receipt-response';
 export type { ReceiptSource } from './models/receipt-source';

@@ -57,6 +57,62 @@
   <p role="alert" class="pill pill-crit mb-4">{{ err }}</p>
 }
 
+<section class="card mb-4" aria-label="Power-ups" [attr.aria-busy]="loading()">
+  <div class="flex flex-wrap items-baseline gap-2 mb-2">
+    <h3 class="m-0 text-base font-bold">{{ session.arcadeMode() ? 'Power-ups' : 'Pinned documents' }}</h3>
+    <span class="text-[13px] text-ink2">
+      The ones people keep asking for, one click away. Pin up to {{ maxPowerUps }} from the list below.
+    </span>
+  </div>
+  @if (powerUpError(); as err) {
+    <p role="alert" class="pill pill-crit mb-2">{{ err }}</p>
+  }
+  <ol class="list-none m-0 p-0 grid gap-2 sm:grid-cols-2 xl:grid-cols-3" [attr.aria-label]="session.arcadeMode() ? 'Power-ups' : 'Pinned documents'">
+    @for (d of powerUps(); track d.id; let i = $index, first = $first, last = $last) {
+      <li class="min-w-0 border-2 border-line bg-surface2 px-3 py-2" [attr.aria-label]="d.title" data-testid="power-up">
+        <div class="flex items-center gap-2 min-w-0">
+          <b class="font-pixel text-xs text-ink3 shrink-0">{{ i + 1 }}</b>
+          <span class="truncate font-semibold" [title]="d.title" data-testid="power-up-title">{{ d.title }}</span>
+          @if (expiry(d) === 'expired' || expiry(d) === 'soon') {
+            <span class="pill shrink-0" [class]="expiryPill(expiry(d))">{{ expiryLabel[expiry(d)] }}</span>
+          }
+        </div>
+        <div class="text-[12px] text-ink3 truncate mb-2">{{ typeLabel[d.type] }} · v{{ d.version }} · {{ fileKind(d.contentType) }}</div>
+        <div class="flex flex-wrap items-center gap-1">
+          <a class="btn" [href]="d.fileUrl" download [attr.aria-label]="'Download ' + d.title">Download</a>
+          <button type="button" class="btn" [disabled]="busy()" (click)="copyPowerUpLink(d)" [attr.aria-label]="'Copy share link of ' + d.title">
+            Copy share link
+          </button>
+          <span class="ml-auto"></span>
+          <button type="button" class="btn" [disabled]="busy() || first" (click)="movePowerUp(d, i, -1)" [attr.aria-label]="'Move ' + d.title + ' earlier'">←</button>
+          <button type="button" class="btn" [disabled]="busy() || last" (click)="movePowerUp(d, i, 1)" [attr.aria-label]="'Move ' + d.title + ' later'">→</button>
+        </div>
+        @if (powerUpLink(); as made) {
+          @if (made.id === d.id) {
+            <div class="mt-2" role="status">
+              <p class="text-[12px] m-0 mb-1" [class.text-ink2]="made.copied" data-testid="power-up-link-status">
+                {{ made.copied ? 'Link copied. It lasts 7 days.' : 'Could not copy it: select the link and copy it yourself. It lasts 7 days.' }}
+              </p>
+              <input
+                class="w-full min-w-0 font-mono text-xs bg-surface border-2 border-line text-ink px-2 py-1.5"
+                readonly
+                [value]="made.url"
+                [attr.aria-label]="'Share link of ' + d.title"
+                data-testid="power-up-link-url"
+                (focus)="$any($event.target).select()"
+              />
+            </div>
+          }
+        }
+      </li>
+    } @empty {
+      <li class="text-[13px] text-ink3">
+        @if (loading()) { Loading… } @else { Nothing pinned yet. Use Pin on a document below to keep it here. }
+      </li>
+    }
+  </ol>
+</section>
+
 <section class="card" aria-label="Documents" [attr.aria-busy]="loading()">
   <div class="flex items-center gap-3 mb-2 text-[13px] text-ink2">
     <span>Documents <b class="font-pixel text-xs text-ink ml-1.5" data-testid="vault-count">{{ loading() ? '…' : documents().length }}</b></span>
@@ -65,20 +121,25 @@
     <p role="alert" class="pill pill-crit mb-2">{{ err }}</p>
   }
   <div class="overflow-x-auto">
-    <table class="w-full min-w-[78rem] table-fixed border-collapse text-sm">
+    <table class="w-full min-w-[83rem] table-fixed border-collapse text-sm">
       <thead>
         <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
           <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Title</th>
           <th class="w-52 px-2 py-1.5 border-b-2 border-line font-semibold">Type</th>
           <th class="w-52 px-2 py-1.5 border-b-2 border-line font-semibold">Expires</th>
           <th class="w-56 px-2 py-1.5 border-b-2 border-line font-semibold">Current version</th>
-          <th class="w-[26rem] px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+          <th class="w-[31rem] px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>
         @for (d of documents(); track d.id) {
           <tr [attr.aria-label]="d.title">
-            <td class="px-2 py-2.5 border-b border-line truncate font-semibold" [title]="d.title" data-testid="vault-title">{{ d.title }}</td>
+            <td class="px-2 py-2.5 border-b border-line truncate font-semibold" [title]="d.title">
+              @if (d.powerUpPosition != null) {
+                <span class="pill pill-good mr-1" data-testid="vault-power-up">{{ session.arcadeMode() ? 'power-up' : 'pinned' }}</span>
+              }
+              <span data-testid="vault-title">{{ d.title }}</span>
+            </td>
             <td class="px-2 py-2.5 border-b border-line truncate" data-testid="vault-type">{{ typeLabel[d.type] }}</td>
             <td class="px-2 py-2.5 border-b border-line whitespace-nowrap" data-testid="vault-expiry">
               @if (d.expiresOn) {
@@ -113,6 +174,15 @@
                     Versions
                   </button>
                 }
+                <button
+                  type="button"
+                  class="btn ml-1"
+                  [disabled]="busy()"
+                  (click)="togglePowerUp(d)"
+                  [attr.aria-label]="(d.powerUpPosition == null ? 'Pin ' : 'Unpin ') + d.title"
+                >
+                  {{ d.powerUpPosition == null ? 'Pin' : 'Unpin' }}
+                </button>
                 <button
                   type="button"
                   class="btn ml-1"

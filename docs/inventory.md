@@ -42,6 +42,17 @@ Each entry records when it happened, the version it was about, and the link for 
 
 API: `GET /api/documents/vault/{id}/audit?entityId=`.
 
+## Power-ups
+
+Power-ups are pinned documents, the ones people keep asking for (W-9, certificate of insurance, good standing). They show as a strip at the top of the Inventory page, in an order you choose. Each one has two one-click actions:
+
+- **Download**: the current version, logged as `Viewed`.
+- **Copy share link**: makes a share link for the current version that lasts 7 days, and copies its address to the clipboard. It's logged as `LinkCreated`, and you can revoke it from the document's Details panel. If the browser blocks the clipboard, the address shows so you can copy it by hand.
+
+Pin and unpin from the document list. Use the arrows in the strip to change the order. Each player has its own power-ups, with at most 12 per player. Deleting a document removes it from the strip.
+
+API: `GET /api/documents/vault/power-ups` lists them in order. `PUT /api/documents/vault/{id}/power-up` (body `{ "position": 0 }`, optional) pins a document at that position, counting from 0, or moves it there. Without a position, a new power-up goes last and one already pinned stays where it is. `DELETE /api/documents/vault/{id}/power-up` unpins it. Both return the power-ups in their new order. A 13th power-up gets 409, and so does a change that clashes with another change made at the same moment. All of these take `?entityId=`.
+
 ## Encryption at rest
 
 The API encrypts every Inventory file **before** it goes to blob storage (`IFileStore`, Azurite locally), so storage only ever holds ciphertext:
