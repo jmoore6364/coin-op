@@ -84,3 +84,60 @@ function Test-BackupFolder([string]$Folder) {
     }
     $manifest
 }
+
+# --- Inventory encryption keys (#25) -----------------------------------------------------
+# Inventory files are encrypted with Documents:EncryptionKey before they reach blob storage, so a backup of the
+# blobs is unreadable without the key. The key can be in the Development key folder, in the API's user secrets,
+# or in the user's environment (docs/inventory.md). These helpers find and put back all three.
+
+$script:SecretsFile = Join-Path $env:APPDATA 'Microsoft\UserSecrets\coinop-api\secrets.json'
+
+function Get-DefaultKeyFolder { Join-Path $env:LOCALAPPDATA 'CoinOp\keys' }
+
+# The key's short id, as the app records it with every file ("k" + 12 hex digits of its SHA-256). Never the key.
+function Get-InventoryKeyId([string]$Base64) {
+    $bytes = [Convert]::FromBase64String($Base64.Trim())
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $hash = $sha.ComputeHash($bytes) } finally { $sha.Dispose() }
+    'k' + (-join ($hash[0..5] | ForEach-Object { $_.ToString('x2') }))
+}
+
+# Documents:EncryptionKey and Documents:PreviousKeys from the API's user secrets, flat ("Documents:EncryptionKey")
+# or nested ({"Documents": {"EncryptionKey": ...}}). Returns $null when there are none.
+function Read-SecretsKeys {
+    if (-not (Test-Path $script:SecretsFile)) { return $null }
+    $json = Get-Content $script:SecretsFile -Raw | ConvertFrom-Json
+    $current = $null
+    $previous = @()
+    foreach ($p in $json.PSObject.Properties) {
+        if ($p.Name -eq 'Documents:EncryptionKey') { $current = [string]$p.Value }
+        elseif ($p.Name -like 'Documents:PreviousKeys:*') { $previous += [string]$p.Value }
+        elseif ($p.Name -eq 'Documents' -and $p.Value) {
+            if ($p.Value.EncryptionKey) { $current = [string]$p.Value.EncryptionKey }
+            if ($p.Value.PreviousKeys) { $previous += @($p.Value.PreviousKeys | ForEach-Object { [string]$_ }) }
+        }
+    }
+    if (-not $current -and $previous.Count -eq 0) { return $null }
+    [ordered]@{ encryptionKey = $current; previousKeys = @($previous) }
+}
+
+# Writes the keys into the API's user secrets (flat names), keeping every other secret as it is.
+function Write-SecretsKeys($Keys) {
+    $json = if (Test-Path $script:SecretsFile) { Get-Content $script:SecretsFile -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
+    $kept = [ordered]@{}
+    foreach ($p in $json.PSObject.Properties) {
+        if ($p.Name -eq 'Documents:EncryptionKey' -or $p.Name -like 'Documents:PreviousKeys:*') { continue }
+        if ($p.Name -eq 'Documents' -and $p.Value) {
+            $rest = [ordered]@{}
+            foreach ($q in $p.Value.PSObject.Properties) { if ($q.Name -notin 'EncryptionKey', 'PreviousKeys') { $rest[$q.Name] = $q.Value } }
+            if ($rest.Count -gt 0) { $kept['Documents'] = $rest }
+            continue
+        }
+        $kept[$p.Name] = $p.Value
+    }
+    if ($Keys.encryptionKey) { $kept['Documents:EncryptionKey'] = $Keys.encryptionKey }
+    $i = 0
+    foreach ($k in @($Keys.previousKeys)) { if ($k) { $kept["Documents:PreviousKeys:$i"] = $k; $i++ } }
+    New-Item -ItemType Directory -Force (Split-Path $script:SecretsFile) | Out-Null
+    $kept | ConvertTo-Json -Depth 6 | Set-Content $script:SecretsFile -Encoding UTF8
+}

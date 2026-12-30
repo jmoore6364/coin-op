@@ -32,4 +32,10 @@ public sealed class InMemoryFileStore : IFileStore
     }
 
     public byte[]? Read(string key) => _files.TryGetValue(key, out var file) ? file.Bytes : null;
+
+    /// <summary>The content type the file was stored with.</summary>
+    public string? ContentTypeOf(string key) => _files.TryGetValue(key, out var file) ? file.ContentType : null;
+
+    /// <summary>Replaces what is stored under the key, as if storage had been changed behind the app's back.</summary>
+    public void Overwrite(string key, byte[] bytes) => _files[key] = (_files[key].ContentType, bytes);
 }

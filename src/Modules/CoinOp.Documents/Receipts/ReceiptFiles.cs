@@ -43,8 +43,8 @@ public static class ReceiptFiles
         return null;
     }
 
-    /// <summary>The name to keep: no folders, no control characters, at most 120 characters, never empty.</summary>
-    public static string CleanName(string? fileName)
+    /// <summary>The name to keep: no folders, no control characters, at most 120 characters, never empty (<paramref name="fallback"/>).</summary>
+    public static string CleanName(string? fileName, string fallback = "receipt")
     {
         var name = Path.GetFileName((fileName ?? "").Replace('\\', '/'));
         name = new string(name.Where(c => !char.IsControl(c)).ToArray()).Trim();
@@ -53,6 +53,6 @@ public static class ReceiptFiles
             var ext = Path.GetExtension(name);
             name = ext.Length is > 0 and <= 10 ? name[..(120 - ext.Length)] + ext : name[..120];
         }
-        return name.Length == 0 ? "receipt" : name;
+        return name.Length == 0 ? fallback : name;
     }
 }

@@ -1,0 +1,169 @@
+<h2 class="page-title">{{ session.label(item).toUpperCase() }}</h2>
+<p class="text-ink2 mb-5">
+  Documents{{ session.activeEntity() ? ' for ' + session.activeEntity()!.name : '' }}: W-9s, certificates, agreements, licenses.
+  PDF, PNG, JPEG, Word, Excel or PowerPoint, up to 25 MB each. Files are encrypted when stored.
+</p>
+
+<section class="card mb-4 max-w-3xl" aria-labelledby="vault-upload-h">
+  <h3 id="vault-upload-h" class="m-0 mb-3 text-base font-bold">
+    {{ session.arcadeMode() ? 'Stash an item' : 'Upload a document' }}
+  </h3>
+  <form [formGroup]="form" (ngSubmit)="upload(fileInput)" novalidate aria-label="Upload a document">
+    <div class="grid gap-3 sm:grid-cols-2">
+      <label class="field">
+        <span>Type</span>
+        <select formControlName="type" [attr.aria-invalid]="form.controls.type.touched && form.controls.type.invalid">
+          <option value="" disabled>Choose a type</option>
+          @for (t of types; track t) {
+            <option [value]="t">{{ typeLabel[t] }}</option>
+          }
+        </select>
+      </label>
+      <label class="field">
+        <span>Title</span>
+        <input formControlName="title" autocomplete="off" maxlength="120" placeholder="The file's name if left empty" />
+      </label>
+      <label class="field">
+        <span>Expires on (optional)</span>
+        <input type="date" formControlName="expiresOn" />
+      </label>
+      <label class="field">
+        <span>File</span>
+        <input
+          #fileInput
+          type="file"
+          [accept]="accept"
+          [disabled]="!session.activeEntity() || uploading()"
+          (change)="pick($event, pickFile)"
+          aria-label="Choose a document file"
+        />
+      </label>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 mt-3">
+      <button type="submit" class="btn btn-primary" [disabled]="!session.activeEntity() || uploading()">
+        {{ uploading() ? 'UPLOADING…' : 'UPLOAD' }}
+      </button>
+      @if (uploaded(); as title) {
+        <span class="pill pill-good" role="status" data-testid="vault-uploaded">Uploaded {{ title }}</span>
+      }
+    </div>
+    @if (uploadError(); as err) {
+      <p role="alert" class="pill pill-crit mt-3 mb-0">{{ err }}</p>
+    }
+  </form>
+</section>
+
+@if (error(); as err) {
+  <p role="alert" class="pill pill-crit mb-4">{{ err }}</p>
+}
+
+<section class="card" aria-label="Documents" [attr.aria-busy]="loading()">
+  <div class="flex items-center gap-3 mb-2 text-[13px] text-ink2">
+    <span>Documents <b class="font-pixel text-xs text-ink ml-1.5" data-testid="vault-count">{{ loading() ? '…' : documents().length }}</b></span>
+  </div>
+  @if (rowError(); as err) {
+    <p role="alert" class="pill pill-crit mb-2">{{ err }}</p>
+  }
+  <div class="overflow-x-auto">
+    <table class="w-full min-w-[72rem] table-fixed border-collapse text-sm">
+      <thead>
+        <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Title</th>
+          <th class="w-52 px-2 py-1.5 border-b-2 border-line font-semibold">Type</th>
+          <th class="w-52 px-2 py-1.5 border-b-2 border-line font-semibold">Expires</th>
+          <th class="w-56 px-2 py-1.5 border-b-2 border-line font-semibold">Current version</th>
+          <th class="w-80 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (d of documents(); track d.id) {
+          <tr [attr.aria-label]="d.title">
+            <td class="px-2 py-2.5 border-b border-line truncate font-semibold" [title]="d.title" data-testid="vault-title">{{ d.title }}</td>
+            <td class="px-2 py-2.5 border-b border-line truncate" data-testid="vault-type">{{ typeLabel[d.type] }}</td>
+            <td class="px-2 py-2.5 border-b border-line whitespace-nowrap" data-testid="vault-expiry">
+              @if (d.expiresOn) {
+                <span class="tabular-nums">{{ formatDay(d.expiresOn) }}</span>
+                @if (expiry(d) === 'expired' || expiry(d) === 'soon') {
+                  <span class="pill ml-1" [class]="expiryPill(expiry(d))" data-testid="vault-expiry-state">{{ expiryLabel[expiry(d)] }}</span>
+                }
+              } @else {
+                <span class="text-ink3">—</span>
+              }
+            </td>
+            <td class="px-2 py-2.5 border-b border-line truncate" [title]="d.fileName" data-testid="vault-version">
+              v{{ d.version }} · {{ formatUploaded(d.versionUploadedAt) }}
+              <span class="block text-[12px] text-ink3 truncate">{{ fileKind(d.contentType) }} · {{ formatSize(d.length) }}</span>
+            </td>
+            <td class="px-2 py-2 border-b border-line text-right whitespace-nowrap">
+              @if (confirmingDelete() === d.id) {
+                <span class="text-xs text-ink2 mr-2">Delete it?</span>
+                <button type="button" class="btn !border-pink" [disabled]="busy()" (click)="remove(d)">Yes, delete</button>
+                <button type="button" class="btn ml-1" (click)="confirmingDelete.set(null)">No</button>
+              } @else {
+                <a class="btn" [href]="d.fileUrl" download [attr.aria-label]="'Download ' + d.title">Download</a>
+                <button type="button" class="btn ml-1" (click)="startVersion(d)" [attr.aria-label]="'Upload a new version of ' + d.title">New version</button>
+                @if (d.versions.length > 1) {
+                  <button
+                    type="button"
+                    class="btn ml-1"
+                    (click)="toggleVersions(d)"
+                    [attr.aria-expanded]="showingVersions() === d.id"
+                    [attr.aria-label]="'Versions of ' + d.title"
+                  >
+                    Versions
+                  </button>
+                }
+                <button type="button" class="btn ml-1" (click)="closeRowForms(); confirmingDelete.set(d.id)" [attr.aria-label]="'Delete ' + d.title">
+                  Delete
+                </button>
+              }
+            </td>
+          </tr>
+          @if (versionFor() === d.id) {
+            <tr>
+              <td colspan="5" class="px-2 py-3 border-b border-line bg-surface2">
+                <form class="flex flex-wrap items-end gap-3" (submit)="$event.preventDefault(); uploadVersion(d)" novalidate [attr.aria-label]="'New version of ' + d.title">
+                  <label class="field">
+                    <span>New file</span>
+                    <input type="file" [accept]="accept" (change)="pick($event, pickVersionFile)" [attr.aria-label]="'New version file for ' + d.title" />
+                  </label>
+                  <label class="field">
+                    <span>New expiry date (optional)</span>
+                    <input type="date" [value]="versionExpiry()" (input)="versionExpiry.set($any($event.target).value)" />
+                  </label>
+                  <button type="submit" class="btn btn-primary" [disabled]="busy()">{{ busy() ? 'UPLOADING…' : 'UPLOAD VERSION' }}</button>
+                  <button type="button" class="btn" (click)="closeRowForms()">Cancel</button>
+                </form>
+                @if (versionError(); as err) {
+                  <p role="alert" class="pill pill-crit mt-3 mb-0">{{ err }}</p>
+                }
+              </td>
+            </tr>
+          }
+          @if (showingVersions() === d.id) {
+            <tr>
+              <td colspan="5" class="px-2 py-3 border-b border-line">
+                <ul class="list-none m-0 p-0 grid gap-1.5" [attr.aria-label]="'Versions of ' + d.title">
+                  @for (v of d.versions; track v.version) {
+                    <li class="flex flex-wrap items-center gap-2 text-[13px]" data-testid="vault-version-item">
+                      <b class="font-pixel text-xs">v{{ v.version }}</b>
+                      <span class="truncate max-w-[24rem]" [title]="v.fileName">{{ v.fileName }}</span>
+                      <span class="text-ink3">{{ formatUploaded(v.uploadedAt) }} · {{ formatSize(v.length) }}</span>
+                      <a class="btn ml-auto" [href]="v.fileUrl" download [attr.aria-label]="'Download version ' + v.version + ' of ' + d.title">Download</a>
+                    </li>
+                  }
+                </ul>
+              </td>
+            </tr>
+          }
+        } @empty {
+          <tr>
+            <td colspan="5" class="px-2 py-3 text-ink3">
+              @if (loading()) { Loading… } @else { No documents yet. Upload the first one. }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>

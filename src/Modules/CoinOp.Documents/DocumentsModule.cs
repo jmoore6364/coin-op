@@ -30,6 +30,7 @@ public sealed partial class DocumentsModule : IModule
         AddMailbox(services, configuration);
         AddReceiptReading(services);
         services.AddSingleton<StatementPdfReadLinks>();
+        AddInventory(services, configuration);
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)

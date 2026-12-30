@@ -32,6 +32,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>The app's clock (TimeProvider): real time unless a test pins it.</summary>
     public TestClock Clock { get; } = new();
 
+    /// <summary>The Inventory encryption key the tests run with (#25). Test-only: never a real key.</summary>
+    public const string VaultTestKey = "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=";
+
     /// <summary>The running host, for Wolverine message tracking.</summary>
     public IHost Host { get; private set; } = null!;
 
@@ -72,6 +75,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("CoinOp:Subscriptions:RenewalCheck", "false");
         // ... and the mail pickup too.
         builder.UseSetting("CoinOp:Gmail:PickupMinutes", "0");
+        // A fixed Inventory key (#25), and no Development key folder in the user profile.
+        builder.UseSetting("Documents:EncryptionKey", VaultTestKey);
+        builder.UseSetting("Documents:KeyFolder", Path.Combine(Path.GetTempPath(), "coinop-tests-no-keys", Guid.NewGuid().ToString("N")));
         builder.ConfigureServices(services => services.DisableAllExternalWolverineTransports());
         builder.ConfigureTestServices(services =>
         {

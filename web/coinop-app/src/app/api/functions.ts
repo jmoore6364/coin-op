@@ -137,6 +137,18 @@ export type { ConnectMailbox$Params as ConnectMailbox$Params } from './fn/docume
 export { connectMailbox as connectMailbox } from './fn/documents/connect-mailbox';
 export type { PickUpMail$Params as PickUpMail$Params } from './fn/documents/pick-up-mail';
 export { pickUpMail as pickUpMail } from './fn/documents/pick-up-mail';
+export type { ListVaultDocuments$Params as ListVaultDocuments$Params } from './fn/documents/list-vault-documents';
+export { listVaultDocuments as listVaultDocuments } from './fn/documents/list-vault-documents';
+export type { UploadVaultDocument$Params as UploadVaultDocument$Params } from './fn/documents/upload-vault-document';
+export { uploadVaultDocument as uploadVaultDocument } from './fn/documents/upload-vault-document';
+export type { GetVaultDocument$Params as GetVaultDocument$Params } from './fn/documents/get-vault-document';
+export { getVaultDocument as getVaultDocument } from './fn/documents/get-vault-document';
+export type { DeleteVaultDocument$Params as DeleteVaultDocument$Params } from './fn/documents/delete-vault-document';
+export { deleteVaultDocument as deleteVaultDocument } from './fn/documents/delete-vault-document';
+export type { UploadVaultDocumentVersion$Params as UploadVaultDocumentVersion$Params } from './fn/documents/upload-vault-document-version';
+export { uploadVaultDocumentVersion as uploadVaultDocumentVersion } from './fn/documents/upload-vault-document-version';
+export type { DownloadVaultDocument$Params as DownloadVaultDocument$Params } from './fn/documents/download-vault-document';
+export { downloadVaultDocument as downloadVaultDocument } from './fn/documents/download-vault-document';
 export type { GetDeadlinesStatus$Params as GetDeadlinesStatus$Params } from './fn/deadlines/get-deadlines-status';
 export { getDeadlinesStatus as getDeadlinesStatus } from './fn/deadlines/get-deadlines-status';
 export type { GetPayrollStatus$Params as GetPayrollStatus$Params } from './fn/payroll/get-payroll-status';

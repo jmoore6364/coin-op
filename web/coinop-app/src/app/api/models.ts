@@ -69,3 +69,6 @@ export type { TransferKind } from './models/transfer-kind';
 export type { TransferResponse } from './models/transfer-response';
 export type { TransferStatus } from './models/transfer-status';
 export type { UpdateCategoriesRequest } from './models/update-categories-request';
+export type { VaultDocumentResponse } from './models/vault-document-response';
+export type { VaultDocumentType } from './models/vault-document-type';
+export type { VaultVersionResponse } from './models/vault-version-response';

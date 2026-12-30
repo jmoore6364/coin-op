@@ -17,6 +17,7 @@ public sealed partial class DocumentsModule
         ConfigureReceipts(opts);
         ConfigureMailbox(opts);
         ConfigureStatementPdfs(opts);
+        ConfigureInventory(opts);
     }
 
     static partial void MapRoutes(RouteGroupBuilder group)
@@ -24,6 +25,7 @@ public sealed partial class DocumentsModule
         MapReceiptRoutes(group);
         MapMailboxRoutes(group);
         MapStatementPdfRoutes(group);
+        MapInventoryRoutes(group);
 
         // Phase 0 smoke test of the microservice path: API -> RabbitMQ -> intake worker -> RabbitMQ -> API.
         group.MapPost("/intake-ping", async Task<Results<Accepted<IntakePingAccepted>, ProblemHttpResult>> (
