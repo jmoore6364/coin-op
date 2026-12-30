@@ -49,6 +49,64 @@
         }
       }
     },
+    "/api/me/preferences": {
+      "get": {
+        "tags": [
+          "Coin-Op"
+        ],
+        "operationId": "GetPreferences",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferencesResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Coin-Op"
+        ],
+        "operationId": "UpdatePreferences",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePreferencesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferencesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ledger/status": {
       "get": {
         "tags": [
@@ -5852,6 +5910,17 @@
           }
         }
       },
+      "PreferencesResponse": {
+        "required": [
+          "arcadeMode"
+        ],
+        "type": "object",
+        "properties": {
+          "arcadeMode": {
+            "type": "boolean"
+          }
+        }
+      },
       "PreviewRow": {
         "required": [
           "postedOn",
@@ -6721,6 +6790,20 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "UpdatePreferencesRequest": {
+        "required": [
+          "arcadeMode"
+        ],
+        "type": "object",
+        "properties": {
+          "arcadeMode": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },

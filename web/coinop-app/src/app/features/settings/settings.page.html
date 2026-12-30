@@ -5,6 +5,30 @@
   <p role="status" class="pill mb-4" [class.pill-good]="o.good" [class.pill-crit]="!o.good" data-testid="sign-in-outcome">{{ o.text }}</p>
 }
 
+<section class="card max-w-3xl mb-4" aria-labelledby="display-h">
+  <h3 id="display-h" class="m-0 mb-3 text-base font-bold">Display</h3>
+  <label class="flex items-start gap-3 cursor-pointer">
+    <input
+      type="checkbox"
+      role="switch"
+      class="accent-gold size-4 mt-0.5 cursor-pointer"
+      data-testid="settings-arcade-toggle"
+      [checked]="session.arcadeMode()"
+      (change)="session.setArcadeMode($any($event.target).checked)"
+    />
+    <span>
+      <span class="block font-semibold">Arcade names</span>
+      <span class="block text-[13px] text-ink2">
+        On: Lives, Coins, Inventory, Levels and the rest of the arcade words. Off: plain names (Subscriptions, Money, Documents,
+        Deadlines), for an accountant or anyone who prefers them. Saved for your account.
+      </span>
+    </span>
+  </label>
+  <p class="text-[13px] text-ink3 mt-3 mb-0" data-testid="arcade-mode-status">
+    {{ session.arcadeMode() ? 'Arcade names are on.' : 'Plain names are on.' }}
+  </p>
+</section>
+
 <section class="card max-w-3xl" aria-labelledby="gmail-h">
   <div class="flex items-center gap-3 mb-3">
     <h3 id="gmail-h" class="m-0 text-base font-bold">{{ session.arcadeMode() ? 'Ticket mail slot' : 'Gmail receipts' }}</h3>
@@ -31,7 +55,7 @@
       }
       @case ('not-connected') {
         <p class="text-sm mb-3">
-          Receipts will be filed under <b>{{ session.activeEntity()?.name ?? 'the selected player' }}</b>. Google asks you to sign in
+          Receipts will be filed under <b>{{ session.activeEntity()?.name ?? 'the selected ' + session.term('player') }}</b>. Google asks you to sign in
           and allow read-only access.
         </p>
         <button type="button" class="btn btn-primary" [disabled]="!session.activeEntity() || !!busy()" (click)="connect()">
@@ -43,7 +67,7 @@
           <dt class="text-ink2">Mailbox</dt>
           <dd class="m-0 font-semibold" data-testid="mailbox-account">{{ m.account }}</dd>
           <dt class="text-ink2">Filed under</dt>
-          <dd class="m-0" data-testid="mailbox-entity">{{ filedUnder() ?? 'a player no longer on this account' }}</dd>
+          <dd class="m-0" data-testid="mailbox-entity">{{ filedUnder() ?? (session.arcadeMode() ? 'a player' : 'an entity') + ' no longer on this account' }}</dd>
           <dt class="text-ink2">Schedule</dt>
           <dd class="m-0">{{ scheduleText(m.pickupMinutes) }}</dd>
           <dt class="text-ink2">Last pickup</dt>

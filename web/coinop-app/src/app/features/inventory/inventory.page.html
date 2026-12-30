@@ -69,9 +69,9 @@
   <p role="alert" class="pill pill-crit mb-4">{{ err }}</p>
 }
 
-<section class="card mb-4" aria-label="Power-ups" [attr.aria-busy]="loading()">
+<section class="card mb-4" [attr.aria-label]="session.term('powerUps')" [attr.aria-busy]="loading()">
   <div class="flex flex-wrap items-baseline gap-2 mb-2">
-    <h3 class="m-0 text-base font-bold">{{ session.arcadeMode() ? 'Power-ups' : 'Pinned documents' }}</h3>
+    <h3 class="m-0 text-base font-bold">{{ session.term('powerUps') }}</h3>
     <span class="text-[13px] text-ink2">
       The ones people keep asking for, one click away. Pin up to {{ maxPowerUps }} from the list below.
     </span>
@@ -79,7 +79,7 @@
   @if (powerUpError(); as err) {
     <p role="alert" class="pill pill-crit mb-2">{{ err }}</p>
   }
-  <ol class="list-none m-0 p-0 grid gap-2 sm:grid-cols-2 xl:grid-cols-3" [attr.aria-label]="session.arcadeMode() ? 'Power-ups' : 'Pinned documents'">
+  <ol class="list-none m-0 p-0 grid gap-2 sm:grid-cols-2 xl:grid-cols-3" [attr.aria-label]="session.term('powerUps')">
     @for (d of powerUps(); track d.id; let i = $index, first = $first, last = $last) {
       <li class="min-w-0 border-2 border-line bg-surface2 px-3 py-2" [attr.aria-label]="d.title" data-testid="power-up">
         <div class="flex items-center gap-2 min-w-0">

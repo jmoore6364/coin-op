@@ -105,7 +105,7 @@ export class LivesPage {
   }
 
   protected playerName(entityId: string): string {
-    return this.entityById().get(entityId)?.name ?? 'Unknown player';
+    return this.entityById().get(entityId)?.name ?? this.session.term('unknownPlayer');
   }
 
   protected startAdd(): void {

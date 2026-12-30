@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, request, test, type Page } from '@playwright/test';
+import { startInArcadeMode } from './arcade-mode';
 
 // Inventory (#27): power-ups. Pin the documents people keep asking for, put them in order, and hand one out in one click:
 // download, or a share link copied to the clipboard (and logged). Made-up files only.
@@ -9,9 +10,7 @@ const pdf = (label: string) =>
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.removeItem('coinop.arcadeMode'));
-});
+startInArcadeMode();
 
 async function upload(page: Page, type: string, title: string, file: Buffer) {
   const form = page.getByRole('form', { name: 'Upload a document' });

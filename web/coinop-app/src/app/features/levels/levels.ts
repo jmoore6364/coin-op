@@ -1,5 +1,6 @@
 /** Levels (#31): helpers for the deadlines page. The API owns the dates; these only label them. */
 
+import { pickLabel, TERMS } from '../../core/labels';
 import type { DeadlineKind } from '../../api/models/deadline-kind';
 import type { DeadlineRecurrence } from '../../api/models/deadline-recurrence';
 import type { DeadlineStatus } from '../../api/models/deadline-status';
@@ -111,8 +112,8 @@ export function sourcesLabel(arcade: boolean): string {
 export function sourceCheckNotice(added: number, forOthers: number, arcade: boolean): string {
   const unit = arcade ? 'level' : 'deadline';
   const plural = (n: number) => `${n} ${unit}${n === 1 ? '' : 's'}`;
-  const others = forOthers > 0 ? `${forOthers} for ${forOthers === 1 ? 'another player' : 'other players'}` : '';
+  const others = forOthers > 0 ? `${forOthers} for ${pickLabel(forOthers === 1 ? TERMS.anotherPlayer : TERMS.otherPlayers, arcade)}` : '';
   if (added === 0 && !others) return `Nothing new from ${sourcesLabel(arcade)}.`;
-  if (added === 0) return `Nothing new for this player from ${sourcesLabel(arcade)}; added ${others}.`;
+  if (added === 0) return `Nothing new for this ${pickLabel(TERMS.player, arcade)} from ${sourcesLabel(arcade)}; added ${others}.`;
   return `Added ${plural(added)} from ${sourcesLabel(arcade)}${others ? `, and ${others}` : ''}.`;
 }

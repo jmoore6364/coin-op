@@ -1,4 +1,5 @@
 import { expect, request, test, type Page } from '@playwright/test';
+import { startInArcadeMode } from './arcade-mode';
 
 // Inventory (#30): personal ID documents. Only the file, its title, an optional holder and the expiry date are kept, never the
 // ID number. They can't be pinned or go in a packet, and a share link needs an explicit yes and lasts 24 hours. Made-up files
@@ -16,9 +17,7 @@ async function switchPlayer(page: Page, name: string): Promise<void> {
   await expect(page.getByRole('button', { name: 'Switch player (business or personal)' })).toContainText(name);
 }
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.removeItem('coinop.arcadeMode'));
-});
+startInArcadeMode();
 
 test('an ID document keeps only the file and its expiry, and is shared only on a yes, for 24 hours', async ({ page }) => {
   const title = `Owner passport ${tag()}`;

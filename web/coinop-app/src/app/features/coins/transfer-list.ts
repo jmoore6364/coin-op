@@ -136,7 +136,7 @@ export class TransferList {
 
   protected withName(t: TransferResponse): string {
     const id = otherEntityId(t, this.playerKind());
-    return this.session.entities().find((e) => e.id === id)?.name ?? 'another player';
+    return this.session.entities().find((e) => e.id === id)?.name ?? this.session.term('anotherPlayer');
   }
 
   protected statusLabel(t: TransferResponse): string {

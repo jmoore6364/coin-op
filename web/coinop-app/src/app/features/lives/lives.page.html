@@ -1,7 +1,7 @@
 <h2 class="page-title">{{ session.label(item).toUpperCase() }}</h2>
 <p class="text-ink2 mb-4">
   @if (allPlayers()) {
-    Every recurring charge for all players. Money totals stay per player.
+    Every recurring charge for all {{ session.term('players') }}. Money totals stay per {{ session.term('player') }}.
   } @else {
     Every recurring charge{{ session.activeEntity() ? ' for ' + session.activeEntity()!.name : '' }}.
   }
@@ -9,7 +9,7 @@
 
 <div class="flex gap-0 mb-5" role="group" aria-label="Whose subscriptions">
   <button type="button" class="btn aria-pressed:relative aria-pressed:z-10 aria-pressed:border-gold aria-pressed:text-gold" [attr.aria-pressed]="!allPlayers()" (click)="allPlayers.set(false)" [disabled]="!session.activeEntity()">
-    {{ session.activeEntity()?.name ?? 'This player' }}
+    {{ session.activeEntity()?.name ?? session.term('thisPlayer') }}
   </button>
   <button type="button" class="btn -ml-0.5 aria-pressed:relative aria-pressed:z-10 aria-pressed:border-gold aria-pressed:text-gold" [attr.aria-pressed]="allPlayers()" (click)="allPlayers.set(true)" [disabled]="!session.activeEntity()">
     {{ session.arcadeMode() ? 'ALL PLAYERS' : 'All' }}
@@ -51,7 +51,7 @@
     <div class="grid gap-3 sm:grid-cols-2">
       @if (allPlayers() && editing() === 'new') {
         <label class="field sm:col-span-2">
-          <span>Player</span>
+          <span>{{ session.term('Player') }}</span>
           <select formControlName="entityId">
             @for (e of session.entities(); track e.id) { <option [value]="e.id">{{ e.name }}</option> }
           </select>
@@ -101,11 +101,11 @@
       <thead>
         <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
           <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Vendor</th>
-          @if (allPlayers()) { <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Player</th> }
+          @if (allPlayers()) { <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">{{ session.term('Player') }}</th> }
           <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Price</th>
           <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Per month</th>
           <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Next bill</th>
-          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold" title="From a charge linked on the Coins page">Last billed</th>
+          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold" [title]="'From a charge linked on the ' + (session.arcadeMode() ? 'Coins' : 'Money') + ' page'">Last billed</th>
           <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Last used</th>
           <th class="w-60 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
         </tr>

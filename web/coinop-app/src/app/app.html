@@ -31,17 +31,22 @@
         class="flex items-center gap-2.5 min-h-9 mb-2 px-1.5 text-xs text-ink2 no-underline hover:text-ink"
       >
         <span aria-hidden="true" class="w-4 text-center">⚙</span>
-        {{ session.arcadeMode() ? 'Options' : 'Settings' }}
+        {{ session.term('settings') }}
       </a>
       <label class="flex items-center justify-between gap-2 text-xs text-ink2 cursor-pointer px-1.5">
         Arcade mode
         <input
           type="checkbox"
+          role="switch"
           class="accent-gold size-4 cursor-pointer"
+          data-testid="arcade-toggle"
           [checked]="session.arcadeMode()"
-          (change)="session.arcadeMode.set($any($event.target).checked)"
+          (change)="session.setArcadeMode($any($event.target).checked)"
         />
       </label>
+      @if (session.preferenceError(); as err) {
+        <p role="alert" class="text-[11px] text-pink mt-1 mb-0 px-1.5">{{ err }}</p>
+      }
       <p class="text-[11px] text-ink3 mt-2 px-1.5">Phase 0 · foundation</p>
     </div>
   </nav>
@@ -49,7 +54,7 @@
   <main class="px-9 pt-7 pb-14 max-w-[1200px]">
     @if (session.offline()) {
       <div role="alert" class="mb-5 flex items-center gap-3.5 bg-crit-bg border-2 border-pink px-4 py-3">
-        <span class="font-pixel text-[10px] text-pink whitespace-nowrap">GAME OVER?</span>
+        <span class="font-pixel text-[10px] text-pink whitespace-nowrap">{{ session.term('gameOver') }}</span>
         <span>The API is not reachable. Start everything with <code class="text-gold">aspire run</code> (or <code class="text-gold">dotnet run --project src/CoinOp.AppHost</code>).</span>
       </div>
     }

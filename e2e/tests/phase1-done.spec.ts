@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, Page, test } from '@playwright/test';
+import { startInArcadeMode } from './arcade-mode';
 
 // Phase 1 Done line (#23): a month of Personal spending, across a bank account and a credit card, is imported,
 // categorized and matched to its receipts, and an unused subscription drains a life.
@@ -13,9 +14,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const MONTH = 'August 2026';
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.removeItem('coinop.arcadeMode'));
-});
+startInArcadeMode();
 
 function randomLast4(): string {
   return String(Math.floor(Math.random() * 10_000)).padStart(4, '0');

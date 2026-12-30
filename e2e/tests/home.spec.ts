@@ -1,4 +1,5 @@
 import { expect, Page, test } from '@playwright/test';
+import { startInArcadeMode } from './arcade-mode';
 
 // Home screen (#16): coins in, coins out and net for the selected player's month, and lives at risk
 // (drained, or renewing within 7 days). One player at a time, never a combined figure. Made-up sample data only.
@@ -19,9 +20,7 @@ async function switchPlayer(page: Page, name: string): Promise<void> {
   await expect(page.getByRole('button', { name: 'Switch player (business or personal)' })).toContainText(name);
 }
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.removeItem('coinop.arcadeMode'));
-});
+startInArcadeMode();
 
 test('home shows the selected player month: coins in, coins out and net', async ({ page }) => {
   // A month of its own, so the figures are exactly this statement's.

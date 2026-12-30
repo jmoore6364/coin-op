@@ -1,13 +1,12 @@
 import { expect, test } from '@playwright/test';
+import { startInArcadeMode } from './arcade-mode';
 
 // Phase 0's Done line: one command starts everything, the shell talks to the API, and the API
 // talks to the extracted intake worker over RabbitMQ. Each later phase adds a spec for its own
 // Done line next to this one.
 
-test.beforeEach(async ({ page }) => {
-  // Start every test in arcade mode, the default.
-  await page.addInitScript(() => localStorage.removeItem('coinop.arcadeMode'));
-});
+// Start every test in arcade mode, the default.
+startInArcadeMode();
 
 test('the shell loads with sample data and the API online', async ({ page }) => {
   await page.goto('/');

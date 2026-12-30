@@ -441,7 +441,7 @@ export class TransactionList {
 
   protected movedFrom(t: TransactionResponse): string | null {
     if (t.homeEntityId === t.entityId) return null;
-    return this.session.entities().find((e) => e.id === t.homeEntityId)?.name ?? 'another player';
+    return this.session.entities().find((e) => e.id === t.homeEntityId)?.name ?? this.session.term('anotherPlayer');
   }
 }
 

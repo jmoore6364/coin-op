@@ -1,4 +1,5 @@
 import { expect, Page, test } from '@playwright/test';
+import { startInArcadeMode } from './arcade-mode';
 
 // PDF-only statements (#21). In the e2e AppHost the intake worker uses its sample statement reader (made-up rows,
 // never the Claude API): any PDF reads as three rows last month (Sample Grocery -$42.15, a transfer to a long account
@@ -34,9 +35,7 @@ function lastMonthLabel(): string {
   return new Date(now.getFullYear(), now.getMonth() - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 }
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.removeItem('coinop.arcadeMode'));
-});
+startInArcadeMode();
 
 test('a PDF statement is read, its rows wait for review, and only the approved rows are imported', async ({ page }) => {
   const name = `E2E Pdf ${Date.now()}`;

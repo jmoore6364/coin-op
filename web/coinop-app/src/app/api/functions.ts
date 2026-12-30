@@ -5,6 +5,10 @@ export type { ListModules$Params as ListModules$Params } from './fn/coin-op/list
 export { listModules as listModules } from './fn/coin-op/list-modules';
 export type { GetMe$Params as GetMe$Params } from './fn/coin-op/get-me';
 export { getMe as getMe } from './fn/coin-op/get-me';
+export type { GetPreferences$Params as GetPreferences$Params } from './fn/coin-op/get-preferences';
+export { getPreferences as getPreferences } from './fn/coin-op/get-preferences';
+export type { UpdatePreferences$Params as UpdatePreferences$Params } from './fn/coin-op/update-preferences';
+export { updatePreferences as updatePreferences } from './fn/coin-op/update-preferences';
 export type { GetLedgerStatus$Params as GetLedgerStatus$Params } from './fn/ledger/get-ledger-status';
 export { getLedgerStatus as getLedgerStatus } from './fn/ledger/get-ledger-status';
 export type { ListCsvPresets$Params as ListCsvPresets$Params } from './fn/ledger/list-csv-presets';

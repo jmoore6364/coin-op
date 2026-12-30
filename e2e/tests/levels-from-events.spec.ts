@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { startInArcadeMode } from './arcade-mode';
 
 // Levels (#33): an expiring Inventory document and a Lives renewal become Renewal deadlines, once. "Check now" asks at once
 // instead of waiting for the sweeps. Made-up names and files only.
@@ -14,9 +15,7 @@ function day(offset: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.removeItem('coinop.arcadeMode'));
-});
+startInArcadeMode();
 
 test('expiring documents and renewals become levels, once', async ({ page }) => {
   const stamp = Date.now();

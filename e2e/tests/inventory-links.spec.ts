@@ -1,13 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { expect, request, test } from '@playwright/test';
+import { startInArcadeMode } from './arcade-mode';
 
 // Inventory (#26): a share link that expires, revoking it, and the document's activity (audit log). Made-up files only.
 
 const PDF = Buffer.from('%PDF-1.4\n% Sample W-9 for Acme LLC\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n', 'ascii');
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.removeItem('coinop.arcadeMode'));
-});
+startInArcadeMode();
 
 test('share a document through a link, see it opened in the activity, and revoke it', async ({ page }) => {
   const stamp = Date.now();

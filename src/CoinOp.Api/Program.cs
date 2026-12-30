@@ -42,6 +42,8 @@ builder.Services.AddMarten(opts =>
         opts.Connection(builder.Configuration.GetConnectionString(ModuleStore.ConnectionName)
             ?? throw new InvalidOperationException("Connection string 'coinopdb' is missing."));
         opts.DatabaseSchemaName = "coinop";
+        // Per-user display preferences (#35), such as arcade mode.
+        opts.Schema.For<UserPreferences>();
     })
     .IntegrateWithWolverine(w => w.MessageStorageSchemaName = "wolverine")
     .UseLightweightSessions();
@@ -111,6 +113,7 @@ api.MapGet("/me", (ICurrentUser user) =>
             user.DisplayName,
             user.Entities.Select(e => new EntityResponse(e.Id.Value, e.Name, e.Kind.ToString(), e.PlayerLabel)).ToList())))
     .WithName("GetMe");
+api.MapPreferences();
 
 foreach (var module in modules)
 {

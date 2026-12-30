@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { startInArcadeMode } from './arcade-mode';
 
 // Receipts (#17): upload a receipt photo or PDF for one player, list it and preview it. Made-up files only.
 
@@ -6,9 +7,7 @@ import { expect, test } from '@playwright/test';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n', 'ascii');
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.removeItem('coinop.arcadeMode'));
-});
+startInArcadeMode();
 
 test('upload a photo and a PDF, list them for this player only, and preview one', async ({ page }) => {
   const stamp = Date.now();

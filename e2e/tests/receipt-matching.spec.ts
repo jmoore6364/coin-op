@@ -1,4 +1,5 @@
 import { expect, Page, test } from '@playwright/test';
+import { startInArcadeMode } from './arcade-mode';
 
 // Receipts: matching to transactions (#20). A confirmed receipt is suggested against the same player's charge of the
 // same amount posted near its date; matching it takes both off the to-do list, and unmatching puts them back. A charge
@@ -7,9 +8,7 @@ import { expect, Page, test } from '@playwright/test';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.removeItem('coinop.arcadeMode'));
-});
+startInArcadeMode();
 
 function randomLast4(): string {
   return String(Math.floor(Math.random() * 10_000)).padStart(4, '0');

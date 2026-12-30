@@ -1,11 +1,10 @@
 import { expect, test } from '@playwright/test';
+import { startInArcadeMode } from './arcade-mode';
 
 // Receipts: Gmail pickup (#18). The preview runs the sample mail provider: Connect signs in nowhere and goes
 // straight back to the app, and the mailbox holds two made-up receipts (a PDF attachment and an HTML-only message).
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.removeItem('coinop.arcadeMode'));
-});
+startInArcadeMode();
 
 test('connect Gmail, pick up receipts once, see them on the receipts page, and disconnect', async ({ page }) => {
   await page.goto('/home');

@@ -58,6 +58,7 @@ export type { PdfStatementRowResponse } from './models/pdf-statement-row-respons
 export type { PdfStatementStatus } from './models/pdf-statement-status';
 export type { PeriodStatus } from './models/period-status';
 export type { PinVaultPowerUpRequest } from './models/pin-vault-power-up-request';
+export type { PreferencesResponse } from './models/preferences-response';
 export type { PreviewRow } from './models/preview-row';
 export type { ReceiptResponse } from './models/receipt-response';
 export type { ReceiptSource } from './models/receipt-source';
@@ -83,6 +84,7 @@ export type { TransferKind } from './models/transfer-kind';
 export type { TransferResponse } from './models/transfer-response';
 export type { TransferStatus } from './models/transfer-status';
 export type { UpdateCategoriesRequest } from './models/update-categories-request';
+export type { UpdatePreferencesRequest } from './models/update-preferences-request';
 export type { VaultAuditAction } from './models/vault-audit-action';
 export type { VaultAuditEntryResponse } from './models/vault-audit-entry-response';
 export type { VaultDocumentResponse } from './models/vault-document-response';

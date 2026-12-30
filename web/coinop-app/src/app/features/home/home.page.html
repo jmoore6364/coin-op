@@ -127,7 +127,7 @@
     <span class="text-xs text-ink3">API → RabbitMQ → intake service → RabbitMQ → API</span>
     <span class="flex-1"></span>
     <button type="button" class="btn btn-primary" (click)="pingIntake()" [disabled]="pinging() || !session.activeEntity()">
-      {{ pinging() ? 'WAITING…' : 'INSERT COIN' }}
+      {{ pinging() ? 'WAITING…' : session.term('insertCoin') }}
     </button>
   </div>
   @if (pingError(); as err) {
@@ -144,6 +144,6 @@
       }
     </ul>
   } @else {
-    <p class="m-0 text-sm text-ink3">No round trips yet. Press Insert Coin to send a test file through the extracted service.</p>
+    <p class="m-0 text-sm text-ink3">No round trips yet. Press {{ session.arcadeMode() ? 'Insert Coin' : 'Send test' }} to send a test file through the extracted service.</p>
   }
 </section>

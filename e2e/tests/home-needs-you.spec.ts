@@ -1,4 +1,5 @@
 import { expect, Page, test } from '@playwright/test';
+import { startInArcadeMode } from './arcade-mode';
 
 // Home (#34): "Needs you this week". Items due in the next 7 days or overdue, from every player, each labelled with its
 // player, and each opening its page with that player selected. Made-up sample data only.
@@ -37,9 +38,7 @@ async function deleteDeadline(page: Page, title: string): Promise<void> {
   await expect(rows).toHaveCount(0);
 }
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.removeItem('coinop.arcadeMode'));
-});
+startInArcadeMode();
 
 test('home lists what needs you this week from both players, each opening with its player selected', async ({ page }) => {
   const stamp = Date.now();

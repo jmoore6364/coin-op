@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { startInArcadeMode } from './arcade-mode';
 
 // Inventory (#29): expiring items. A document within 30 days of its expiry date flashes, one past it is marked expired, until
 // it is refreshed: a new version with a later date, or a new date. Made-up files only.
@@ -13,9 +14,7 @@ function day(offset: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.removeItem('coinop.arcadeMode'));
-});
+startInArcadeMode();
 
 async function upload(page: Page, type: string, title: string, expiresOn: string) {
   const form = page.getByRole('form', { name: 'Upload a document' });

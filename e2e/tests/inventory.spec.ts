@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import { startInArcadeMode } from './arcade-mode';
 
 // Inventory (#25): upload a document with a type, a title and an expiry date for one player, download it back, add a new
 // version, and delete it. Files are encrypted at rest by the API; the download is the original. Made-up files only.
@@ -7,9 +8,7 @@ import { expect, test } from '@playwright/test';
 const PDF = Buffer.from('%PDF-1.4\n% Sample certificate of insurance for Acme LLC\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n', 'ascii');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.removeItem('coinop.arcadeMode'));
-});
+startInArcadeMode();
 
 test('upload a document with type and expiry, download it, add a version, and delete it', async ({ page }) => {
   const stamp = Date.now();

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
+import { startInArcadeMode } from './arcade-mode';
 
 // Inventory (#28): vendor packets. Save a packet of four documents in order, then get it in one click as a ZIP of their
 // current versions. A deleted document is left out after a warning and an inline confirm. Made-up names and files only.
@@ -33,9 +34,7 @@ function unzip(zip: Buffer): { name: string; data: Buffer }[] {
   return files;
 }
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.removeItem('coinop.arcadeMode'));
-});
+startInArcadeMode();
 
 async function upload(page: Page, type: string, title: string, file: Buffer) {
   const form = page.getByRole('form', { name: 'Upload a document' });

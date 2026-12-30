@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { startInArcadeMode } from './arcade-mode';
 
 // Receipts: reading in the intake worker (#19). In the e2e AppHost the worker uses its sample reader (made-up
 // figures, never the Claude API): any receipt reads as "Sample Coffee Co", today, $12.50; a file named
@@ -6,9 +7,7 @@ import { expect, test } from '@playwright/test';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.removeItem('coinop.arcadeMode'));
-});
+startInArcadeMode();
 
 test('a read receipt waits for review, and the owner corrects the total and confirms it', async ({ page }) => {
   const name = `Sample Lunch ${Date.now()}.png`;

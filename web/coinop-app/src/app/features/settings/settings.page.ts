@@ -6,6 +6,7 @@ import { disconnectMailbox } from '../../api/fn/documents/disconnect-mailbox';
 import { getMailbox } from '../../api/fn/documents/get-mailbox';
 import { pickUpMail } from '../../api/fn/documents/pick-up-mail';
 import { MailboxResponse } from '../../api/models/mailbox-response';
+import { TERMS } from '../../core/labels';
 import { SessionStore } from '../../core/session.store';
 import { formatUploaded } from '../receipts/receipts';
 import { mailboxState, pickupText, scheduleText, signInOutcome, STATE_LABEL } from './settings';
@@ -23,7 +24,7 @@ export class SettingsPage {
   private readonly router = inject(Router);
   protected readonly session = inject(SessionStore);
 
-  protected readonly title = { plain: 'Settings', arcade: 'Options' };
+  protected readonly title = TERMS.settings;
   protected readonly stateLabel = STATE_LABEL;
   protected readonly scheduleText = scheduleText;
   protected readonly formatUploaded = formatUploaded;

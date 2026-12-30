@@ -66,7 +66,7 @@ export class HomePage implements OnInit {
   }
 
   protected readonly greeting = computed(() => {
-    const name = this.session.me()?.displayName ?? 'Player';
+    const name = this.session.me()?.displayName ?? (this.session.arcadeMode() ? 'Player' : 'there');
     return this.session.arcadeMode() ? `READY, ${name.toUpperCase()}` : `Welcome, ${name}`;
   });
 

@@ -117,7 +117,7 @@ describe('levels helpers (#33)', () => {
   it('says what a check found, for this player and the others', () => {
     expect(sourceCheckNotice(0, 0, true)).toBe('Nothing new from Inventory and Lives.');
     expect(sourceCheckNotice(1, 0, true)).toBe('Added 1 level from Inventory and Lives.');
-    expect(sourceCheckNotice(2, 1, false)).toBe('Added 2 deadlines from documents and subscriptions, and 1 for another player.');
+    expect(sourceCheckNotice(2, 1, false)).toBe('Added 2 deadlines from documents and subscriptions, and 1 for another entity.');
     expect(sourceCheckNotice(0, 3, true)).toBe('Nothing new for this player from Inventory and Lives; added 3 for other players.');
   });
 });

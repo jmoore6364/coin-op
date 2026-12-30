@@ -2,7 +2,7 @@
 <section class="card mb-4" aria-labelledby="needs-you-h" [attr.aria-busy]="loading()">
   <div class="flex flex-wrap items-center gap-3 mb-3">
     <h3 id="needs-you-h" class="m-0 text-base font-bold">Needs you this week</h3>
-    <span class="text-xs text-ink3">Due in the next {{ weekDays }} days or overdue, for every player.</span>
+    <span class="text-xs text-ink3">Due in the next {{ weekDays }} days or overdue, for every {{ session.term('player') }}.</span>
   </div>
 
   @if (items().length) {

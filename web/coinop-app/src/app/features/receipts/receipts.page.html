@@ -1,7 +1,7 @@
 <h2 class="page-title">{{ session.label(item).toUpperCase() }}</h2>
 <p class="text-ink2 mb-5">
   Receipt photos and PDFs{{ session.activeEntity() ? ' for ' + session.activeEntity()!.name : '' }}. JPEG, PNG, HEIC or PDF, up to 15 MB each.
-  Receipts can also be picked up from Gmail: see <a routerLink="/settings">{{ session.arcadeMode() ? 'Options' : 'Settings' }}</a>.
+  Receipts can also be picked up from Gmail: see <a routerLink="/settings">{{ session.term('settings') }}</a>.
 </p>
 
 <section class="card mb-4 max-w-3xl" aria-labelledby="receipt-upload-h">
