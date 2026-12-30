@@ -1,5 +1,6 @@
 import { expect, Page, test } from '@playwright/test';
 import { startInArcadeMode } from './arcade-mode';
+import { isoDay as today, clearOfMidnight } from './days';
 
 // Receipts: matching to transactions (#20). A confirmed receipt is suggested against the same player's charge of the
 // same amount posted near its date; matching it takes both off the to-do list, and unmatching puts them back. A charge
@@ -9,6 +10,7 @@ import { startInArcadeMode } from './arcade-mode';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 startInArcadeMode();
+clearOfMidnight();
 
 function randomLast4(): string {
   return String(Math.floor(Math.random() * 10_000)).padStart(4, '0');
@@ -17,11 +19,6 @@ function randomLast4(): string {
 /** Letters, not digits: imports mask long digit runs in descriptions (they may be account numbers). */
 function letters(n: number): string {
   return String(n).replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
-}
-
-function today(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
 async function addCardWithStatement(page: Page, name: string, last4: string, csv: string, rows: number): Promise<void> {

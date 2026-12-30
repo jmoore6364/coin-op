@@ -14,6 +14,11 @@ export class FakeApi {
     // Anything a test did not set up never answers.
     return handler ? handler(params) : new Promise(() => undefined);
   }
+
+  /** As invoke; the handler answers with the whole response ({ body, headers }) for code that reads headers. */
+  invoke$Response(fn: unknown, params?: unknown): Promise<unknown> {
+    return this.invoke(fn, params);
+  }
 }
 
 export interface Deferred<T> {

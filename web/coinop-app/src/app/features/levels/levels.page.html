@@ -85,7 +85,7 @@
 @if (error(); as err) {
   <p role="alert" class="pill pill-crit mb-4">{{ err }}</p>
 }
-<p role="status" class="text-sm text-ink2 mb-4 min-h-5" data-testid="levels-notice">{{ notice() ?? '' }}</p>
+<p role="status" class="text-sm text-ink2 mb-4 min-h-5" data-testid="levels-notice">{{ noticeText() ?? '' }}</p>
 
 @if (editing()) {
   <form class="card mb-4 max-w-3xl" [formGroup]="form" (ngSubmit)="save()" aria-labelledby="deadline-form-h" novalidate>
@@ -128,16 +128,17 @@
 
 <section class="card" aria-label="Deadlines" [attr.aria-busy]="loading()">
   <div class="overflow-x-auto">
-    <!-- Fixed layout: column widths come from the headers, so pills and the inline confirm never move the columns. -->
-    <table class="w-full table-fixed min-w-[72rem] border-collapse text-sm">
+    <!-- Fixed layout: column widths come from the headers, so pills and the inline confirm never move the columns.
+         The action buttons wrap onto a second line rather than widening the table past the page. -->
+    <table class="w-full table-fixed min-w-[48rem] border-collapse text-sm">
       <thead>
         <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
           <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Title</th>
-          <th class="w-40 px-2 py-1.5 border-b-2 border-line font-semibold">Kind</th>
-          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Due</th>
-          <th class="w-60 px-2 py-1.5 border-b-2 border-line font-semibold">{{ view() === 'Open' ? 'Days left' : view() === 'Done' ? 'Done on' : 'Skipped on' }}</th>
-          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold">Repeats</th>
-          <th class="w-[22rem] px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Kind</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold">Due</th>
+          <th class="w-44 px-2 py-1.5 border-b-2 border-line font-semibold">{{ view() === 'Open' ? 'Days left' : view() === 'Done' ? 'Done on' : 'Skipped on' }}</th>
+          <th class="w-24 px-2 py-1.5 border-b-2 border-line font-semibold">Repeats</th>
+          <th class="w-56 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>
@@ -160,20 +161,21 @@
               }
             </td>
             <td class="px-2 py-2.5 border-b border-line text-ink2" data-testid="recurrence">{{ recurrenceLabel[d.recurrence] }}</td>
-            <td class="px-2 py-2 border-b border-line text-right whitespace-nowrap">
+            <td class="px-2 py-2 border-b border-line">
+              <div class="row-actions">
               @if (isConfirming(d); as action) {
-                <span class="text-xs text-ink2 mr-2">{{ actionQuestion[action] }}</span>
+                <span class="text-xs text-ink2 mr-1">{{ actionQuestion[action] }}</span>
                 <button type="button" [class]="action === 'delete' ? 'btn !border-pink' : 'btn'" (click)="confirm(d, action)">{{ actionYes[action] }}</button>
-                <button type="button" class="btn ml-1" (click)="confirming.set(null)">No</button>
+                <button type="button" class="btn" (click)="confirming.set(null)">No</button>
               } @else {
                 @if (d.status === 'Open') {
                   <button type="button" class="btn" [disabled]="busy() === d.id" (click)="ask(d, 'complete')" [attr.aria-label]="'Done ' + d.title">Done</button>
-                  <button type="button" class="btn ml-1" [disabled]="busy() === d.id" (click)="ask(d, 'skip')" [attr.aria-label]="'Skip ' + d.title">Skip</button>
-                  <button type="button" class="btn ml-1" [disabled]="busy() === d.id" (click)="startEdit(d)" [attr.aria-label]="'Edit ' + d.title">Edit</button>
+                  <button type="button" class="btn" [disabled]="busy() === d.id" (click)="ask(d, 'skip')" [attr.aria-label]="'Skip ' + d.title">Skip</button>
+                  <button type="button" class="btn" [disabled]="busy() === d.id" (click)="startEdit(d)" [attr.aria-label]="'Edit ' + d.title">Edit</button>
                   @if (!d.isBoss) {
                     <button
                       type="button"
-                      class="btn ml-1"
+                      class="btn"
                       [disabled]="busy() === d.id"
                       (click)="setBoss(d, true)"
                       [attr.aria-label]="session.arcadeMode() ? 'Make ' + d.title + ' the Boss' : 'Mark ' + d.title + ' as the biggest'"
@@ -182,8 +184,9 @@
                     </button>
                   }
                 }
-                <button type="button" class="btn ml-1" [disabled]="busy() === d.id" (click)="ask(d, 'delete')" [attr.aria-label]="'Delete ' + d.title">Delete</button>
+                <button type="button" class="btn" [disabled]="busy() === d.id" (click)="ask(d, 'delete')" [attr.aria-label]="'Delete ' + d.title">Delete</button>
               }
+              </div>
             </td>
           </tr>
         } @empty {

@@ -175,7 +175,7 @@ public sealed partial class VaultIdDocumentsTests(ApiFactory factory)
         check.Items.Select(i => i.Status).ShouldBe([VaultPacketItemStatus.Ready, VaultPacketItemStatus.IdDocument]);
         check.Warnings.ShouldBe(["Passport (document 2) is an ID document. ID documents never go in a packet, so it is left out."]);
 
-        var zip = await _client.GetAsync($"/api/documents/packets/{packetId}/zip?entityId={Personal}", Ct);
+        var zip = await _client.PostAsync($"/api/documents/packets/{packetId}/zip?entityId={Personal}", null, Ct);
         zip.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var archive = new System.IO.Compression.ZipArchive(await zip.Content.ReadAsStreamAsync(Ct));
         archive.Entries.Select(e => e.Name).ShouldBe(["01 - Sample W-9 (personal).pdf"]);

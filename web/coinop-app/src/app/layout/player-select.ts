@@ -13,7 +13,7 @@ import { SessionStore } from '../core/session.store';
       class="w-full text-left bg-surface border-2 border-line px-3 py-2.5 text-xs text-ink2 hover:border-cyan cursor-pointer"
       [cdkMenuTriggerFor]="menu"
       [disabled]="!active"
-      aria-label="Switch player (business or personal)"
+      [attr.aria-label]="session.term('switchPlayer')"
     >
       <span class="block font-pixel text-[10px] leading-relaxed text-ink mb-1">
         {{ session.arcadeMode() ? (active?.playerLabel ?? 'INSERT COIN') : 'Books' }}

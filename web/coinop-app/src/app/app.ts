@@ -1,6 +1,6 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { NAV } from './core/nav';
+import { NAV, navTag } from './core/nav';
 import { SessionStore } from './core/session.store';
 import { PlayerSelect } from './layout/player-select';
 
@@ -12,6 +12,7 @@ import { PlayerSelect } from './layout/player-select';
 export class App implements OnInit {
   protected readonly session = inject(SessionStore);
   protected readonly nav = NAV;
+  protected readonly navTag = navTag;
 
   ngOnInit(): void {
     void this.session.load();

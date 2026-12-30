@@ -47,6 +47,9 @@
   .field input, .field select, .field textarea { @apply bg-surface2 border-2 border-line text-ink text-sm font-normal px-2.5 py-2 min-h-10 focus:border-cyan outline-none; color-scheme: dark; }
   .field input[aria-invalid="true"] { @apply border-pink; }
   .btn-primary { @apply font-pixel text-[10px] bg-gold text-bg border-gold px-3 py-2.5 hover:border-gold; box-shadow: 3px 3px 0 var(--color-pink); }
+  /* A table row's buttons: they wrap onto a second line instead of widening the table, so nothing is clipped or scrolls. */
+  .row-actions { @apply flex flex-wrap items-center justify-end gap-1; }
+  .row-actions > * { @apply whitespace-nowrap; }
 }
 
 /* Expiring items (#29): the badge pulses until the document is refreshed. Without motion it stays, just still. */

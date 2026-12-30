@@ -4,17 +4,25 @@ export interface NavItem {
   plain: string;
   arcade: string;
   icon: string;
+  /** The roadmap phase that builds this area (0 = the foundation). */
   phase: number;
+  /** True once the area's screens exist. The sidebar marks only the areas still to come, with "soon". */
+  built: boolean;
   summary: string;
 }
 
+/** The sidebar tag for an area: "soon" until it is built, nothing after. */
+export function navTag(item: NavItem): string | null {
+  return item.built ? null : 'soon';
+}
+
 export const NAV: readonly NavItem[] = [
-  { path: 'home', plain: 'Home', arcade: 'Arcade', icon: '▶', phase: 0, summary: 'Everything that needs you this week.' },
-  { path: 'levels', plain: 'Deadlines', arcade: 'Levels', icon: '◷', phase: 2, summary: 'Filings, renewals and client requirements. Clear each level on time to keep your streak.' },
-  { path: 'worlds', plain: 'Clients', arcade: 'Worlds', icon: '⚑', phase: 3, summary: 'Clients and contracts, with income received against expected.' },
-  { path: 'inventory', plain: 'Documents', arcade: 'Inventory', icon: '▤', phase: 2, summary: 'The document vault. Power-ups (W-9, COI, good standing) attach in one click.' },
-  { path: 'coins', plain: 'Money', arcade: 'Coins', icon: '◎', phase: 1, summary: 'Coins in and out: bank statement import into the event-sourced ledger.' },
-  { path: 'receipts', plain: 'Receipts', arcade: 'Tickets', icon: '✎', phase: 1, summary: 'Receipt photos and PDFs, uploaded from the browser or a phone.' },
-  { path: 'lives', plain: 'Subscriptions', arcade: 'Lives', icon: '♥', phase: 1, summary: 'Every recurring charge. One unused for 60 days drains a life until you review it.' },
-  { path: 'payroll', plain: 'Payroll', arcade: 'Payroll', icon: '⧉', phase: 3, summary: 'Where each contract coin goes: salary, taxes and fees.' },
+  { path: 'home', plain: 'Home', arcade: 'Arcade', icon: '▶', phase: 0, built: true, summary: 'Everything that needs you this week.' },
+  { path: 'levels', plain: 'Deadlines', arcade: 'Levels', icon: '◷', phase: 2, built: true, summary: 'Filings, renewals and client requirements. Clear each level on time to keep your streak.' },
+  { path: 'worlds', plain: 'Clients', arcade: 'Worlds', icon: '⚑', phase: 3, built: false, summary: 'Clients and contracts, with income received against expected.' },
+  { path: 'inventory', plain: 'Documents', arcade: 'Inventory', icon: '▤', phase: 2, built: true, summary: 'The document vault. Power-ups (W-9, COI, good standing) attach in one click.' },
+  { path: 'coins', plain: 'Money', arcade: 'Coins', icon: '◎', phase: 1, built: true, summary: 'Coins in and out: bank statement import into the event-sourced ledger.' },
+  { path: 'receipts', plain: 'Receipts', arcade: 'Tickets', icon: '✎', phase: 1, built: true, summary: 'Receipt photos and PDFs, uploaded from the browser or a phone.' },
+  { path: 'lives', plain: 'Subscriptions', arcade: 'Lives', icon: '♥', phase: 1, built: true, summary: 'Every recurring charge. One unused for 60 days drains a life until you review it.' },
+  { path: 'payroll', plain: 'Payroll', arcade: 'Payroll', icon: '⧉', phase: 3, built: false, summary: 'Where each contract coin goes: salary, taxes and fees.' },
 ];

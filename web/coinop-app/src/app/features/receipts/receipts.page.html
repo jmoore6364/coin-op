@@ -138,35 +138,35 @@
     <span>Receipts <b class="font-pixel text-xs text-ink ml-1.5" data-testid="receipt-count">{{ receipts().length }}</b></span>
   </div>
   <div class="overflow-x-auto">
-    <table class="w-full min-w-[96rem] table-fixed border-collapse text-sm">
+    <!-- Fits the page: the file's type, size and arrival sit under its name, and the buttons wrap rather than widen the table. -->
+    <table class="w-full min-w-[48rem] table-fixed border-collapse text-sm">
       <thead>
         <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
           <th class="px-2 py-1.5 border-b-2 border-line font-semibold">File</th>
-          <th class="w-48 px-2 py-1.5 border-b-2 border-line font-semibold">Merchant</th>
+          <th class="w-36 px-2 py-1.5 border-b-2 border-line font-semibold">Merchant</th>
           <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold">Date</th>
           <th class="w-24 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Total</th>
-          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold">Type</th>
-          <th class="w-24 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Size</th>
-          <th class="w-44 px-2 py-1.5 border-b-2 border-line font-semibold">Received</th>
-          <th class="w-40 px-2 py-1.5 border-b-2 border-line font-semibold">Status</th>
-          <th class="w-64 px-2 py-1.5 border-b-2 border-line font-semibold">Charge</th>
-          <th class="w-64 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Status</th>
+          <th class="w-44 px-2 py-1.5 border-b-2 border-line font-semibold">Charge</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>
         @for (r of receipts(); track r.id) {
           <tr>
-            <td class="px-2 py-2.5 border-b border-line truncate font-semibold" [title]="r.fileName">{{ r.fileName }}</td>
+            <td class="px-2 py-2.5 border-b border-line">
+              <span class="block truncate font-semibold" [title]="r.fileName">{{ r.fileName }}</span>
+              <span class="block truncate text-[12px] text-ink3" data-testid="receipt-file-info">
+                {{ receiptKind(r.contentType) }} · {{ formatSize(r.length) }} · {{ formatUploaded(r.uploadedAt) }}
+              </span>
+            </td>
             <td class="px-2 py-2.5 border-b border-line truncate" [title]="r.merchant ?? ''" data-testid="receipt-merchant">{{ r.merchant ?? '—' }}</td>
             <td class="px-2 py-2.5 border-b border-line tabular-nums">{{ formatDay(r.purchaseDate) }}</td>
             <td class="px-2 py-2.5 border-b border-line text-right tabular-nums" data-testid="receipt-total">{{ formatTotal(r.totalCents, r.currency) }}</td>
-            <td class="px-2 py-2.5 border-b border-line">{{ receiptKind(r.contentType) }}</td>
-            <td class="px-2 py-2.5 border-b border-line text-right tabular-nums">{{ formatSize(r.length) }}</td>
-            <td class="px-2 py-2.5 border-b border-line text-ink2">{{ formatUploaded(r.uploadedAt) }}</td>
             <td class="px-2 py-2.5 border-b border-line">
               <span class="pill" [class]="statusPill(r.status)" data-testid="receipt-status">{{ statusLabel[r.status] }}</span>
               @if (r.source === 'Email') {
-                <span class="pill pill-idle ml-1" data-testid="source-email">email</span>
+                <span class="pill pill-idle mt-1" data-testid="source-email">email</span>
               }
             </td>
             <td class="px-2 py-2.5 border-b border-line truncate" [title]="r.matchedTransactionId ? matchedLabel(r) : ''" data-testid="receipt-charge">
@@ -176,22 +176,24 @@
                 <span class="text-ink3">—</span>
               }
             </td>
-            <td class="px-2 py-2 border-b border-line text-right whitespace-nowrap">
+            <td class="px-2 py-2 border-b border-line">
+              <div class="row-actions">
               @if (r.matchedTransactionId && confirmingUnmatch() === r.id) {
-                <span class="text-xs text-ink2 mr-2">Unmatch it?</span>
+                <span class="text-xs text-ink2 mr-1">Unmatch it?</span>
                 <button type="button" class="btn !border-pink" [disabled]="busy()" (click)="unmatch(r)">Yes, unmatch</button>
-                <button type="button" class="btn ml-1" (click)="confirmingUnmatch.set(null)">No</button>
+                <button type="button" class="btn" (click)="confirmingUnmatch.set(null)">No</button>
               } @else {
                 @if (r.matchedTransactionId) {
-                  <button type="button" class="btn mr-1" (click)="confirmingUnmatch.set(r.id)" [attr.aria-label]="'Unmatch ' + r.fileName">Unmatch</button>
+                  <button type="button" class="btn" (click)="confirmingUnmatch.set(r.id)" [attr.aria-label]="'Unmatch ' + r.fileName">Unmatch</button>
                 }
                 <a class="btn" [href]="r.fileUrl" target="_blank" rel="noopener" [attr.aria-label]="'Preview ' + r.fileName">Preview</a>
               }
+              </div>
             </td>
           </tr>
         } @empty {
           <tr>
-            <td colspan="10" class="px-2 py-3 text-ink3">
+            <td colspan="7" class="px-2 py-3 text-ink3">
               @if (loading()) { Loading… } @else { No receipts yet. Upload the first one. }
             </td>
           </tr>

@@ -2,6 +2,7 @@
 import type { AtRiskLife } from '../api/models/at-risk-life';
 import type { DeadlineResponse } from '../api/models/deadline-response';
 import type { ReceiptResponse } from '../api/models/receipt-response';
+import type { TransactionResponse } from '../api/models/transaction-response';
 import type { VaultDocumentResponse } from '../api/models/vault-document-response';
 
 export function deadline(id: string, daysLeft: number | null, extra: Partial<DeadlineResponse> = {}): DeadlineResponse {
@@ -25,4 +26,9 @@ export function life(id: string, drained: boolean, renewsInDays: number | null, 
 
 export function receipt(id: string, status: ReceiptResponse['status']): ReceiptResponse {
   return { id, status } as ReceiptResponse;
+}
+
+/** A charge on the ledger's receipt to-do list; one marked as needing no receipt doesn't count. */
+export function charge(id: string, noReceiptNeeded = false): TransactionResponse {
+  return { id, amountCents: -1000, noReceiptNeeded } as TransactionResponse;
 }

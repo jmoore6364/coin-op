@@ -5,6 +5,7 @@ import { checkVaultPacket } from '../../api/fn/documents/check-vault-packet';
 import { createVaultPacket } from '../../api/fn/documents/create-vault-packet';
 import { createVaultPacketLink } from '../../api/fn/documents/create-vault-packet-link';
 import { deleteVaultPacket } from '../../api/fn/documents/delete-vault-packet';
+import { downloadVaultPacket } from '../../api/fn/documents/download-vault-packet';
 import { listVaultPacketLinks } from '../../api/fn/documents/list-vault-packet-links';
 import { listVaultPackets } from '../../api/fn/documents/list-vault-packets';
 import { revokeVaultPacketLink } from '../../api/fn/documents/revoke-vault-packet-link';
@@ -14,16 +15,18 @@ import { VaultPacketLinkResponse } from '../../api/models/vault-packet-link-resp
 import { VaultPacketResponse } from '../../api/models/vault-packet-response';
 import { LatestRequest } from '../../core/latest';
 import { SessionStore } from '../../core/session.store';
+import { fileNameFrom } from '../coins/ledger-export';
 import { formatUploaded } from '../receipts/receipts';
 import { DEFAULT_LINK_DAYS, LINK_STATE_LABEL, linkStatePill, shareUrl, TYPE_LABEL } from './inventory';
-import { listedTitle, MAX_PACKET_DOCUMENTS, MAX_PACKET_NAME, MAX_PACKET_RECIPIENT, moveItem, precheckPacket, startDownload } from './packets';
+import { listedTitle, MAX_PACKET_DOCUMENTS, MAX_PACKET_NAME, MAX_PACKET_RECIPIENT, moveItem, precheckPacket, saveFile } from './packets';
 
 type PacketAction = 'download' | 'link';
 
 /**
  * Vendor packets (#28) on the Inventory page: saved templates of the selected player's documents, in order. "Get packet" gives
- * one ZIP of each document's current version; "Share link" gives the whole packet as a 7-day link. When a listed document was
- * deleted or has expired, the warnings show first and the owner confirms inline. Nothing is emailed.
+ * one ZIP of each document's current version (fetched with a POST, since getting it records the send, then saved); "Share
+ * link" gives the whole packet as a 7-day link. When a listed document was deleted or has expired, the warnings show first
+ * and the owner confirms inline. Nothing is emailed.
  */
 @Component({
   selector: 'co-packets-panel',
@@ -63,8 +66,8 @@ export class PacketsPanel {
   protected readonly rowError = signal<{ id: string; text: string } | null>(null);
 
   /** A send waiting for "Yes, continue" because of warnings. */
-  protected readonly pending = signal<{ id: string; action: PacketAction; warnings: string[]; zipUrl: string } | null>(null);
-  /** The last send: a download started, or a link to copy (shown once). */
+  protected readonly pending = signal<{ id: string; action: PacketAction; warnings: string[] } | null>(null);
+  /** The last send: a ZIP saved, or a link to copy (shown once). */
   protected readonly done = signal<{ id: string; text: string; url?: string; copied?: boolean } | null>(null);
 
   /** The packet whose share links are shown, and those links. */
@@ -74,8 +77,8 @@ export class PacketsPanel {
   protected readonly confirmingRevoke = signal<string | null>(null);
   private readonly linksLoad = new LatestRequest();
 
-  /** Starts the ZIP download; tests put a fake here. */
-  download: (url: string) => void = startDownload;
+  /** Saves the fetched ZIP; tests put a fake here. */
+  saveZip: (file: Blob, name: string) => void = saveFile;
 
   protected readonly titles = computed(() => new Map(this.documents().map((d) => [d.id, d.title])));
   /** Documents not yet in the template being edited, for the "Add" picker. ID documents (#30) never go in a packet. */
@@ -227,7 +230,7 @@ export class PacketsPanel {
         return;
       }
       if (check.warnings.length > 0) {
-        this.pending.set({ id: p.id, action, warnings: check.warnings, zipUrl: check.zipUrl });
+        this.pending.set({ id: p.id, action, warnings: check.warnings });
         return;
       }
     } catch (e) {
@@ -236,7 +239,7 @@ export class PacketsPanel {
     } finally {
       this.busy.set(false);
     }
-    await this.send(p, action, this.zipUrlOf(p));
+    await this.send(p, action);
   }
 
   /** "Yes, continue" after the warnings. */
@@ -244,20 +247,15 @@ export class PacketsPanel {
     const pending = this.pending();
     if (!pending || pending.id !== p.id) return;
     this.pending.set(null);
-    await this.send(p, pending.action, pending.zipUrl);
+    await this.send(p, pending.action);
   }
 
-  private zipUrlOf(p: VaultPacketResponse): string {
-    return `/api/documents/packets/${encodeURIComponent(p.id)}/zip?entityId=${encodeURIComponent(p.entityId)}`;
-  }
-
-  private async send(p: VaultPacketResponse, action: PacketAction, zipUrl: string): Promise<void> {
+  private async send(p: VaultPacketResponse, action: PacketAction): Promise<void> {
+    if (this.busy()) return;
     if (action === 'download') {
-      this.download(zipUrl);
-      this.done.set({ id: p.id, text: `Packet downloading: ${p.name}.` });
+      await this.downloadZip(p);
       return;
     }
-    if (this.busy()) return;
     this.busy.set(true);
     let url: string;
     try {
@@ -284,6 +282,22 @@ export class PacketsPanel {
       text: copied ? 'Link copied. It lasts 7 days.' : 'Could not copy it: select the link and copy it yourself. It lasts 7 days.',
     });
     if (this.linksFor() === p.id) void this.loadLinks(p);
+  }
+
+  /** Gets the ZIP: a deliberate POST, since it records the send (Sent in each document's log), then saves it. */
+  private async downloadZip(p: VaultPacketResponse): Promise<void> {
+    this.busy.set(true);
+    try {
+      const response = await this.api.invoke$Response(downloadVaultPacket, { id: p.id, entityId: p.entityId });
+      if (this.entityId() !== p.entityId) return;
+      const name = fileNameFrom(response.headers.get('Content-Disposition'), `${p.name}.zip`);
+      this.saveZip(response.body, name);
+      this.done.set({ id: p.id, text: `Packet downloaded: ${name}.` });
+    } catch (e) {
+      if (this.entityId() === p.entityId) this.rowError.set({ id: p.id, text: problemText(e, 'Could not get the packet. Try again.') });
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   // The packet's share links, to see how often each was opened and to revoke them.

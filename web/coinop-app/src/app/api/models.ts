@@ -76,6 +76,7 @@ export type { StatementFileRequest } from './models/statement-file-request';
 export type { StatementFormat } from './models/statement-format';
 export type { StatementImportResult } from './models/statement-import-result';
 export type { StatementPreview } from './models/statement-preview';
+export type { Stream } from './models/stream';
 export type { SubscriptionDetails } from './models/subscription-details';
 export type { SubscriptionResponse } from './models/subscription-response';
 export type { SubscriptionStatus } from './models/subscription-status';

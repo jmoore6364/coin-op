@@ -74,7 +74,7 @@ public sealed class VaultPacketsTests(ApiFactory factory)
         return (await response.Content.ReadFromJsonAsync<VaultPacketCheckResponse>(Ct))!;
     }
 
-    private Task<HttpResponseMessage> Zip(Guid id, Guid entity) => _client.GetAsync($"/api/documents/packets/{id}/zip?entityId={entity}", Ct);
+    private Task<HttpResponseMessage> Zip(Guid id, Guid entity) => _client.PostAsync($"/api/documents/packets/{id}/zip?entityId={entity}", null, Ct);
 
     private Task<ITrackedSession> Track(Func<Task> action) =>
         factory.Host.TrackActivity().Timeout(TimeSpan.FromSeconds(30)).ExecuteAndWaitAsync((IMessageContext _) => action());
@@ -175,7 +175,6 @@ public sealed class VaultPacketsTests(ApiFactory factory)
         check.Warnings.ShouldBeEmpty();
         check.Included.ShouldBe(4);
         check.ZipName.ShouldBe("Sample Client vendor packet.zip");
-        check.ZipUrl.ShouldBe($"/api/documents/packets/{packet.Id}/zip?entityId={Business}");
         check.Items.Select(i => i.Status).ShouldAllBe(s => s == VaultPacketItemStatus.Ready);
         check.Items.Select(i => i.Version).ShouldBe([1, 2, 1, 1]);
 
@@ -253,6 +252,18 @@ public sealed class VaultPacketsTests(ApiFactory factory)
             .ShouldBe("None of this packet's documents can go out: they were all deleted. Edit the packet first.");
         (await _client.PostAsJsonAsync($"/api/documents/packets/{packet.Id}/links?entityId={Business}", new { }, Ct))
             .StatusCode.ShouldBe(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task A_GET_of_the_zip_sends_nothing()
+    {
+        // A prefetch, a link preview or a crawler only ever does a GET: that must never record a send.
+        var d = await Upload(Business, "Sample prefetched document");
+        var packet = await CreateOk(Business, "Sample prefetched packet", null, d.Id);
+
+        var response = await _client.GetAsync($"/api/documents/packets/{packet.Id}/zip?entityId={Business}", Ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.MethodNotAllowed);
+        (await Audit(d)).Select(e => e.Action).ShouldBe([VaultAuditAction.Uploaded]);
     }
 
     [Fact]

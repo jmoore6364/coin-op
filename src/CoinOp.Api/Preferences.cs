@@ -8,6 +8,13 @@ namespace CoinOp.Api;
 /// One user's display preferences (#35), kept in the host's own store: not a module's data. Arcade mode is on unless the
 /// user turned it off, for example for an invited CPA who wants plain labels.
 /// </summary>
+/// <remarks>
+/// Not <c>ITenanted</c>, unlike module documents: the host's main store (which also holds Wolverine's inbox and outbox) is
+/// not conjoined-tenanted. Tenants are kept apart by the id instead, "{tenant}:{user}", built only from the signed-in
+/// <see cref="ICurrentUser"/>: no route takes an id, so a user can only ever load or save their own document, never another
+/// account's. Moving it to conjoined tenancy would put a tenant column on rows already saved under the default tenant, and
+/// every user's saved choice would silently reset, so that waits for real multi-tenant hosting (move it with a data fix then).
+/// </remarks>
 public sealed class UserPreferences
 {
     /// <summary>"{tenant}:{user}", so the same user id in another account is another document.</summary>

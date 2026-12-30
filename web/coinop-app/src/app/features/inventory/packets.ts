@@ -29,13 +29,15 @@ export function listedTitle(id: string, titles: ReadonlyMap<string, string>): st
   return titles.get(id) ?? 'A deleted document (left out)';
 }
 
-/** Starts a file download from the app's own API in this tab, as a link with the download attribute would. */
-export function startDownload(url: string): void {
+/** Saves a file the page has fetched (the packet's ZIP) under the given name, as a download in this tab. */
+export function saveFile(file: Blob, name: string): void {
+  const url = URL.createObjectURL(file);
   const a = document.createElement('a');
   a.href = url;
-  a.download = '';
+  a.download = name;
   a.rel = 'noopener';
   document.body.appendChild(a);
   a.click();
   a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

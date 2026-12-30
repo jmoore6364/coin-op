@@ -8,5 +8,4 @@ export interface VaultPacketCheckResponse {
   packetId: string;
   warnings: Array<string>;
   zipName: string;
-  zipUrl: string;
 }

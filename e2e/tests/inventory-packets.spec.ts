@@ -52,15 +52,23 @@ test('save a vendor packet of four documents and get it in one click', async ({ 
   await expect(saved.getByTestId('packet-recipient')).toHaveText('for Sample Client');
   await expect(saved.getByTestId('packet-document')).toHaveText(docs.map((d, i) => `${i + 1}. ${d.title}`));
 
-  // One click: the ZIP, the current version of each document, in order.
-  const [download] = await Promise.all([page.waitForEvent('download'), saved.getByRole('button', { name: `Get packet ${name}` }).click()]);
+  // One click: the ZIP, the current version of each document, in order. Getting it records a send, so it is a POST.
+  const [download, zipRequest] = await Promise.all([
+    page.waitForEvent('download'),
+    page.waitForRequest((r) => /\/api\/documents\/packets\/[^/]+\/zip\?/.test(r.url())),
+    saved.getByRole('button', { name: `Get packet ${name}` }).click(),
+  ]);
+  expect(zipRequest.method()).toBe('POST');
   expect(download.suggestedFilename()).toBe(`${name}.zip`);
   const files = unzip(await readFile(await download.path()));
   expect(files.map((f) => f.name)).toEqual(docs.map((d, i) => `0${i + 1} - ${d.title}.pdf`));
   files.forEach((f, i) => expect(f.data.equals(docs[i].file)).toBe(true));
-  await expect(saved.getByTestId('packet-status')).toHaveText(`Packet downloading: ${name}.`);
+  await expect(saved.getByTestId('packet-status')).toHaveText(`Packet downloaded: ${name}.zip.`);
 
-  // Each document's activity says it went out.
+  // A plain GET of the same address (a prefetch, a link preview) is refused and records nothing.
+  expect((await page.request.get(zipRequest.url())).status()).toBe(405);
+
+  // Each document's activity says it went out, once.
   const w9 = docs[0].title;
   await list.getByRole('row', { name: w9, exact: true }).getByRole('button', { name: `Details of ${w9}` }).click();
   const details = list.getByRole('region', { name: `Details of ${w9}` });

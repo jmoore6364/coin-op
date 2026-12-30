@@ -1,17 +1,12 @@
 import { expect, Page, test } from '@playwright/test';
 import { startInArcadeMode } from './arcade-mode';
+import { isoDay, clearOfMidnight } from './days';
 
 // Home screen (#16): coins in, coins out and net for the selected player's month, and lives at risk
 // (drained, or renewing within 7 days). One player at a time, never a combined figure. Made-up sample data only.
 
 function randomLast4(): string {
   return String(Math.floor(Math.random() * 10_000)).padStart(4, '0');
-}
-
-function isoDay(daysFromToday: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + daysFromToday);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 async function switchPlayer(page: Page, name: string): Promise<void> {
@@ -21,6 +16,7 @@ async function switchPlayer(page: Page, name: string): Promise<void> {
 }
 
 startInArcadeMode();
+clearOfMidnight();
 
 test('home shows the selected player month: coins in, coins out and net', async ({ page }) => {
   // A month of its own, so the figures are exactly this statement's.

@@ -4,10 +4,12 @@ import { Api } from '../../api/api';
 import { listDeadlines } from '../../api/fn/deadlines/list-deadlines';
 import { listReceipts } from '../../api/fn/documents/list-receipts';
 import { listVaultDocuments } from '../../api/fn/documents/list-vault-documents';
+import { getReceiptToDo } from '../../api/fn/ledger/get-receipt-to-do';
 import { getLivesAtRisk } from '../../api/fn/subscriptions/get-lives-at-risk';
 import { AtRiskLife } from '../../api/models/at-risk-life';
 import { DeadlineResponse } from '../../api/models/deadline-response';
 import { ReceiptResponse } from '../../api/models/receipt-response';
+import { ReceiptToDoResponse } from '../../api/models/receipt-to-do-response';
 import { VaultDocumentResponse } from '../../api/models/vault-document-response';
 import { LatestRequest } from '../../core/latest';
 import { NAV } from '../../core/nav';
@@ -21,6 +23,7 @@ import {
   SOURCES,
   WEEK_DAYS,
   failureNotes,
+  fromChargesWaiting,
   fromDeadlines,
   fromDocuments,
   fromLives,
@@ -28,12 +31,21 @@ import {
   sortItems,
 } from './needs-you';
 
+/**
+ * What is asked of each player: one call per area, and for receipts also the ledger's to-do list (charges still waiting
+ * for a receipt). Both receipt calls show under Receipts.
+ */
+type Ask = NeedsYouSource | 'charges';
+const ASKS: readonly Ask[] = [...SOURCES, 'charges'];
+const sourceOf = (ask: Ask): NeedsYouSource => (ask === 'charges' ? 'receipts' : ask);
+
 /** One source's answer for one player, kept raw so labels follow the arcade switch. */
 type Loaded =
   | { player: NeedsYouPlayer; source: 'levels'; data: DeadlineResponse[] }
   | { player: NeedsYouPlayer; source: 'inventory'; data: VaultDocumentResponse[] }
   | { player: NeedsYouPlayer; source: 'lives'; data: AtRiskLife[] }
-  | { player: NeedsYouPlayer; source: 'receipts'; data: ReceiptResponse[] };
+  | { player: NeedsYouPlayer; source: 'receipts'; data: ReceiptResponse[] }
+  | { player: NeedsYouPlayer; source: 'charges'; data: ReceiptToDoResponse };
 
 /**
  * Home (#34): what needs the owner this week, across every player, each item labelled with its player. Each module is
@@ -70,6 +82,8 @@ export class NeedsYouPanel {
             return fromLives(l.player, l.data, arcade);
           case 'receipts':
             return fromReceipts(l.player, l.data);
+          case 'charges':
+            return fromChargesWaiting(l.player, l.data);
         }
       }),
     );
@@ -94,7 +108,7 @@ export class NeedsYouPanel {
     this.session.selectPlayer(item.entityId);
   }
 
-  private fetch(player: NeedsYouPlayer, source: NeedsYouSource): Promise<Loaded> {
+  private fetch(player: NeedsYouPlayer, source: Ask): Promise<Loaded> {
     const entityId = player.id;
     switch (source) {
       case 'levels':
@@ -105,6 +119,9 @@ export class NeedsYouPanel {
         return this.api.invoke(getLivesAtRisk, { entityId }).then((r) => ({ player, source: 'lives' as const, data: r.lives }));
       case 'receipts':
         return this.api.invoke(listReceipts, { entityId }).then((data) => ({ player, source: 'receipts' as const, data }));
+      case 'charges':
+        // This month's charges, the same list the Receipts page opens on.
+        return this.api.invoke(getReceiptToDo, { entityId }).then((data) => ({ player, source: 'charges' as const, data }));
     }
   }
 
@@ -118,14 +135,14 @@ export class NeedsYouPanel {
       return;
     }
     this.loading.set(true);
-    const asks = players.flatMap((player) => SOURCES.map((source) => ({ player, source })));
+    const asks = players.flatMap((player) => ASKS.map((source) => ({ player, source })));
     const answers = await Promise.allSettled(asks.map((a) => this.fetch(a.player, a.source)));
     if (!isCurrent()) return;
     const loaded: Loaded[] = [];
     const failed: NeedsYouFailure[] = [];
     answers.forEach((answer, i) => {
       if (answer.status === 'fulfilled') loaded.push(answer.value);
-      else failed.push({ entityName: asks[i].player.name, source: asks[i].source });
+      else failed.push({ entityName: asks[i].player.name, source: sourceOf(asks[i].source) });
     });
     this.loadedSources.set(loaded);
     this.failures.set(failed);

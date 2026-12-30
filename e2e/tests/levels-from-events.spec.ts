@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { startInArcadeMode } from './arcade-mode';
+import { isoDay as day, clearOfMidnight } from './days';
 
 // Levels (#33): an expiring Inventory document and a Lives renewal become Renewal deadlines, once. "Check now" asks at once
 // instead of waiting for the sweeps. Made-up names and files only.
@@ -9,13 +10,8 @@ const ACME = '0b9f6a52-3c1d-4b8e-9a51-0c0f1e7d2a01';
 const pdf = (label: string) =>
   Buffer.from(`%PDF-1.4\n% ${label} for Acme LLC\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n`, 'ascii');
 
-function day(offset: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + offset);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
 startInArcadeMode();
+clearOfMidnight();
 
 test('expiring documents and renewals become levels, once', async ({ page }) => {
   const stamp = Date.now();
@@ -73,7 +69,7 @@ test('expiring documents and renewals become levels, once', async ({ page }) => 
   await page.getByLabel('Arcade mode').uncheck();
   await expect(coiRow.getByTestId('deadline-source')).toHaveText('from Documents');
   await expect(lifeRow.getByTestId('deadline-source')).toHaveText('from Subscriptions');
-  await expect(page.getByRole('button', { name: 'Check documents and subscriptions now' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check Documents and Subscriptions now' })).toBeVisible();
   await page.getByLabel('Arcade mode').check();
 
   // Done and deleted, they do not come back.

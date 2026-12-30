@@ -142,14 +142,15 @@
     <p role="alert" class="pill pill-crit mb-2">{{ err }}</p>
   }
   <div class="overflow-x-auto">
-    <table class="w-full min-w-[88rem] table-fixed border-collapse text-sm">
+    <!-- Fixed layout that fits the page: the action buttons wrap onto a second line rather than widening the table. -->
+    <table class="w-full min-w-[48rem] table-fixed border-collapse text-sm">
       <thead>
         <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
           <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Title</th>
-          <th class="w-52 px-2 py-1.5 border-b-2 border-line font-semibold">Type</th>
-          <th class="w-52 px-2 py-1.5 border-b-2 border-line font-semibold">Expires</th>
-          <th class="w-56 px-2 py-1.5 border-b-2 border-line font-semibold">Current version</th>
-          <th class="w-[36rem] px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Type</th>
+          <th class="w-36 px-2 py-1.5 border-b-2 border-line font-semibold">Expires</th>
+          <th class="w-40 px-2 py-1.5 border-b-2 border-line font-semibold">Current version</th>
+          <th class="w-72 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>
@@ -182,19 +183,20 @@
               v{{ d.version }} · {{ formatUploaded(d.versionUploadedAt) }}
               <span class="block text-[12px] text-ink3 truncate">{{ fileKind(d.contentType) }} · {{ formatSize(d.length) }}</span>
             </td>
-            <td class="px-2 py-2 border-b border-line text-right whitespace-nowrap">
+            <td class="px-2 py-2 border-b border-line">
+              <div class="row-actions">
               @if (confirmingDelete() === d.id) {
-                <span class="text-xs text-ink2 mr-2">Delete it?</span>
+                <span class="text-xs text-ink2 mr-1">Delete it?</span>
                 <button type="button" class="btn !border-pink" [disabled]="busy()" (click)="remove(d)">Yes, delete</button>
-                <button type="button" class="btn ml-1" (click)="confirmingDelete.set(null)">No</button>
+                <button type="button" class="btn" (click)="confirmingDelete.set(null)">No</button>
               } @else {
                 <a class="btn" [href]="d.fileUrl" download [attr.aria-label]="'Download ' + d.title">Download</a>
-                <button type="button" class="btn ml-1" (click)="startVersion(d)" [attr.aria-label]="'Upload a new version of ' + d.title">New version</button>
-                <button type="button" class="btn ml-1" (click)="startExpiry(d)" [attr.aria-label]="'Change the expiry date of ' + d.title">Expiry</button>
+                <button type="button" class="btn" (click)="startVersion(d)" [attr.aria-label]="'Upload a new version of ' + d.title">New version</button>
+                <button type="button" class="btn" (click)="startExpiry(d)" [attr.aria-label]="'Change the expiry date of ' + d.title">Expiry</button>
                 @if (d.versions.length > 1) {
                   <button
                     type="button"
-                    class="btn ml-1"
+                    class="btn"
                     (click)="toggleVersions(d)"
                     [attr.aria-expanded]="showingVersions() === d.id"
                     [attr.aria-label]="'Versions of ' + d.title"
@@ -205,7 +207,7 @@
                 @if (!d.isIdDocument) {
                   <button
                     type="button"
-                    class="btn ml-1"
+                    class="btn"
                     [disabled]="busy()"
                     (click)="togglePowerUp(d)"
                     [attr.aria-label]="(d.powerUpPosition == null ? 'Pin ' : 'Unpin ') + d.title"
@@ -215,17 +217,18 @@
                 }
                 <button
                   type="button"
-                  class="btn ml-1"
+                  class="btn"
                   (click)="toggleDetails(d)"
                   [attr.aria-expanded]="detailsFor() === d.id"
                   [attr.aria-label]="'Details of ' + d.title"
                 >
                   Details
                 </button>
-                <button type="button" class="btn ml-1" (click)="closeRowForms(); confirmingDelete.set(d.id)" [attr.aria-label]="'Delete ' + d.title">
+                <button type="button" class="btn" (click)="closeRowForms(); confirmingDelete.set(d.id)" [attr.aria-label]="'Delete ' + d.title">
                   Delete
                 </button>
               }
+              </div>
             </td>
           </tr>
           @if (versionFor() === d.id) {

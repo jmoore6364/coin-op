@@ -1,14 +1,9 @@
 import { expect, Page, test } from '@playwright/test';
 import { startInArcadeMode } from './arcade-mode';
+import { isoDay, clearOfMidnight } from './days';
 
 // Home (#34): "Needs you this week". Items due in the next 7 days or overdue, from every player, each labelled with its
 // player, and each opening its page with that player selected. Made-up sample data only.
-
-function isoDay(daysFromToday: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + daysFromToday);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
 
 const pdf = (label: string) =>
   Buffer.from(`%PDF-1.4\n% ${label}\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n`, 'ascii');
@@ -39,6 +34,7 @@ async function deleteDeadline(page: Page, title: string): Promise<void> {
 }
 
 startInArcadeMode();
+clearOfMidnight();
 
 test('home lists what needs you this week from both players, each opening with its player selected', async ({ page }) => {
   const stamp = Date.now();
@@ -140,4 +136,64 @@ test('home lists what needs you this week from both players, each opening with i
   await docRow.getByRole('button', { name: `Delete ${personalDoc}` }).click();
   await docRow.getByRole('button', { name: 'Yes, delete' }).click();
   await expect(docs.getByRole('row', { name: personalDoc, exact: true })).toHaveCount(0);
+});
+
+/** Letters, not digits: imports mask long digit runs in descriptions (they may be account numbers). */
+function letters(n: number): string {
+  return String(n).replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
+}
+
+test('home counts the charges waiting for a receipt per player and opens Receipts with that player', async ({ page }) => {
+  const stamp = Date.now();
+  const card = `E2E Waiting Card ${stamp}`;
+
+  // Acme LLC: a card with two charges today and no receipts for them.
+  await page.goto('/coins');
+  await switchPlayer(page, 'Acme LLC');
+  await page.getByRole('button', { name: /COIN SLOT|ADD ACCOUNT/ }).click();
+  const form = page.getByRole('form', { name: 'Add an account' });
+  await form.getByLabel('Name').fill(card);
+  await form.getByLabel('Type').selectOption({ label: 'Credit card' });
+  await form.getByLabel('Bank or card issuer').fill('Sample Card');
+  await form.getByLabel('Last 4 digits').fill(String(stamp % 10_000).padStart(4, '0'));
+  await form.getByRole('button', { name: 'SAVE' }).click();
+  await expect(form).toBeHidden();
+  await page.getByRole('button', { name: `Import a statement into ${card}` }).click();
+  const importer = page.getByRole('region', { name: `Import a statement into ${card}` });
+  const csv = ['Date,Description,Amount', `${isoDay(0)},Sample Lunch ${letters(stamp)},-12.50`, `${isoDay(0)},Sample Taxi ${letters(stamp)},-8.25`].join('\n');
+  await importer.getByLabel('Statement file').setInputFiles({ name: 'statement.csv', mimeType: 'text/plain', buffer: Buffer.from(csv, 'utf-8') });
+  await importer.getByLabel('Column layout').selectOption({ label: 'Signed amount' });
+  await importer.getByLabel('Date format').fill('yyyy-MM-dd');
+  await importer.getByRole('button', { name: 'PREVIEW' }).click();
+  await importer.getByRole('button', { name: 'IMPORT 2 ROWS' }).click();
+  await expect(importer.getByTestId('import-result')).toHaveText('Imported 2 rows, skipped 0 already imported.');
+
+  // What the ledger's to-do list says for each player: earlier tests may have left charges of their own this month.
+  const me = await (await page.request.get('/api/me')).json();
+  const waiting = async (name: string): Promise<number> => {
+    const entity = me.entities.find((e: { name: string }) => e.name === name);
+    const todo = await (await page.request.get(`/api/ledger/receipt-matches?entityId=${entity.id}`)).json();
+    return todo.charges.filter((c: { noReceiptNeeded: boolean }) => !c.noReceiptNeeded).length;
+  };
+  const acme = await waiting('Acme LLC');
+  expect(acme).toBeGreaterThanOrEqual(2);
+  const personal = await waiting('Personal');
+
+  await page.goto('/home');
+  const panel = page.getByRole('region', { name: 'Needs you this week' });
+  await expect(panel).toHaveAttribute('aria-busy', 'false');
+  const list = panel.getByRole('list', { name: 'Needs you this week' });
+  const waitingItem = (who: string) => list.getByRole('listitem').filter({ hasText: 'waiting for a receipt' }).filter({ has: page.getByTestId('needs-you-player').getByText(who, { exact: true }) });
+  await expect(waitingItem('Acme LLC')).toContainText(`${acme} charges waiting for a receipt`);
+  await expect(waitingItem('Acme LLC').getByTestId('needs-you-source')).toHaveText('Tickets');
+  // A count only: no money figure on it.
+  await expect(waitingItem('Acme LLC').getByTestId('needs-you-amount')).toHaveCount(0);
+  await expect(waitingItem('Personal')).toHaveCount(personal > 0 ? 1 : 0);
+
+  // It opens Receipts with Acme LLC selected, even from Personal.
+  await switchPlayer(page, 'Personal');
+  await list.getByRole('link', { name: `Open ${acme} charges waiting for a receipt for Acme LLC` }).click();
+  await expect(page).toHaveURL(/\/receipts$/);
+  await expect(switcher(page)).toContainText('Acme LLC');
+  await expect(page.getByRole('table', { name: 'Charges without a receipt' }).getByRole('row').filter({ hasText: `Sample Lunch ${letters(stamp)}` })).toHaveCount(1);
 });

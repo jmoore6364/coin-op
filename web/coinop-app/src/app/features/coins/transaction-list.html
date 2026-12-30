@@ -71,15 +71,15 @@
   }
 
   <div class="overflow-x-auto">
-    <table class="w-full min-w-[72rem] table-fixed border-collapse text-sm" aria-label="Transactions">
+    <table class="w-full min-w-[48rem] table-fixed border-collapse text-sm" aria-label="Transactions">
       <thead>
         <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
           <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold">Date</th>
           <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Description</th>
-          <th class="w-44 px-2 py-1.5 border-b-2 border-line font-semibold">Account</th>
+          <th class="w-36 px-2 py-1.5 border-b-2 border-line font-semibold">Account</th>
           <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Amount</th>
-          <th class="w-48 px-2 py-1.5 border-b-2 border-line font-semibold">Category</th>
-          <th class="w-96 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+          <th class="w-44 px-2 py-1.5 border-b-2 border-line font-semibold">Category</th>
+          <th class="w-48 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>
@@ -111,19 +111,21 @@
                 </select>
               }
             </td>
-            <td class="px-2 py-1.5 border-b border-line text-right whitespace-nowrap">
+            <td class="px-2 py-1.5 border-b border-line">
+              <div class="row-actions">
               <button type="button" class="btn" (click)="startSplit(t)" [attr.aria-label]="'Split ' + t.description">Split</button>
               @if (otherPlayers().length > 0 && !t.reimbursementId && !t.subscriptionId) {
-                <button type="button" class="btn ml-1" (click)="startMove(t)" [attr.aria-label]="'Move ' + t.description">Move</button>
+                <button type="button" class="btn" (click)="startMove(t)" [attr.aria-label]="'Move ' + t.description">Move</button>
               }
               @if (canBeBusinessCharge(t)) {
-                <button type="button" class="btn ml-1" (click)="startCharge(t)" [attr.aria-label]="'Business charge ' + t.description">Business</button>
+                <button type="button" class="btn" (click)="startCharge(t)" [attr.aria-label]="'Business charge ' + t.description">Business</button>
               }
               @if (canLinkSubscription(t)) {
-                <button type="button" class="btn ml-1" (click)="startLink(t)" [attr.aria-label]="'Subscription for ' + t.description">
+                <button type="button" class="btn" (click)="startLink(t)" [attr.aria-label]="'Subscription for ' + t.description">
                   {{ session.arcadeMode() ? 'Life' : 'Subscription' }}
                 </button>
               }
+              </div>
             </td>
           </tr>
           @if (splittingId() === t.id) {

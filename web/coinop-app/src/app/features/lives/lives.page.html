@@ -97,17 +97,17 @@
 <section class="card" aria-label="Subscriptions" [attr.aria-busy]="loading()">
   <div class="overflow-x-auto">
     <!-- Fixed layout: column widths come from the headers, so badges and buttons never move the columns. -->
-    <table class="w-full table-fixed min-w-[68rem] border-collapse text-sm">
+    <table class="w-full table-fixed min-w-[48rem] border-collapse text-sm">
       <thead>
         <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
           <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Vendor</th>
-          @if (allPlayers()) { <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">{{ session.term('Player') }}</th> }
+          @if (allPlayers()) { <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold">{{ session.term('Player') }}</th> }
           <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Price</th>
-          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Per month</th>
-          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Next bill</th>
-          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold" [title]="'From a charge linked on the ' + (session.arcadeMode() ? 'Coins' : 'Money') + ' page'">Last billed</th>
-          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Last used</th>
-          <th class="w-60 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+          <th class="w-24 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Per month</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold">Next bill</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold" [title]="'From a charge linked on the ' + (session.arcadeMode() ? 'Coins' : 'Money') + ' page'">Last billed</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold">Last used</th>
+          <th class="w-40 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>
@@ -127,19 +127,21 @@
             <td class="px-2 py-2.5 border-b border-line">{{ formatDay(s.nextBillDate) }}</td>
             <td class="px-2 py-2.5 border-b border-line text-ink2" data-testid="last-billed">{{ formatDay(s.lastBilledOn) }}</td>
             <td class="px-2 py-2.5 border-b border-line text-ink2">{{ formatDay(s.lastUsedOn) }}</td>
-            <td class="px-2 py-2 border-b border-line text-right whitespace-nowrap">
+            <td class="px-2 py-2 border-b border-line">
+              <div class="row-actions">
               @if (s.status === 'Active') {
                 @if (confirmingCancel() === s.id) {
-                  <span class="text-xs text-ink2 mr-2">Cancel it?</span>
+                  <span class="text-xs text-ink2 mr-1">Cancel it?</span>
                   <button type="button" class="btn !border-pink" (click)="cancel(s)">Yes, cancel</button>
-                  <button type="button" class="btn ml-1" (click)="confirmingCancel.set(null)">No</button>
+                  <button type="button" class="btn" (click)="confirmingCancel.set(null)">No</button>
                 } @else {
                   <!-- Always laid out so the columns don't shift when a life drains or is kept; hidden (and out of the tab order) unless drained. -->
-                  <button type="button" class="btn mr-1" [class.invisible]="!s.drained" [disabled]="!s.drained" (click)="keep(s)" [attr.aria-label]="'Keep ' + s.vendor">Keep</button>
+                  <button type="button" class="btn" [class.invisible]="!s.drained" [disabled]="!s.drained" (click)="keep(s)" [attr.aria-label]="'Keep ' + s.vendor">Keep</button>
                   <button type="button" class="btn" (click)="startEdit(s)" [attr.aria-label]="'Edit ' + s.vendor">Edit</button>
-                  <button type="button" class="btn ml-1" (click)="confirmingCancel.set(s.id)" [attr.aria-label]="'Cancel ' + s.vendor">Cancel</button>
+                  <button type="button" class="btn" (click)="confirmingCancel.set(s.id)" [attr.aria-label]="'Cancel ' + s.vendor">Cancel</button>
                 }
               }
+              </div>
             </td>
           </tr>
         } @empty {

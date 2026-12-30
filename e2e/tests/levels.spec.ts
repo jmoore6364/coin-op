@@ -1,12 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { isoDay, clearOfMidnight } from './days';
 
 // Levels (#31): deadlines per player with recurrence. Done or skipped, a repeating one comes back as its next occurrence.
 
-function isoDay(daysFromToday: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + daysFromToday);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
+clearOfMidnight();
 
 test('add a monthly deadline, mark it done and get the next one at month end', async ({ page }) => {
   const title = `E2E Sales tax ${Date.now()}`;

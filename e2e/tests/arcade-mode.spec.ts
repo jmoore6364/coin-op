@@ -35,7 +35,8 @@ async function expectPlainLabels(page: Page) {
   for (const name of ['Arcade', 'Levels', 'Worlds', 'Inventory', 'Coins', 'Tickets', 'Lives', 'Options']) {
     await expect(nav(page).getByRole('link', { name: new RegExp(`^\\W*${name}\\b`) })).toHaveCount(0);
   }
-  await expect(page.getByRole('button', { name: 'Switch player (business or personal)' })).toContainText('Books');
+  await expect(page.getByRole('button', { name: 'Switch entity (business or personal)' })).toContainText('Books');
+  await expect(page.getByRole('button', { name: /Switch player/ })).toHaveCount(0);
 }
 
 test('the arcade mode toggle switches to plain labels and the choice is kept', async ({ page, browser, baseURL }) => {

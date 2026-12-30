@@ -21,6 +21,7 @@ export const TERMS = {
   anotherPlayer: { arcade: 'another player', plain: 'another entity' },
   otherPlayers: { arcade: 'other players', plain: 'other entities' },
   unknownPlayer: { arcade: 'Unknown player', plain: 'Unknown entity' },
+  switchPlayer: { arcade: 'Switch player (business or personal)', plain: 'Switch entity (business or personal)' },
   settings: { arcade: 'Options', plain: 'Settings' },
   gameOver: { arcade: 'GAME OVER?', plain: 'OFFLINE' },
   insertCoin: { arcade: 'INSERT COIN', plain: 'SEND TEST' },

@@ -21,7 +21,8 @@ namespace CoinOp.Documents;
 // phase) and an ordered list of one entity's documents. "Get packet" puts the CURRENT version of each listed document into one
 // ZIP, decrypted, named 01 - <title>.<ext> and so on. Deleted or missing documents are left out and expired ones go in, but the
 // owner sees a warning list first (the check route). The whole packet can also go out as one expiring share link, the token
-// approach of #26. Each send records Sent in each document's audit log and publishes PacketSent through the outbox.
+// approach of #26. Each send records Sent in each document's audit log and publishes PacketSent through the outbox, so every
+// route that sends is a POST: a GET (a prefetch, a link preview, a crawler) never records a send that did not happen.
 // Nothing is emailed: sending means a download or a link.
 public sealed partial class DocumentsModule
 {
@@ -138,7 +139,8 @@ public sealed partial class DocumentsModule
 
         // One click: the packet as a ZIP of each listed document's current version, decrypted, in the packet's order. Left-out
         // documents are skipped; the check route says which. Each document gets Sent in its audit log, and PacketSent goes out.
-        packets.MapGet("/{id:guid}/zip", async Task<Results<FileContentHttpResult, NotFound, ProblemHttpResult>> (
+        // A POST, not a GET: sending is a side effect, so it needs a deliberate request (the page fetches the ZIP and saves it).
+        packets.MapPost("/{id:guid}/zip", async Task<Results<FileContentHttpResult, NotFound, ProblemHttpResult>> (
             Guid id, Guid entityId, ICurrentUser user, IVaultStore store, IFileStore files, VaultKeyRing keys, ILoggerFactory loggers,
             IMessageBus bus, TimeProvider clock, HttpResponse response, CancellationToken ct) =>
         {
@@ -163,7 +165,9 @@ public sealed partial class DocumentsModule
             response.Headers.XContentTypeOptions = "nosniff";
             response.Headers.CacheControl = "no-store";
             return TypedResults.File(zip.Bytes!, "application/zip", VaultPackets.ZipName(packet.Name));
-        }).WithName("DownloadVaultPacket");
+        })
+        .Produces(StatusCodes.Status200OK, typeof(Stream), "application/zip")
+        .WithName("DownloadVaultPacket");
 
         // The packet as one share link: whoever has it can download the ZIP (the current versions of the documents that went in)
         // until it runs out or is revoked. Making it is the send: Sent and PacketSent are recorded now, opens are LinkOpened.
@@ -435,7 +439,7 @@ public sealed record VaultPacketItemResponse(
 
 /// <summary>What the packet's ZIP would hold now, and what to tell the owner before it goes out.</summary>
 public sealed record VaultPacketCheckResponse(
-    Guid PacketId, List<VaultPacketItemResponse> Items, List<string> Warnings, int Included, string ZipName, string ZipUrl)
+    Guid PacketId, List<VaultPacketItemResponse> Items, List<string> Warnings, int Included, string ZipName)
 {
     internal static VaultPacketCheckResponse From(VaultPacket packet, List<VaultPacketItem> items) => new(
         packet.Id,
@@ -446,8 +450,7 @@ public sealed record VaultPacketCheckResponse(
                 : null)).ToList(),
         items.Select(i => VaultPackets.Warning(i.Position, i.Document?.Title, i.Status, i.Document?.ExpiresOn)).OfType<string>().ToList(),
         items.Count(i => VaultPackets.IsIncluded(i.Status)),
-        VaultPackets.ZipName(packet.Name),
-        $"/api/documents/packets/{packet.Id}/zip?entityId={packet.EntityId}");
+        VaultPackets.ZipName(packet.Name));
 }
 
 /// <summary>Optional: the link lasts <see cref="VaultShareRules.DefaultDays"/> days unless another lifetime is given.</summary>

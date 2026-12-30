@@ -82,8 +82,15 @@ export class LevelsPage {
   protected readonly view = signal<DeadlineStatus>('Open');
   protected readonly loading = signal(true);
   protected readonly error = signal<string | null>(null);
-  /** Says what happened after a deadline is closed, e.g. the next occurrence's due date. */
-  protected readonly notice = signal<string | null>(null);
+  /**
+   * Says what happened after a deadline is closed, e.g. the next occurrence's due date. A notice with arcade words is kept
+   * as a function of the mode, so it rewords itself when arcade mode is switched while it is shown.
+   */
+  protected readonly notice = signal<string | ((arcade: boolean) => string) | null>(null);
+  protected readonly noticeText = computed(() => {
+    const n = this.notice();
+    return typeof n === 'function' ? n(this.session.arcadeMode()) : n;
+  });
 
   /** null = form closed, 'new' = adding, otherwise the id being edited. */
   protected readonly editing = signal<string | 'new' | null>(null);
@@ -192,8 +199,10 @@ export class LevelsPage {
       const params = { id: d.id, entityId: d.entityId };
       if (mark) await this.api.invoke(markBossDeadline, params);
       else await this.api.invoke(unmarkBossDeadline, params);
-      const name = this.session.arcadeMode() ? 'the Boss level' : 'the biggest deadline of its year';
-      this.notice.set(mark ? `${d.title} is ${name} now.` : `${d.title} is no longer ${name}.`);
+      this.notice.set((arcade) => {
+        const name = arcade ? 'the Boss level' : 'the biggest deadline of its year';
+        return mark ? `${d.title} is ${name} now.` : `${d.title} is no longer ${name}.`;
+      });
       await this.reload();
     } catch {
       this.error.set(`Could not update ${d.title}.`);
@@ -216,7 +225,7 @@ export class LevelsPage {
       const result = await this.api.invoke(checkDeadlineSources, { entityId: entity.id });
       // The answer belongs to the player it was asked for.
       if (this.session.activeEntity()?.id !== entity.id) return;
-      this.notice.set(sourceCheckNotice(result.added.length, result.addedForOtherPlayers, this.session.arcadeMode()));
+      this.notice.set((arcade) => sourceCheckNotice(result.added.length, result.addedForOtherPlayers, arcade));
       await this.reload();
     } catch {
       this.error.set(`Could not check ${sourcesLabel(this.session.arcadeMode())}.`);

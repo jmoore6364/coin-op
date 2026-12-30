@@ -238,7 +238,7 @@ public sealed class TransfersTests(ApiFactory factory)
         // Paid: shows on the transaction too. Left out, the day paid is today, or the charge's own day while that is ahead.
         var paid = await _client.PostAsJsonAsync($"/api/ledger/transfers/{r.Id}/paid", new MarkPaidRequest(null), Ct);
         paid.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var today = DateOnly.FromDateTime(TimeProvider.System.GetLocalNow().DateTime);
+        var today = factory.Clock.Today;
         (await paid.Content.ReadFromJsonAsync<TransferResponse>(Ct))!.PaidOn.ShouldBe(today < on ? on : today);
         (await _client.GetFromJsonAsync<TransactionResponse>($"/api/ledger/transactions/{charge.Id}", Ct))!.ReimbursementStatus.ShouldBe(TransferStatus.Paid);
     }

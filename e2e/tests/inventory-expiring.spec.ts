@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { startInArcadeMode } from './arcade-mode';
+import { isoDay as day, clearOfMidnight } from './days';
 
 // Inventory (#29): expiring items. A document within 30 days of its expiry date flashes, one past it is marked expired, until
 // it is refreshed: a new version with a later date, or a new date. Made-up files only.
@@ -7,14 +8,8 @@ import { startInArcadeMode } from './arcade-mode';
 const pdf = (label: string) =>
   Buffer.from(`%PDF-1.4\n% ${label} for Acme LLC\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n`, 'ascii');
 
-/** A local date, days from today, as the date inputs want it (YYYY-MM-DD). */
-function day(offset: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + offset);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
 startInArcadeMode();
+clearOfMidnight();
 
 async function upload(page: Page, type: string, title: string, expiresOn: string) {
   const form = page.getByRole('form', { name: 'Upload a document' });

@@ -34,6 +34,20 @@ describe('App shell', () => {
     expect(nav()).not.toContain('Levels');
   });
 
+  it('tags only the areas not built yet, with "soon" instead of a phase number', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const links = Array.from(el.querySelectorAll<HTMLAnchorElement>('nav a[href]'));
+    const tagOf = (path: string) =>
+      links.find((a) => a.getAttribute('href') === '/' + path)?.querySelector('[data-testid="nav-tag"]')?.textContent?.trim() ?? null;
+
+    for (const built of ['home', 'levels', 'inventory', 'coins', 'receipts', 'lives']) expect(tagOf(built), built).toBeNull();
+    expect(tagOf('worlds')).toBe('soon');
+    expect(tagOf('payroll')).toBe('soon');
+    expect(el.querySelector('nav')!.textContent).not.toMatch(/\bP[123]\b/);
+  });
+
   it('switches to plain names from the arcade mode toggle and saves the choice', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();

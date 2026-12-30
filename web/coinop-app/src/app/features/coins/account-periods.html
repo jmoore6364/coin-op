@@ -16,17 +16,17 @@
   }
 
   <div class="overflow-x-auto">
-    <table class="w-full min-w-[60rem] table-fixed border-collapse text-sm" aria-label="Months">
+    <table class="w-full min-w-[48rem] table-fixed border-collapse text-sm" aria-label="Months">
       <thead>
         <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
-          <th class="w-36 px-2 py-1.5 border-b-2 border-line font-semibold">Month</th>
+          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Month</th>
           <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Opening</th>
           <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Rows</th>
-          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Cash balance</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Cash balance</th>
           <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Statement</th>
           <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Difference</th>
-          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Status</th>
-          <th class="px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold">Status</th>
+          <th class="w-44 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>
@@ -41,22 +41,24 @@
             <td class="px-2 py-2 border-b border-line">
               <span class="pill {{ statusPill[p.status] }}" data-testid="period-status">{{ status(p) }}</span>
             </td>
-            <td class="px-2 py-2 border-b border-line text-right whitespace-nowrap">
+            <td class="px-2 py-2 border-b border-line">
+              <div class="row-actions">
               @if (p.status === 'Closed') {
                 <button type="button" class="btn" (click)="startReopen(p)" [attr.aria-label]="'Reopen ' + monthLabel(p.period)">Reopen</button>
               } @else if (confirmingClose() === p.period) {
-                <span class="text-xs text-ink2 mr-2">Close it?</span>
+                <span class="text-xs text-ink2 mr-1">Close it?</span>
                 <button type="button" class="btn !border-pink" (click)="close(p)" [disabled]="busy()">Yes, close</button>
-                <button type="button" class="btn ml-1" (click)="confirmingClose.set(null)">No</button>
+                <button type="button" class="btn" (click)="confirmingClose.set(null)">No</button>
               } @else {
                 <button type="button" class="btn" (click)="startBalance(p)" [attr.aria-label]="'Enter the statement balance for ' + monthLabel(p.period)">Balance</button>
                 @if (canReconcile(p)) {
-                  <button type="button" class="btn btn-primary ml-1" (click)="reconcile(p)" [disabled]="busy()" [attr.aria-label]="'Reconcile ' + monthLabel(p.period)">RECONCILE</button>
+                  <button type="button" class="btn btn-primary" (click)="reconcile(p)" [disabled]="busy()" [attr.aria-label]="'Reconcile ' + monthLabel(p.period)">RECONCILE</button>
                 }
                 @if (p.status === 'Reconciled') {
-                  <button type="button" class="btn ml-1" (click)="confirmingClose.set(p.period)" [attr.aria-label]="'Close ' + monthLabel(p.period)">Close month</button>
+                  <button type="button" class="btn" (click)="confirmingClose.set(p.period)" [attr.aria-label]="'Close ' + monthLabel(p.period)">Close month</button>
                 }
               }
+              </div>
             </td>
           </tr>
           @if (enteringFor() === p.period) {

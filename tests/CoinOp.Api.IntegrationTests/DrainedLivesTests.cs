@@ -10,12 +10,17 @@ namespace CoinOp.Api.IntegrationTests;
 
 /// <summary>#8: an unused subscription drains a life; RenewalDue and SubscriptionCancelled are published.</summary>
 [Collection(ApiCollection.Name)]
-public sealed class DrainedLivesTests(ApiFactory factory)
+public sealed class DrainedLivesTests(ApiFactory factory) : IDisposable
 {
     private static readonly Guid Personal = Guid.Parse("0b9f6a52-3c1d-4b8e-9a51-0c0f1e7d2a02");
-    private static readonly DateOnly Today = DateOnly.FromDateTime(DateTime.Now);
+    // The app's clock stands still for each test (at the real time), so a run that crosses midnight can't move "today"
+    // between the test and the server. It used to be read once per run, from the machine's clock.
+    private readonly IDisposable _pinned = factory.Clock.Pin(TimeProvider.System.GetUtcNow());
+    private DateOnly Today => factory.Clock.Today;
     private CancellationToken Ct => TestContext.Current.CancellationToken;
     private readonly HttpClient _client = factory.CreateClient();
+
+    public void Dispose() => _pinned.Dispose();
 
     private async Task<SubscriptionResponse> Create(DateOnly? lastUsedOn, DateOnly? nextBill = null)
     {
@@ -54,7 +59,7 @@ public sealed class DrainedLivesTests(ApiFactory factory)
         fine.DrainsOn.ShouldBe(Today.AddDays(1));
         // With no last-used day, the clock starts the day it was added.
         neverUsed.Drained.ShouldBeFalse();
-        neverUsed.DrainsOn.ShouldBe(DateOnly.FromDateTime(DateTime.UtcNow).AddDays(SubscriptionRules.DrainedAfterDays));
+        neverUsed.DrainsOn.ShouldBe(DateOnly.FromDateTime(factory.Clock.GetUtcNow().UtcDateTime).AddDays(SubscriptionRules.DrainedAfterDays));
     }
 
     [Fact]

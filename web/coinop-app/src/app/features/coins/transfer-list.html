@@ -110,16 +110,16 @@
   }
 
   <div class="overflow-x-auto">
-    <table class="w-full min-w-[52rem] table-fixed border-collapse text-sm" aria-label="Transfers">
+    <table class="w-full min-w-[48rem] table-fixed border-collapse text-sm" aria-label="Transfers">
       <thead>
         <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
           <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold">Date</th>
-          <th class="w-40 px-2 py-1.5 border-b-2 border-line font-semibold">Type</th>
+          <th class="w-36 px-2 py-1.5 border-b-2 border-line font-semibold">Type</th>
           <th class="w-36 px-2 py-1.5 border-b-2 border-line font-semibold">With</th>
           <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Note</th>
-          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold text-right">This side</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">This side</th>
           <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Status</th>
-          <th class="w-48 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+          <th class="w-36 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>
@@ -136,16 +136,18 @@
             <td class="px-2 py-2 border-b border-line">
               <span class="pill" [class.pill-crit]="t.status === 'Owed'" [class.pill-idle]="t.status !== 'Owed'" data-testid="transfer-status">{{ statusLabel(t) }}</span>
             </td>
-            <td class="px-2 py-1.5 border-b border-line text-right whitespace-nowrap">
+            <td class="px-2 py-1.5 border-b border-line">
+              <div class="row-actions">
               @if (t.status === 'Owed') {
                 @if (confirmingPaid() === t.id) {
-                  <span class="text-xs text-ink2 mr-2">Paid back?</span>
+                  <span class="text-xs text-ink2 mr-1">Paid back?</span>
                   <button type="button" class="btn !border-pink" (click)="markPaid(t)" [disabled]="busy()">Yes, paid</button>
-                  <button type="button" class="btn ml-1" (click)="confirmingPaid.set(null)">No</button>
+                  <button type="button" class="btn" (click)="confirmingPaid.set(null)">No</button>
                 } @else {
                   <button type="button" class="btn" (click)="confirmingPaid.set(t.id)" [attr.aria-label]="'Mark paid ' + (t.memo ?? kindLabel[t.kind])">Mark paid</button>
                 }
               }
+              </div>
             </td>
           </tr>
         } @empty {

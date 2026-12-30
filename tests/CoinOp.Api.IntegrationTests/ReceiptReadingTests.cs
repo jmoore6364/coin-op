@@ -77,8 +77,8 @@ public sealed class ReceiptReadingTests(ApiFactory factory)
         (await _client.GetAsync($"/api/documents/receipts/{other.Id}/read-file?token={token}", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
         var links = factory.Services.GetRequiredService<ReceiptReadLinks>();
-        var expired = links.Create("local", receipt.Id, TimeSpan.FromMilliseconds(1));
-        await Task.Delay(50, Ct);
+        // Already run out when made: no waiting on the real clock.
+        var expired = links.Create("local", receipt.Id, TimeSpan.FromMinutes(-1));
         (await _client.GetAsync(expired, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
@@ -179,7 +179,7 @@ public sealed class ReceiptReadingTests(ApiFactory factory)
         errors["totalCents"].ShouldBe(["The total cannot be negative."]);
         errors["currency"].ShouldBe(["Use a three-letter currency code, such as USD."]);
 
-        var future = await Confirm(receipt.Id, new { merchant = "Sample", date = DateOnly.FromDateTime(DateTime.Now).AddDays(5).ToString("yyyy-MM-dd"), totalCents = (long?)null });
+        var future = await Confirm(receipt.Id, new { merchant = "Sample", date = factory.Clock.Today.AddDays(5).ToString("yyyy-MM-dd"), totalCents = (long?)null });
         var futureErrors = (await future.Content.ReadFromJsonAsync<ValidationProblemDetails>(Ct))!.Errors;
         futureErrors["date"].ShouldBe(["The date is in the future."]);
         futureErrors["totalCents"].ShouldBe(["Enter the total."]);

@@ -103,9 +103,10 @@ export function sourceLabel(module: string | null | undefined, arcade: boolean):
   return `from ${names ? (arcade ? names.arcade : names.plain) : module}`;
 }
 
-/** Where "check now" looks, in the current mode's words: "Inventory and Lives" or "documents and subscriptions". */
+/** Where "check now" looks, by the areas' names in the current mode: "Inventory and Lives" or "Documents and Subscriptions". */
 export function sourcesLabel(arcade: boolean): string {
-  return arcade ? 'Inventory and Lives' : 'documents and subscriptions';
+  const names = (module: string) => (arcade ? SOURCES[module].arcade : SOURCES[module].plain);
+  return `${names('Documents')} and ${names('Subscriptions')}`;
 }
 
 /** What a "check now" found, e.g. "Added 2 levels from Inventory and Lives, and 1 for another player." */

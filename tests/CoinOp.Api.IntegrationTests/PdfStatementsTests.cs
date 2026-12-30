@@ -130,8 +130,8 @@ public sealed class PdfStatementsTests(ApiFactory factory)
         (await _client.GetAsync(received.ReadLink + "x", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await _client.GetAsync($"/api/documents/statement-pdfs/{statement.Id}/read-file", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         var links = factory.Services.GetRequiredService<StatementPdfReadLinks>();
-        var expired = links.Create("local", statement.Id, TimeSpan.FromMilliseconds(1));
-        await Task.Delay(50, Ct);
+        // Already run out when made: no waiting on the real clock.
+        var expired = links.Create("local", statement.Id, TimeSpan.FromMinutes(-1));
         (await _client.GetAsync(expired, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 

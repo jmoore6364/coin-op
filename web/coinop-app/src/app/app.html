@@ -18,8 +18,8 @@
       >
         <span aria-hidden="true" class="w-4 text-center">{{ item.icon }}</span>
         {{ session.label(item) }}
-        @if (item.phase > 0) {
-          <span class="ml-auto font-pixel text-[8px] text-ink3" [attr.aria-label]="'Coming in phase ' + item.phase">P{{ item.phase }}</span>
+        @if (navTag(item); as tag) {
+          <span class="ml-auto font-pixel text-[8px] text-ink3" data-testid="nav-tag" [attr.aria-label]="'Coming in phase ' + item.phase">{{ tag }}</span>
         }
       </a>
     }
@@ -47,7 +47,7 @@
       @if (session.preferenceError(); as err) {
         <p role="alert" class="text-[11px] text-pink mt-1 mb-0 px-1.5">{{ err }}</p>
       }
-      <p class="text-[11px] text-ink3 mt-2 px-1.5">Phase 0 · foundation</p>
+      <p class="text-[11px] text-ink3 mt-2 px-1.5">Phase 2 · documents and deadlines</p>
     </div>
   </nav>
 

@@ -1,9 +1,11 @@
+import { HttpHeaders } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { Api } from '../../api/api';
 import { checkVaultPacket } from '../../api/fn/documents/check-vault-packet';
 import { createVaultPacket } from '../../api/fn/documents/create-vault-packet';
 import { createVaultPacketLink } from '../../api/fn/documents/create-vault-packet-link';
 import { deleteVaultPacket } from '../../api/fn/documents/delete-vault-packet';
+import { downloadVaultPacket } from '../../api/fn/documents/download-vault-packet';
 import { listVaultPacketLinks } from '../../api/fn/documents/list-vault-packet-links';
 import { listVaultPackets } from '../../api/fn/documents/list-vault-packets';
 import { revokeVaultPacketLink } from '../../api/fn/documents/revoke-vault-packet-link';
@@ -67,19 +69,27 @@ function packet(id: string, name: string, documentIds: string[], entityId = 'b')
 }
 
 function check(id: string, warnings: string[] = [], included = 2): VaultPacketCheckResponse {
-  return { packetId: id, items: [], warnings, included, zipName: 'Sample.zip', zipUrl: `/api/documents/packets/${id}/zip?entityId=b` };
+  return { packetId: id, items: [], warnings, included, zipName: 'Sample.zip' };
 }
 
 describe('PacketsPanel', () => {
   let api: FakeApi;
   let lists: Map<string, Deferred<VaultPacketResponse[]>[]>;
-  let downloads: string[];
+  let downloads: { name: string; size: number }[];
+  let zips: { id: string; entityId: string }[];
 
   beforeEach(async () => {
     localStorage.clear();
     lists = new Map();
     downloads = [];
-    api = new FakeApi().on(listVaultPackets, (p) => {
+    zips = [];
+    api = new FakeApi().on(downloadVaultPacket, (p) => {
+      zips.push(p);
+      return {
+        body: new Blob(['PK zip bytes']),
+        headers: new HttpHeaders({ 'Content-Disposition': "attachment; filename=Sample.zip; filename*=UTF-8''Sample%20packet.zip" }),
+      };
+    }).on(listVaultPackets, (p) => {
       const d = deferred<VaultPacketResponse[]>();
       lists.set(p.entityId, [...(lists.get(p.entityId) ?? []), d]);
       return d.promise;
@@ -89,7 +99,7 @@ describe('PacketsPanel', () => {
 
   async function render(entityId = 'b', documents = [doc('d1', 'Sample W-9'), doc('d2', 'Sample COI'), doc('d3', 'Sample formation')]) {
     const fixture = TestBed.createComponent(PacketsPanel);
-    fixture.componentInstance.download = (url) => downloads.push(url);
+    fixture.componentInstance.saveZip = (file, name) => downloads.push({ name, size: file.size });
     fixture.componentRef.setInput('entityId', entityId);
     fixture.componentRef.setInput('documents', documents);
     fixture.detectChanges();
@@ -221,9 +231,26 @@ describe('PacketsPanel', () => {
     await settle();
     fixture.detectChanges();
 
-    expect(downloads).toEqual(['/api/documents/packets/k1/zip?entityId=b']);
-    expect(root.querySelector('[data-testid="packet-status"]')?.textContent?.trim()).toBe('Packet downloading: Sample packet.');
+    // The ZIP is asked for with the API's POST (getting it records the send), then saved under the server's name.
+    expect(zips).toEqual([{ id: 'k1', entityId: 'b' }]);
+    expect(downloads).toEqual([{ name: 'Sample packet.zip', size: 12 }]);
+    expect(root.querySelector('[data-testid="packet-status"]')?.textContent?.trim()).toBe('Packet downloaded: Sample packet.zip.');
     expect(root.querySelector('[data-testid="packet-warnings"]')).toBeNull();
+  });
+
+  it('says so when the ZIP could not be got, and saves nothing', async () => {
+    api.on(checkVaultPacket, (p) => check(p.id)).on(downloadVaultPacket, () => Promise.reject({ status: 500, error: new Blob([]) }));
+    const fixture = await render();
+    await answer(fixture, 'b', [packet('k1', 'Sample packet', ['d1', 'd2'])]);
+    const root = el(fixture);
+
+    button(root, 'Get packet Sample packet').click();
+    await settle();
+    fixture.detectChanges();
+
+    expect(downloads).toEqual([]);
+    expect(root.querySelector('[role="alert"]')?.textContent?.trim()).toBe('Could not get the packet. Try again.');
+    expect(button(root, 'Get packet Sample packet').disabled).toBe(false);
   });
 
   it('shows the warnings first and downloads only after "Yes"', async () => {
@@ -235,6 +262,7 @@ describe('PacketsPanel', () => {
     button(root, 'Get packet Sample packet').click();
     await settle();
     fixture.detectChanges();
+    expect(zips).toEqual([]);
     expect(downloads).toEqual([]);
     expect(Array.from(root.querySelectorAll('[data-testid="packet-warning"]')).map((n) => n.textContent?.trim())).toEqual([
       'Sample COI (document 2) was deleted. It is left out.',
@@ -250,7 +278,8 @@ describe('PacketsPanel', () => {
     byText(root, 'Yes, download it').click();
     await settle();
     fixture.detectChanges();
-    expect(downloads).toEqual(['/api/documents/packets/k1/zip?entityId=b']);
+    expect(zips).toEqual([{ id: 'k1', entityId: 'b' }]);
+    expect(downloads).toEqual([{ name: 'Sample packet.zip', size: 12 }]);
   });
 
   it('says so when every document was deleted', async () => {

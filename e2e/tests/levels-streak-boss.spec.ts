@@ -1,12 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { isoDay, clearOfMidnight } from './days';
 
 // Levels (#32): reminder badges 14 and 3 days out, the on-time streak, and the Boss level with its countdown.
 
-function isoDay(daysFromToday: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + daysFromToday);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
+clearOfMidnight();
 
 test('reminders, the streak and choosing the Boss level', async ({ page }) => {
   const stamp = Date.now();

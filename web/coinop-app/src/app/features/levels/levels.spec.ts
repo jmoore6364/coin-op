@@ -111,13 +111,13 @@ describe('levels helpers (#33)', () => {
     expect(sourceLabel('Clients', true)).toBe('from Clients');
     expect(sourceLabel(null, true)).toBe('');
     expect(sourcesLabel(true)).toBe('Inventory and Lives');
-    expect(sourcesLabel(false)).toBe('documents and subscriptions');
+    expect(sourcesLabel(false)).toBe('Documents and Subscriptions');
   });
 
   it('says what a check found, for this player and the others', () => {
     expect(sourceCheckNotice(0, 0, true)).toBe('Nothing new from Inventory and Lives.');
     expect(sourceCheckNotice(1, 0, true)).toBe('Added 1 level from Inventory and Lives.');
-    expect(sourceCheckNotice(2, 1, false)).toBe('Added 2 deadlines from documents and subscriptions, and 1 for another entity.');
+    expect(sourceCheckNotice(2, 1, false)).toBe('Added 2 deadlines from Documents and Subscriptions, and 1 for another entity.');
     expect(sourceCheckNotice(0, 3, true)).toBe('Nothing new for this player from Inventory and Lives; added 3 for other players.');
   });
 });
@@ -485,6 +485,13 @@ describe('LevelsPage', () => {
     expect(titles(el)).toEqual(['Renew Sample COI']);
     expect(check.disabled).toBe(false);
 
+    // The notice rewords itself when arcade mode is switched while it is shown.
+    session.arcadeMode.set(false);
+    await update(fixture);
+    expect(testid(el, 'levels-notice')).toBe('Added 1 deadline from Documents and Subscriptions, and 1 for another entity.');
+    session.arcadeMode.set(true);
+    await update(fixture);
+
     // An answer for a player no longer selected is dropped.
     answer = deferred<unknown>();
     check.click();
@@ -503,8 +510,8 @@ describe('LevelsPage', () => {
     const el = fixture.nativeElement as HTMLElement;
     session.arcadeMode.set(false);
     await update(fixture);
-    button(el, 'Check documents and subscriptions now').click();
+    button(el, 'Check Documents and Subscriptions now').click();
     await update(fixture);
-    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Could not check documents and subscriptions.');
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Could not check Documents and Subscriptions.');
   });
 });

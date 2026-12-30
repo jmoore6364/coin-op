@@ -1,5 +1,5 @@
-import { deadline, life, receipt, vaultDoc } from '../../testing/needs-you-fixtures';
-import { failureNotes, fromDeadlines, fromDocuments, fromLives, fromReceipts, sortItems, thisWeek } from './needs-you';
+import { charge, deadline, life, receipt, vaultDoc } from '../../testing/needs-you-fixtures';
+import { failureNotes, fromChargesWaiting, fromDeadlines, fromDocuments, fromLives, fromReceipts, sortItems, thisWeek } from './needs-you';
 
 const ACME = { id: 'b', name: 'Acme LLC' };
 const PERSONAL = { id: 'p', name: 'Personal' };
@@ -54,6 +54,18 @@ describe('needs you this week', () => {
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ title: '2 receipts to check', entityName: 'Acme LLC', path: '/receipts', amountCents: null });
     expect(fromReceipts(ACME, [receipt('1', 'NeedsReview')])[0].title).toBe('1 receipt to check');
+  });
+
+  it('makes one item per player for charges still waiting for a receipt, as a count only', () => {
+    expect(fromChargesWaiting(ACME, { charges: [] })).toEqual([]);
+    expect(fromChargesWaiting(ACME, { charges: [charge('1', true)] })).toEqual([]);
+    const items = fromChargesWaiting(ACME, { charges: [charge('1'), charge('2'), charge('3', true)] });
+    expect(items).toEqual([
+      expect.objectContaining({
+        key: 'receipt-charges:b', entityId: 'b', title: '2 charges waiting for a receipt', source: 'receipts', path: '/receipts', amountCents: null,
+      }),
+    ]);
+    expect(fromChargesWaiting(PERSONAL, { charges: [charge('1')] })[0].title).toBe('1 charge waiting for a receipt');
   });
 
   it('sorts overdue first, then soonest, undated last, then by player', () => {

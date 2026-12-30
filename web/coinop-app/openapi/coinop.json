@@ -3714,7 +3714,7 @@
       }
     },
     "/api/documents/packets/{id}/zip": {
-      "get": {
+      "post": {
         "tags": [
           "Documents"
         ],
@@ -3740,6 +3740,16 @@
           }
         ],
         "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stream"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Not Found"
           }
@@ -6434,6 +6444,10 @@
           }
         }
       },
+      "Stream": {
+        "type": "string",
+        "format": "binary"
+      },
       "SubscriptionDetails": {
         "required": [
           "vendor",
@@ -7002,8 +7016,7 @@
           "items",
           "warnings",
           "included",
-          "zipName",
-          "zipUrl"
+          "zipName"
         ],
         "type": "object",
         "properties": {
@@ -7028,9 +7041,6 @@
             "format": "int32"
           },
           "zipName": {
-            "type": "string"
-          },
-          "zipUrl": {
             "type": "string"
           }
         }

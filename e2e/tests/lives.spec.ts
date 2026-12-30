@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { isoDay, clearOfMidnight } from './days';
 
 // Lives (#7): add, edit and cancel a subscription for the selected player.
+
+clearOfMidnight();
 
 test('add, edit and cancel a subscription', async ({ page }) => {
   const vendor = `E2E Streaming ${Date.now()}`;
@@ -56,12 +59,6 @@ test('add, edit and cancel a subscription', async ({ page }) => {
 });
 
 // Drained life (#8): unused for 60 days, it shows as drained until kept or cancelled.
-
-function isoDay(daysFromToday: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + daysFromToday);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
 
 test('an unused subscription drains a life until it is kept', async ({ page }) => {
   const vendor = `E2E Gym ${Date.now()}`;

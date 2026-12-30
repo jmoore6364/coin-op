@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { startInArcadeMode } from './arcade-mode';
 import { unzip } from './zip';
+import { isoDay, clearOfMidnight } from './days';
 
 // Phase 2 Done line (#36, epic #24): a client's vendor packet (W-9, good standing, formation, agreement) comes out of the
 // vault in one click. Also: every document in it records that it went out, a personal ID document can never go in a
@@ -19,12 +20,6 @@ const pdf = (label: string) =>
 
 /** Letters, not digits, so an ID document's title never looks like it holds a number. */
 const letters = (n: number) => String(n).replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
-
-function isoDay(daysFromToday: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + daysFromToday);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
 
 const switcher = (page: Page) => page.getByRole('button', { name: 'Switch player (business or personal)' });
 
@@ -55,6 +50,7 @@ async function documentId(page: Page, entityId: string, title: string): Promise<
 }
 
 startInArcadeMode();
+clearOfMidnight();
 
 test('Phase 2 Done line: a vendor packet comes out of the vault in one click, and an expiring document becomes a level', async ({ page }) => {
   test.setTimeout(180_000);
@@ -125,12 +121,18 @@ test('Phase 2 Done line: a vendor packet comes out of the vault in one click, an
   await expect(saved.getByTestId('packet-document')).toHaveText(docs.map((d, i) => `${i + 1}. ${d.title}`));
 
   // --- The Done line: ONE click, and the ZIP holds the four files in order, byte for byte as uploaded. ---
-  const [download] = await Promise.all([page.waitForEvent('download'), saved.getByRole('button', { name: `Get packet ${packetName}` }).click()]);
+  const [download, zipRequest] = await Promise.all([
+    page.waitForEvent('download'),
+    page.waitForRequest((r) => /\/api\/documents\/packets\/[^/]+\/zip\?/.test(r.url())),
+    saved.getByRole('button', { name: `Get packet ${packetName}` }).click(),
+  ]);
+  // Getting the ZIP records the send, so only a deliberate POST does it.
+  expect(zipRequest.method()).toBe('POST');
   expect(download.suggestedFilename()).toBe(`${packetName}.zip`);
   const files = unzip(await readFile(await download.path()));
   expect(files.map((f) => f.name)).toEqual(docs.map((d, i) => `0${i + 1} - ${d.title}.pdf`));
   files.forEach((f, i) => expect(f.data.equals(docs[i].file), `${f.name} has the uploaded bytes`).toBe(true));
-  await expect(saved.getByTestId('packet-status')).toHaveText(`Packet downloading: ${packetName}.`);
+  await expect(saved.getByTestId('packet-status')).toHaveText(`Packet downloaded: ${packetName}.zip.`);
   await expect(saved.getByTestId('packet-warning')).toHaveCount(0);
 
   // --- Every document's audit log says it was sent. ---

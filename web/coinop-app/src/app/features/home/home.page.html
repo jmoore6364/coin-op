@@ -48,8 +48,8 @@
       } @else if (loadingPlayer()) {
         <p class="m-0 text-sm text-ink3">Loading…</p>
       }
-      @if (playerError(); as err) {
-        <p role="alert" class="pill pill-crit mt-3">{{ err }}</p>
+      @if (playerError()) {
+        <p role="alert" class="pill pill-crit mt-3">Could not load this {{ session.term('player') }}'s month.</p>
       }
     </section>
 

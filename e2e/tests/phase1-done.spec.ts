@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, Page, test } from '@playwright/test';
 import { startInArcadeMode } from './arcade-mode';
+import { isoDay, clearOfMidnight } from './days';
 
 // Phase 1 Done line (#23): a month of Personal spending, across a bank account and a credit card, is imported,
 // categorized and matched to its receipts, and an unused subscription drains a life.
@@ -15,6 +16,7 @@ const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' 
 const MONTH = 'August 2026';
 
 startInArcadeMode();
+clearOfMidnight();
 
 function randomLast4(): string {
   return String(Math.floor(Math.random() * 10_000)).padStart(4, '0');
@@ -23,12 +25,6 @@ function randomLast4(): string {
 /** Letters, not digits: imports mask long digit runs in descriptions (they may be account numbers). */
 function letters(n: number): string {
   return String(n).replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
-}
-
-function isoDay(daysFromToday: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + daysFromToday);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 /** A fixture statement with this run's tag in every description. */

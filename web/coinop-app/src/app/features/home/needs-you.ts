@@ -7,8 +7,10 @@
 import type { AtRiskLife } from '../../api/models/at-risk-life';
 import type { DeadlineResponse } from '../../api/models/deadline-response';
 import type { ReceiptResponse } from '../../api/models/receipt-response';
+import type { ReceiptToDoResponse } from '../../api/models/receipt-to-do-response';
 import type { VaultDocumentResponse } from '../../api/models/vault-document-response';
 import { daysLeftLabel } from '../levels/levels';
+import { splitCharges } from '../receipts/matching';
 import { inReviewQueue } from '../receipts/receipts';
 
 /** Due within this many days (or overdue) counts as this week. */
@@ -143,6 +145,30 @@ export function fromReceipts(player: NeedsYouPlayer, receipts: readonly ReceiptR
       source: 'receipts',
       title: count === 1 ? '1 receipt to check' : `${count} receipts to check`,
       status: 'waiting for you',
+      pill: 'pill-warn',
+      days: null,
+      boss: false,
+      amountCents: null,
+      path: '/receipts',
+    },
+  ];
+}
+
+/**
+ * One item per player for this month's charges still waiting for a receipt (the ledger's receipt to-do list), if any.
+ * Charges marked as needing no receipt don't count. Only a count: no money figure.
+ */
+export function fromChargesWaiting(player: NeedsYouPlayer, todo: Pick<ReceiptToDoResponse, 'charges'>): NeedsYouItem[] {
+  const count = splitCharges(todo.charges).open.length;
+  if (count === 0) return [];
+  return [
+    {
+      key: `receipt-charges:${player.id}`,
+      entityId: player.id,
+      entityName: player.name,
+      source: 'receipts',
+      title: count === 1 ? '1 charge waiting for a receipt' : `${count} charges waiting for a receipt`,
+      status: 'this month',
       pill: 'pill-warn',
       days: null,
       boss: false,

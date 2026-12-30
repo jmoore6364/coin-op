@@ -47,7 +47,8 @@ export class HomePage implements OnInit {
   private readonly loadingPlayerData = signal(false);
   private readonly loadingMonth = signal(false);
   protected readonly loadingPlayer = computed(() => this.loadingPlayerData() || this.loadingMonth());
-  protected readonly playerError = signal<string | null>(null);
+  /** True when the selected player's month could not be loaded; worded in the template so it follows arcade mode. */
+  protected readonly playerError = signal(false);
   /** Drop answers for a player or month that is no longer selected. */
   private readonly playerLoad = new LatestRequest();
   private readonly summaryLoad = new LatestRequest();
@@ -104,7 +105,7 @@ export class HomePage implements OnInit {
   private async loadPlayer(entityId: string): Promise<void> {
     const isCurrent = this.playerLoad.start();
     this.loadingPlayerData.set(true);
-    this.playerError.set(null);
+    this.playerError.set(false);
     const summary = this.loadSummary(entityId, this.month());
     try {
       const [months, atRisk] = await Promise.all([
@@ -115,7 +116,7 @@ export class HomePage implements OnInit {
       this.months.set(monthOptions(thisMonth(), months));
       this.atRisk.set(atRisk);
     } catch {
-      if (isCurrent()) this.playerError.set('Could not load this player\'s month.');
+      if (isCurrent()) this.playerError.set(true);
     } finally {
       if (isCurrent()) this.loadingPlayerData.set(false);
     }
@@ -130,7 +131,7 @@ export class HomePage implements OnInit {
       const summary = await this.api.invoke(getMonthSummary, { entityId, month });
       if (isCurrent()) this.summary.set(summary);
     } catch {
-      if (isCurrent()) this.playerError.set('Could not load this player\'s month.');
+      if (isCurrent()) this.playerError.set(true);
     } finally {
       if (isCurrent()) this.loadingMonth.set(false);
     }
@@ -142,7 +143,7 @@ export class HomePage implements OnInit {
     this.month.set(month);
     // The old month's figures go, so they are never shown under the new month's name.
     this.summary.set(null);
-    this.playerError.set(null);
+    this.playerError.set(false);
     await this.loadSummary(entity.id, month);
   }
 
