@@ -280,7 +280,7 @@ public sealed partial class DocumentsModule
     /// <summary>Where a packet's share link downloads from, relative to the app.</summary>
     private static string SharedPacketUrl(string token) => $"/api/documents/shared/packets/{token}";
 
-    private static DateOnly Today(TimeProvider clock) => DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
+    internal static DateOnly Today(TimeProvider clock) => DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
 
     private static ProblemHttpResult NothingToSend() => TypedResults.Problem(statusCode: StatusCodes.Status409Conflict,
         title: "None of this packet's documents can go out: they were all deleted. Edit the packet first.");

@@ -30,6 +30,17 @@
     <b class="font-pixel text-xs ml-1.5" [class.text-gold]="(summary()?.streak ?? 0) > 0" [class.text-ink]="!summary()?.streak" data-testid="streak">{{ summary() ? summary()!.streak : summaryError() ? '–' : '…' }}</b>
   </span>
   <span class="flex-1"></span>
+  <button
+    type="button"
+    class="btn"
+    (click)="checkSources()"
+    [disabled]="!session.activeEntity() || checking()"
+    [attr.aria-busy]="checking()"
+    [attr.aria-label]="'Check ' + sourcesLabel(session.arcadeMode()) + ' now'"
+    [title]="'Expiring documents and renewals become deadlines. They are also checked every few hours.'"
+  >
+    {{ checking() ? 'CHECKING…' : 'CHECK NOW' }}
+  </button>
   <button type="button" class="btn btn-primary" (click)="startAdd()" [disabled]="!session.activeEntity()">
     {{ session.arcadeMode() ? '+ NEW LEVEL' : '+ ADD' }}
   </button>
@@ -134,6 +145,7 @@
           <tr>
             <td class="px-2 py-2.5 border-b border-line">
               <span class="font-semibold" data-testid="deadline-title">{{ d.title }}</span>
+              @if (d.sourceModule) { <span class="pill pill-idle ml-1.5" data-testid="deadline-source">{{ sourceLabel(d.sourceModule, session.arcadeMode()) }}</span> }
               @if (isBoss(d)) { <span class="pill pill-warn ml-1.5" data-testid="boss-pill">{{ session.arcadeMode() ? 'BOSS' : 'Biggest' }}</span> }
               @if (d.notes) { <span class="block text-xs text-ink3 truncate" [title]="d.notes">{{ d.notes }}</span> }
             </td>

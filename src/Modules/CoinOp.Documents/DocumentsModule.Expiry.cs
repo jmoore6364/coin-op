@@ -80,20 +80,42 @@ public static class CheckTenantExpiriesHandler
         CheckTenantExpiries command, IDocumentSession session, TimeProvider clock, CancellationToken ct)
     {
         var messages = new OutgoingMessages();
-        var until = command.Today.AddDays(DocumentExpiryRules.NoticeDays);
+        messages.AddRange(await Notices(session, command.Today, clock, ct));
+        return messages;
+    }
+
+    /// <summary>
+    /// Levels' "check now" (#33): the same check for today, answered with the notices it sent. They are published too, so
+    /// every consumer of <see cref="DocumentExpiring"/> still gets them.
+    /// </summary>
+    [Transactional]
+    public static async Task<(DocumentExpiriesChecked, OutgoingMessages)> Handle(
+        CheckDocumentExpiries command, IDocumentSession session, TimeProvider clock, CancellationToken ct)
+    {
+        var notices = await Notices(session, DocumentsModule.Today(clock), clock, ct);
+        var messages = new OutgoingMessages();
+        messages.AddRange(notices);
+        return (new DocumentExpiriesChecked(notices), messages);
+    }
+
+    /// <summary>The documents of the session's account that run out soon and have had no notice for that date; marks them noticed.</summary>
+    private static async Task<List<DocumentExpiring>> Notices(IDocumentSession session, DateOnly today, TimeProvider clock, CancellationToken ct)
+    {
+        var until = today.AddDays(DocumentExpiryRules.NoticeDays);
         var soon = await session.Query<VaultDocument>()
-            .Where(d => d.DeletedAt == null && d.ExpiresOn != null && d.ExpiresOn >= command.Today && d.ExpiresOn <= until)
+            .Where(d => d.DeletedAt == null && d.ExpiresOn != null && d.ExpiresOn >= today && d.ExpiresOn <= until)
             .ToListAsync(ct);
 
         var now = clock.GetUtcNow();
-        foreach (var d in soon.Where(d => d.Versions.Count > 0 && VaultExpiry.NoticeDue(d.ExpiresOn, d.ExpiringNoticeSentFor, command.Today)))
+        var notices = new List<DocumentExpiring>();
+        foreach (var d in soon.Where(d => d.Versions.Count > 0 && VaultExpiry.NoticeDue(d.ExpiresOn, d.ExpiringNoticeSentFor, today)))
         {
             d.ExpiringNoticeSentFor = d.ExpiresOn;
             session.Store(d);
-            messages.Add(new DocumentExpiring(d.Id, session.TenantId, d.EntityId, d.Title, d.Type.ToString(), d.ExpiresOn!.Value, now));
+            notices.Add(new DocumentExpiring(d.Id, session.TenantId, d.EntityId, d.Title, d.Type.ToString(), d.ExpiresOn!.Value, now));
         }
 
-        return messages;
+        return notices;
     }
 }
 

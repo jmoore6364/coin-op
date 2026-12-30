@@ -70,6 +70,29 @@ public sealed class ModuleBoundaryTests
         result.IsSuccessful.ShouldBeTrue(Describe(result));
     }
 
+    /// <summary>
+    /// Levels (#33) makes deadlines from Inventory's and Lives' events: it gets them through Contracts, never by reading those
+    /// modules. Besides the rule above, Deadlines has no way to the database but its own Marten store (no Npgsql or Weasel of
+    /// its own), and DeadlineSourcesTests checks at run time that the store only touches the "deadlines" schema.
+    /// </summary>
+    [Fact]
+    public void Deadlines_reads_other_modules_only_through_contracts()
+    {
+        var deadlines = ModuleCatalog.All.Single(m => m.Name == "Deadlines").GetType().Assembly;
+
+        deadlines.GetReferencedAssemblies().Select(r => r.Name)
+            .ShouldNotContain(n => n == "CoinOp.Documents" || n == "CoinOp.Subscriptions");
+        var result = Types.InAssembly(deadlines)
+            .ShouldNot().HaveDependencyOnAny("CoinOp.Documents", "CoinOp.Subscriptions", "Npgsql", "Weasel")
+            .GetResult();
+        result.IsSuccessful.ShouldBeTrue(Describe(result));
+
+        // The events it turns into deadlines are Contracts types.
+        Types.InAssembly(deadlines).That().HaveNameEndingWith("SourceHandler").Should()
+            .HaveDependencyOnAll("CoinOp.Contracts.Documents", "CoinOp.Contracts.Subscriptions").GetResult()
+            .IsSuccessful.ShouldBeTrue();
+    }
+
     [Fact]
     public void Every_module_owns_a_distinct_schema()
     {

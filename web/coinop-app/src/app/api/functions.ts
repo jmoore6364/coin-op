@@ -209,5 +209,7 @@ export type { MarkBossDeadline$Params as MarkBossDeadline$Params } from './fn/de
 export { markBossDeadline as markBossDeadline } from './fn/deadlines/mark-boss-deadline';
 export type { UnmarkBossDeadline$Params as UnmarkBossDeadline$Params } from './fn/deadlines/unmark-boss-deadline';
 export { unmarkBossDeadline as unmarkBossDeadline } from './fn/deadlines/unmark-boss-deadline';
+export type { CheckDeadlineSources$Params as CheckDeadlineSources$Params } from './fn/deadlines/check-deadline-sources';
+export { checkDeadlineSources as checkDeadlineSources } from './fn/deadlines/check-deadline-sources';
 export type { GetPayrollStatus$Params as GetPayrollStatus$Params } from './fn/payroll/get-payroll-status';
 export { getPayrollStatus as getPayrollStatus } from './fn/payroll/get-payroll-status';

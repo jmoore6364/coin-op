@@ -1,6 +1,7 @@
 import { Component, computed, DestroyRef, effect, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Api } from '../../api/api';
+import { checkDeadlineSources } from '../../api/fn/deadlines/check-deadline-sources';
 import { completeDeadline } from '../../api/fn/deadlines/complete-deadline';
 import { createDeadline } from '../../api/fn/deadlines/create-deadline';
 import { deleteDeadline } from '../../api/fn/deadlines/delete-deadline';
@@ -31,6 +32,9 @@ import {
   RECURRENCES,
   reminderLabel,
   reminderPill,
+  sourceCheckNotice,
+  sourceLabel,
+  sourcesLabel,
   STATUSES,
 } from './levels';
 
@@ -68,6 +72,8 @@ export class LevelsPage {
   protected readonly daysLeftPill = daysLeftPill;
   protected readonly reminderLabel = reminderLabel;
   protected readonly reminderPill = reminderPill;
+  protected readonly sourceLabel = sourceLabel;
+  protected readonly sourcesLabel = sourcesLabel;
   protected readonly actionQuestion = ACTION_QUESTION;
   protected readonly actionYes = ACTION_YES;
 
@@ -84,6 +90,8 @@ export class LevelsPage {
   protected readonly confirming = signal<{ id: string; action: Action } | null>(null);
   protected readonly busy = signal<string | null>(null);
   protected readonly saving = signal(false);
+  /** True while "check now" asks Inventory and Lives for new deadlines (#33). */
+  protected readonly checking = signal(false);
   protected readonly formError = signal<string | null>(null);
 
   /** The player's streak and Boss level (#32); null while loading. */
@@ -191,6 +199,29 @@ export class LevelsPage {
       this.error.set(`Could not update ${d.title}.`);
     } finally {
       this.busy.set(null);
+    }
+  }
+
+  /**
+   * Levels (#33): asks Inventory and Lives now for expiring documents and renewals (they also check on their own every few
+   * hours) and shows the deadlines they make.
+   */
+  protected async checkSources(): Promise<void> {
+    const entity = this.session.activeEntity();
+    if (!entity) return;
+    this.checking.set(true);
+    this.error.set(null);
+    this.notice.set(null);
+    try {
+      const result = await this.api.invoke(checkDeadlineSources, { entityId: entity.id });
+      // The answer belongs to the player it was asked for.
+      if (this.session.activeEntity()?.id !== entity.id) return;
+      this.notice.set(sourceCheckNotice(result.added.length, result.addedForOtherPlayers, this.session.arcadeMode()));
+      await this.reload();
+    } catch {
+      this.error.set(`Could not check ${sourcesLabel(this.session.arcadeMode())}.`);
+    } finally {
+      this.checking.set(false);
     }
   }
 

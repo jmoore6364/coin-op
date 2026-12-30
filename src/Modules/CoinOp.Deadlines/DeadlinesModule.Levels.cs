@@ -18,6 +18,7 @@ public sealed partial class DeadlinesModule
             .Identity(x => x.Id)
             .Index(x => x.EntityId)
             .UseOptimisticConcurrency(true);
+        ConfigureSources(opts);
     }
 
     static partial void MapRoutes(RouteGroupBuilder group)
@@ -104,6 +105,7 @@ public sealed partial class DeadlinesModule
         }).WithName("DeleteDeadline");
 
         MapLevelsRoutes(group);
+        MapSourceRoutes(group);
     }
 
     /// <summary>Done or skipped: closes an open deadline and, when it recurs, adds the next occurrence in the same save.</summary>

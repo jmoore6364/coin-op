@@ -4295,6 +4295,37 @@
         }
       }
     },
+    "/api/deadlines/sources/check": {
+      "post": {
+        "tags": [
+          "Deadlines"
+        ],
+        "operationId": "CheckDeadlineSources",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeadlineSourcesCheckedResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/payroll/status": {
       "get": {
         "tags": [
@@ -5140,6 +5171,25 @@
           },
           "isBoss": {
             "type": "boolean"
+          }
+        }
+      },
+      "DeadlineSourcesCheckedResponse": {
+        "required": [
+          "added",
+          "addedForOtherPlayers"
+        ],
+        "type": "object",
+        "properties": {
+          "added": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeadlineResponse"
+            }
+          },
+          "addedForOtherPlayers": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },

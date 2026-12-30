@@ -10,7 +10,7 @@ Deadlines module, in its own Marten schema `deadlines`.
 - Recurrence: `None`, `Monthly`, `Quarterly` or `Yearly`.
 - Status: `Open`, `Done` or `Skipped`, with the day it was closed (`completedOn`).
 - `sourceModule` and `sourceId` name the module and record that made it, for deadlines created from other modules'
-  events (#33). Deadlines added by hand leave them empty.
+  events (see below). Deadlines added by hand leave them empty.
 - `daysLeft` is worked out from the API clock: whole days to the due date, negative when overdue, empty once closed.
 
 ## Recurrence
@@ -49,6 +49,31 @@ year, shown as beaten. With nothing marked, the Boss is the soonest open `Filing
 neither (the last days of December), next year's is used. The mark is not carried to a recurring deadline's next
 occurrence. The page shows a Boss card with a live countdown to the end of the due day: days, and hours under 2 days.
 
+## From Inventory and Lives
+
+Deadlines are also made from other modules' events (#33), which the Deadlines module gets through `CoinOp.Contracts` and
+Wolverine only. It never reads another module's data or schema: the architecture tests forbid any reference to the
+Documents or Subscriptions modules (or to Npgsql directly), and an integration test captures every SQL statement the
+Deadlines store sends and checks that each one stays in the `deadlines` schema.
+
+- `DocumentExpiring` (Inventory, #29) becomes `Renew <document title>`, due on the expiry date.
+- `RenewalDue` (Lives) becomes `<vendor> renews`, due on the bill date. A drained one gets a note to keep or cancel it.
+
+Both are `Renewal` deadlines that do not repeat, on the entity the event names, with `sourceModule` (`Documents` or
+`Subscriptions`) and `sourceId` (the document or subscription) set. The Levels page labels them "from Inventory" and
+"from Lives" ("from Documents" and "from Subscriptions" with arcade mode off).
+
+Once per source and date: a `DeadlineSourceNotice` (keyed by module, record and date) is saved with the deadline in the
+same transaction. A redelivered event finds it and adds nothing, also after the deadline was done, skipped or deleted; two
+deliveries at once make one deadline (the second insert of the notice fails). A new date, such as a renewed certificate
+or the next bill, is a new deadline.
+
+The events come from the Inventory expiry sweep and the Lives renewal sweep, which run every 6 hours. **Check now** on the
+Levels page runs both checks at once (request/reply: `CheckDocumentExpiries` and `CheckRenewals` in Contracts) and adds
+the deadlines they call for. The checks publish the same events as their sweeps, so other consumers still get them, and
+each notice still goes out once per date. A document or subscription that was noticed before #33 shipped gets its deadline
+from its next date, or can be added by hand.
+
 ## API
 
 Every route names the player with `entityId`: a player not on the account is 403, a deadline of another player or an
@@ -66,5 +91,6 @@ unknown id is 404.
 | `GET /api/deadlines/summary?entityId=` (streak and Boss) | `GetLevelsSummary` |
 | `POST /api/deadlines/{id}/boss?entityId=` | `MarkBossDeadline` |
 | `DELETE /api/deadlines/{id}/boss?entityId=` | `UnmarkBossDeadline` |
+| `POST /api/deadlines/sources/check?entityId=` (check now; the ones added for this player, and a count for the others) | `CheckDeadlineSources` |
 
 Open deadlines are listed soonest first; done and skipped ones latest first.

@@ -44,3 +44,13 @@ public sealed record FindSubscription(string TenantId, Guid SubscriptionId);
 
 /// <summary>The answer to <see cref="FindSubscription"/>. <paramref name="Found"/> is false for an unknown id.</summary>
 public sealed record FoundSubscription(Guid SubscriptionId, bool Found, Guid EntityId, string Vendor, bool Active);
+
+/// <summary>
+/// Asks the Subscriptions module (request/reply over Wolverine, run for the account's tenant) to run its renewal check now,
+/// as the sweep does on its timer. Levels (#33) sends it for "check now". The answer lists the <see cref="RenewalDue"/>
+/// notices it sent: each is also published as usual, once per bill date, so a check finds only what the sweep did not.
+/// </summary>
+public sealed record CheckRenewals(string TenantId);
+
+/// <summary>The answer to <see cref="CheckRenewals"/>.</summary>
+public sealed record RenewalsChecked(IReadOnlyList<RenewalDue> Notices);

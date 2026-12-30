@@ -82,8 +82,7 @@ public sealed class VaultExpiryTests(ApiFactory factory)
     }
 
     private static Dictionary<Guid, DocumentExpiring> Notices(ITrackedSession tracked, params Guid[] ours) =>
-        tracked.FindEnvelopesWithMessageType<DocumentExpiring>()
-            .Select(e => (DocumentExpiring)e.Message!)
+        tracked.Sent.MessagesOf<DocumentExpiring>()
             .Where(m => ours.Contains(m.DocumentId))
             .ToDictionary(m => m.DocumentId);
 

@@ -99,7 +99,7 @@ The badge stays until the document is **refreshed**:
 
 Every document response carries `expiry` (`None`, `Current`, `Expiring` or `Expired`) and `daysToExpiry`, using the API's clock, so the page and the API always agree.
 
-A background check runs about a minute after the API starts, then every 6 hours. It publishes `DocumentExpiring` through the outbox once per document per expiry date: tenant, player, document, title, type and expiry date. The event goes out once the document is 30 days or less from its expiry date. A new date counts as a new expiry date and gets its own event when it comes near. Deleted documents get none, and so do documents uploaded after their expiry date has passed. Nothing consumes the event yet; Levels (#33) will. Set `CoinOp:Documents:ExpiryCheck` to `false` to turn the timer off. The tests do this and run the check themselves.
+A background check runs about a minute after the API starts, then every 6 hours. It publishes `DocumentExpiring` through the outbox once per document per expiry date: tenant, player, document, title, type and expiry date. The event goes out once the document is 30 days or less from its expiry date. A new date counts as a new expiry date and gets its own event when it comes near. Deleted documents get none, and so do documents uploaded after their expiry date has passed. Levels turns each one into a Renewal deadline (docs/levels.md), and its "Check now" runs the same check at once. Set `CoinOp:Documents:ExpiryCheck` to `false` to turn the timer off. The tests do this and run the check themselves.
 
 API: `PUT /api/documents/vault/{id}/expiry?entityId=` (body `{ "expiresOn": "2027-06-30" }`, or `null` for no expiry). It returns the document.
 

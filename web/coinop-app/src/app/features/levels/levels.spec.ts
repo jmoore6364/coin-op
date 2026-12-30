@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { Api } from '../../api/api';
+import { checkDeadlineSources } from '../../api/fn/deadlines/check-deadline-sources';
 import { completeDeadline } from '../../api/fn/deadlines/complete-deadline';
 import { createDeadline } from '../../api/fn/deadlines/create-deadline';
 import { deleteDeadline } from '../../api/fn/deadlines/delete-deadline';
@@ -23,6 +24,9 @@ import {
   RECURRENCES,
   reminderLabel,
   reminderPill,
+  sourceCheckNotice,
+  sourceLabel,
+  sourcesLabel,
 } from './levels';
 import { LevelsPage } from './levels.page';
 
@@ -95,6 +99,26 @@ describe('levels helpers (#32)', () => {
     expect(countdown('2027-04-15', new Date(2027, 3, 15, 18, 30)).label).toBe('5 hours');
     expect(countdown('2027-04-15', new Date(2027, 3, 15, 23, 30)).label).toBe('under 1 hour');
     expect(countdown('2027-04-15', new Date(2027, 3, 16, 0, 0))).toEqual({ running: false, days: 0, hours: 0, label: 'Overdue' });
+  });
+});
+
+describe('levels helpers (#33)', () => {
+  it('names the module a deadline came from, in arcade and plain words', () => {
+    expect(sourceLabel('Documents', true)).toBe('from Inventory');
+    expect(sourceLabel('Documents', false)).toBe('from Documents');
+    expect(sourceLabel('Subscriptions', true)).toBe('from Lives');
+    expect(sourceLabel('Subscriptions', false)).toBe('from Subscriptions');
+    expect(sourceLabel('Clients', true)).toBe('from Clients');
+    expect(sourceLabel(null, true)).toBe('');
+    expect(sourcesLabel(true)).toBe('Inventory and Lives');
+    expect(sourcesLabel(false)).toBe('documents and subscriptions');
+  });
+
+  it('says what a check found, for this player and the others', () => {
+    expect(sourceCheckNotice(0, 0, true)).toBe('Nothing new from Inventory and Lives.');
+    expect(sourceCheckNotice(1, 0, true)).toBe('Added 1 level from Inventory and Lives.');
+    expect(sourceCheckNotice(2, 1, false)).toBe('Added 2 deadlines from documents and subscriptions, and 1 for another player.');
+    expect(sourceCheckNotice(0, 3, true)).toBe('Nothing new for this player from Inventory and Lives; added 3 for other players.');
   });
 });
 
@@ -412,5 +436,75 @@ describe('LevelsPage', () => {
     await update(fixture);
     expect(unmarks).toEqual([{ id: 'd2', entityId: 'b' }]);
     expect(summaries.get('b')!.length).toBe(3);
+  });
+
+  it('labels deadlines made from Inventory and Lives', async () => {
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    latest('b|Open').resolve([
+      deadline('b', 'd1', 'Renew Sample COI', { kind: 'Renewal', sourceModule: 'Documents', sourceId: 'x1' }),
+      deadline('b', 'd2', 'Sample Hosting renews', { kind: 'Renewal', sourceModule: 'Subscriptions', sourceId: 'x2' }),
+      deadline('b', 'd3', 'Annual report'),
+    ]);
+    await update(fixture);
+    const pills = () => Array.from(el.querySelectorAll('[data-testid="deadline-source"]')).map((p) => p.textContent?.trim());
+    expect(pills()).toEqual(['from Inventory', 'from Lives']);
+
+    session.arcadeMode.set(false);
+    fixture.detectChanges();
+    expect(pills()).toEqual(['from Documents', 'from Subscriptions']);
+  });
+
+  it('checks Inventory and Lives now, says what it added and reloads the list and the summary', async () => {
+    const checks: unknown[] = [];
+    let answer = deferred<unknown>();
+    api.on(checkDeadlineSources, (p) => {
+      checks.push(p);
+      return answer.promise;
+    });
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    latest('b|Open').resolve([]);
+    summaries.get('b')![0].resolve({ streak: 0, boss: null });
+    await update(fixture);
+
+    const check = button(el, 'Check Inventory and Lives now');
+    check.click();
+    await update(fixture);
+    expect(checks).toEqual([{ entityId: 'b' }]);
+    expect(check.disabled).toBe(true);
+    expect(check.textContent?.trim()).toBe('CHECKING…');
+
+    answer.resolve({ added: [deadline('b', 'd1', 'Renew Sample COI', { sourceModule: 'Documents' })], addedForOtherPlayers: 1 });
+    await update(fixture);
+    expect(testid(el, 'levels-notice')).toBe('Added 1 level from Inventory and Lives, and 1 for another player.');
+    expect(lists.get('b|Open')!.length).toBe(2);
+    expect(summaries.get('b')!.length).toBe(2);
+    latest('b|Open').resolve([deadline('b', 'd1', 'Renew Sample COI', { sourceModule: 'Documents' })]);
+    await update(fixture);
+    expect(titles(el)).toEqual(['Renew Sample COI']);
+    expect(check.disabled).toBe(false);
+
+    // An answer for a player no longer selected is dropped.
+    answer = deferred<unknown>();
+    check.click();
+    await update(fixture);
+    session.selectPlayer(PERSONAL.id);
+    await update(fixture);
+    answer.resolve({ added: [], addedForOtherPlayers: 2 });
+    await update(fixture);
+    expect(testid(el, 'levels-notice')).toBe('');
+    expect(lists.get('b|Open')!.length).toBe(2);
+  });
+
+  it('says so when the check fails', async () => {
+    api.on(checkDeadlineSources, () => Promise.reject(new Error('down')));
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    session.arcadeMode.set(false);
+    await update(fixture);
+    button(el, 'Check documents and subscriptions now').click();
+    await update(fixture);
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Could not check documents and subscriptions.');
   });
 });

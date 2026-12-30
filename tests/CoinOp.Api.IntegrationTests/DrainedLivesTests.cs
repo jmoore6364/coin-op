@@ -118,8 +118,7 @@ public sealed class DrainedLivesTests(ApiFactory factory)
         var first = await Track(RunSweep);
         var second = await Track(RunSweep);
 
-        var notices = first.FindEnvelopesWithMessageType<RenewalDue>()
-            .Select(e => (RenewalDue)e.Message!)
+        var notices = first.Sent.MessagesOf<RenewalDue>()
             .ToDictionary(m => m.SubscriptionId);
         notices[drainedSoon.Id].Drained.ShouldBeTrue();
         notices[drainedSoon.Id].BillsOn.ShouldBe(Today.AddDays(3));

@@ -8,7 +8,8 @@ public sealed class TestClock : TimeProvider
 {
     private DateTimeOffset? _pinned;
 
-    public override DateTimeOffset GetUtcNow() => _pinned ?? System.GetUtcNow();
+    // Always offset 0, as TimeProvider promises: Wolverine writes this time to Postgres, which refuses any other offset.
+    public override DateTimeOffset GetUtcNow() => _pinned?.ToUniversalTime() ?? System.GetUtcNow();
 
     /// <summary>Stops the clock at <paramref name="at"/> until the returned handle is disposed.</summary>
     public IDisposable Pin(DateTimeOffset at)

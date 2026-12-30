@@ -88,3 +88,31 @@ export function countdown(dueDate: string, now: Date): Countdown {
   const label = days > 0 ? `${plural(days, 'day')} ${plural(hours, 'hour')}` : plural(hours, 'hour');
   return { running: true, days, hours, label };
 }
+
+/** Levels (#33): the modules that make deadlines from their events, by the name the API gives them, with both labels. */
+const SOURCES: Record<string, { arcade: string; plain: string }> = {
+  Documents: { arcade: 'Inventory', plain: 'Documents' },
+  Subscriptions: { arcade: 'Lives', plain: 'Subscriptions' },
+};
+
+/** "from Inventory" (or "from Documents" in plain mode) for a deadline another module made; empty for one added by hand. */
+export function sourceLabel(module: string | null | undefined, arcade: boolean): string {
+  if (!module) return '';
+  const names = SOURCES[module];
+  return `from ${names ? (arcade ? names.arcade : names.plain) : module}`;
+}
+
+/** Where "check now" looks, in the current mode's words: "Inventory and Lives" or "documents and subscriptions". */
+export function sourcesLabel(arcade: boolean): string {
+  return arcade ? 'Inventory and Lives' : 'documents and subscriptions';
+}
+
+/** What a "check now" found, e.g. "Added 2 levels from Inventory and Lives, and 1 for another player." */
+export function sourceCheckNotice(added: number, forOthers: number, arcade: boolean): string {
+  const unit = arcade ? 'level' : 'deadline';
+  const plural = (n: number) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+  const others = forOthers > 0 ? `${forOthers} for ${forOthers === 1 ? 'another player' : 'other players'}` : '';
+  if (added === 0 && !others) return `Nothing new from ${sourcesLabel(arcade)}.`;
+  if (added === 0) return `Nothing new for this player from ${sourcesLabel(arcade)}; added ${others}.`;
+  return `Added ${plural(added)} from ${sourcesLabel(arcade)}${others ? `, and ${others}` : ''}.`;
+}

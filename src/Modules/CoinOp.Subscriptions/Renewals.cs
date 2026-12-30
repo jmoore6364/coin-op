@@ -51,22 +51,45 @@ public static class CheckTenantRenewalsHandler
         CheckTenantRenewals command, IDocumentSession session, TimeProvider clock, CancellationToken ct)
     {
         var messages = new OutgoingMessages();
-        var until = command.Today.AddDays(SubscriptionRules.RenewalNoticeDays);
+        messages.AddRange(await Notices(session, command.Today, clock, ct));
+        return messages;
+    }
+
+    /// <summary>
+    /// Levels' "check now" (#33): the same check for today, answered with the notices it sent. They are published too, so
+    /// every consumer of <see cref="RenewalDue"/> still gets them.
+    /// </summary>
+    [Transactional]
+    public static async Task<(RenewalsChecked, OutgoingMessages)> Handle(
+        CheckRenewals command, IDocumentSession session, TimeProvider clock, CancellationToken ct)
+    {
+        var notices = await Notices(session, SubscriptionsModule.Today(clock), clock, ct);
+        var messages = new OutgoingMessages();
+        messages.AddRange(notices);
+        return (new RenewalsChecked(notices), messages);
+    }
+
+    /// <summary>The account's active subscriptions that bill soon and have had no notice for that bill date; marks them noticed.</summary>
+    private static async Task<List<RenewalDue>> Notices(IDocumentSession session, DateOnly today, TimeProvider clock, CancellationToken ct)
+    {
+        var until = today.AddDays(SubscriptionRules.RenewalNoticeDays);
         var billingSoon = await session.Query<Subscription>()
-            .Where(s => s.NextBillDate >= command.Today && s.NextBillDate <= until)
+            .Where(s => s.NextBillDate >= today && s.NextBillDate <= until)
             .ToListAsync(ct);
 
         var now = clock.GetUtcNow();
+        var notices = new List<RenewalDue>();
+        // Status is checked here, not in SQL: enums are stored as strings.
         foreach (var s in billingSoon.Where(s => s.Status == SubscriptionStatus.Active && s.RenewalNoticeSentFor != s.NextBillDate))
         {
             s.RenewalNoticeSentFor = s.NextBillDate;
             session.Store(s);
-            messages.Add(new RenewalDue(
+            notices.Add(new RenewalDue(
                 s.Id, session.TenantId, s.EntityId, s.Vendor, s.PriceCents, s.Currency,
-                s.NextBillDate, s.IsDrained(command.Today), now));
+                s.NextBillDate, s.IsDrained(today), now));
         }
 
-        return messages;
+        return notices;
     }
 }
 

@@ -30,6 +30,7 @@ export type { DeadlineDetails } from './models/deadline-details';
 export type { DeadlineKind } from './models/deadline-kind';
 export type { DeadlineRecurrence } from './models/deadline-recurrence';
 export type { DeadlineResponse } from './models/deadline-response';
+export type { DeadlineSourcesCheckedResponse } from './models/deadline-sources-checked-response';
 export type { DeadlineStatus } from './models/deadline-status';
 export type { EntityResponse } from './models/entity-response';
 export type { HttpValidationProblemDetails } from './models/http-validation-problem-details';
