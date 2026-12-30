@@ -25,11 +25,51 @@
       <b class="font-pixel text-xs ml-1.5" [class.text-pink]="overdue() > 0" [class.text-ink]="overdue() === 0" data-testid="overdue-count">{{ loading() ? '…' : overdue() }}</b>
     </span>
   }
+  <span>
+    {{ session.arcadeMode() ? 'Streak' : 'On-time streak' }}
+    <b class="font-pixel text-xs ml-1.5" [class.text-gold]="(summary()?.streak ?? 0) > 0" [class.text-ink]="!summary()?.streak" data-testid="streak">{{ summary() ? summary()!.streak : summaryError() ? '–' : '…' }}</b>
+  </span>
   <span class="flex-1"></span>
   <button type="button" class="btn btn-primary" (click)="startAdd()" [disabled]="!session.activeEntity()">
     {{ session.arcadeMode() ? '+ NEW LEVEL' : '+ ADD' }}
   </button>
 </div>
+
+<section
+  class="card mb-5 max-w-3xl"
+  [attr.aria-label]="session.arcadeMode() ? 'Boss level' : 'Biggest deadline'"
+  [attr.aria-busy]="!summary() && !summaryError()"
+  data-testid="boss-card"
+>
+  <h3 class="m-0 mb-2 text-[11px] tracking-wider uppercase text-ink2 font-semibold">
+    {{ session.arcadeMode() ? 'Boss level' : 'Biggest deadline' }}{{ boss() ? ' of ' + boss()!.year : '' }}
+  </h3>
+  @if (boss(); as b) {
+    <div class="flex flex-wrap items-baseline gap-x-6 gap-y-2">
+      <div class="min-w-0 flex-1">
+        <span class="block font-bold text-base truncate" data-testid="boss-title">{{ b.deadline.title }}</span>
+        <span class="text-xs text-ink2">
+          {{ kindLabel[b.deadline.kind] }} · due {{ formatDay(b.deadline.dueDate) }} ·
+          <span data-testid="boss-source">{{ b.marked ? 'chosen by you' : 'the next filing, until you choose one' }}</span>
+        </span>
+      </div>
+      @if (bossCountdown(); as c) {
+        <b class="font-pixel text-sm" [class.text-pink]="!c.running || c.days < 2" [class.text-gold]="c.running && c.days >= 2" data-testid="boss-countdown" aria-live="off">{{ c.label }}</b>
+      } @else {
+        <span class="pill pill-good" data-testid="boss-countdown">{{ b.deadline.status === 'Done' ? (session.arcadeMode() ? 'Beaten' : 'Done') + ' ' + formatDay(b.deadline.completedOn) : 'Skipped' }}</span>
+      }
+      @if (b.marked) {
+        <button type="button" class="btn" [disabled]="busy() === b.deadline.id" (click)="setBoss(b.deadline, false)" [attr.aria-label]="'Unmark ' + b.deadline.title">Unmark</button>
+      }
+    </div>
+  } @else if (summaryError()) {
+    <p class="m-0 text-sm text-ink3">Could not load the streak and the {{ session.arcadeMode() ? 'Boss level' : 'biggest deadline' }}.</p>
+  } @else if (summary()) {
+    <p class="m-0 text-sm text-ink3">None yet. Add a filing, or pick one of this year's deadlines.</p>
+  } @else {
+    <p class="m-0 text-sm text-ink3">Loading…</p>
+  }
+</section>
 
 @if (error(); as err) {
   <p role="alert" class="pill pill-crit mb-4">{{ err }}</p>
@@ -78,15 +118,15 @@
 <section class="card" aria-label="Deadlines" [attr.aria-busy]="loading()">
   <div class="overflow-x-auto">
     <!-- Fixed layout: column widths come from the headers, so pills and the inline confirm never move the columns. -->
-    <table class="w-full table-fixed min-w-[64rem] border-collapse text-sm">
+    <table class="w-full table-fixed min-w-[72rem] border-collapse text-sm">
       <thead>
         <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
           <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Title</th>
           <th class="w-40 px-2 py-1.5 border-b-2 border-line font-semibold">Kind</th>
           <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Due</th>
-          <th class="w-36 px-2 py-1.5 border-b-2 border-line font-semibold">{{ view() === 'Open' ? 'Days left' : view() === 'Done' ? 'Done on' : 'Skipped on' }}</th>
+          <th class="w-60 px-2 py-1.5 border-b-2 border-line font-semibold">{{ view() === 'Open' ? 'Days left' : view() === 'Done' ? 'Done on' : 'Skipped on' }}</th>
           <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold">Repeats</th>
-          <th class="w-72 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+          <th class="w-[22rem] px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>
@@ -94,6 +134,7 @@
           <tr>
             <td class="px-2 py-2.5 border-b border-line">
               <span class="font-semibold" data-testid="deadline-title">{{ d.title }}</span>
+              @if (isBoss(d)) { <span class="pill pill-warn ml-1.5" data-testid="boss-pill">{{ session.arcadeMode() ? 'BOSS' : 'Biggest' }}</span> }
               @if (d.notes) { <span class="block text-xs text-ink3 truncate" [title]="d.notes">{{ d.notes }}</span> }
             </td>
             <td class="px-2 py-2.5 border-b border-line text-ink2">{{ kindLabel[d.kind] }}</td>
@@ -101,6 +142,7 @@
             <td class="px-2 py-2.5 border-b border-line">
               @if (d.status === 'Open') {
                 <span [class]="'pill ' + daysLeftPill(d.daysLeft)" data-testid="days-left">{{ daysLeftLabel(d.daysLeft) }}</span>
+                @if (d.reminder) { <span [class]="'pill ml-1 ' + reminderPill(d.reminder)" data-testid="reminder">{{ reminderLabel(d.reminder) }}</span> }
               } @else {
                 <span class="text-ink2">{{ formatDay(d.completedOn) }}</span>
               }
@@ -116,6 +158,17 @@
                   <button type="button" class="btn" [disabled]="busy() === d.id" (click)="ask(d, 'complete')" [attr.aria-label]="'Done ' + d.title">Done</button>
                   <button type="button" class="btn ml-1" [disabled]="busy() === d.id" (click)="ask(d, 'skip')" [attr.aria-label]="'Skip ' + d.title">Skip</button>
                   <button type="button" class="btn ml-1" [disabled]="busy() === d.id" (click)="startEdit(d)" [attr.aria-label]="'Edit ' + d.title">Edit</button>
+                  @if (!d.isBoss) {
+                    <button
+                      type="button"
+                      class="btn ml-1"
+                      [disabled]="busy() === d.id"
+                      (click)="setBoss(d, true)"
+                      [attr.aria-label]="session.arcadeMode() ? 'Make ' + d.title + ' the Boss' : 'Mark ' + d.title + ' as the biggest'"
+                    >
+                      {{ session.arcadeMode() ? 'Boss' : 'Biggest' }}
+                    </button>
+                  }
                 }
                 <button type="button" class="btn ml-1" [disabled]="busy() === d.id" (click)="ask(d, 'delete')" [attr.aria-label]="'Delete ' + d.title">Delete</button>
               }

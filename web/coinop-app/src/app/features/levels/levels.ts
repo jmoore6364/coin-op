@@ -46,3 +46,45 @@ export function daysLeftPill(days: number | null | undefined): string {
 export function overdueCount(list: readonly { daysLeft: number | null }[]): number {
   return list.filter((d) => d.daysLeft !== null && d.daysLeft < 0).length;
 }
+
+/** Levels (#32): the reminder window an open deadline is in, 14 or 3 days out. */
+export function reminderLabel(window: number | null | undefined): string {
+  if (window === 14) return '14-day reminder';
+  if (window === 3) return '3-day reminder';
+  return '';
+}
+
+/** The 14-day reminder is quiet, the 3-day one critical. */
+export function reminderPill(window: number | null | undefined): string {
+  return window === 3 ? 'pill-crit' : 'pill-idle';
+}
+
+export interface Countdown {
+  /** False once the due day is over. */
+  running: boolean;
+  days: number;
+  hours: number;
+  /** "40 days", "1 day 5 hours", "3 hours", "under 1 hour", "Overdue". */
+  label: string;
+}
+
+const HOUR = 60 * 60 * 1000;
+
+/**
+ * Time left to the end of the due day (local midnight after it), as of `now`. Whole days, and hours too when under
+ * 2 days are left.
+ */
+export function countdown(dueDate: string, now: Date): Countdown {
+  const [y, m, d] = dueDate.split('-').map(Number);
+  const end = new Date(y, m - 1, d + 1);
+  const ms = end.getTime() - now.getTime();
+  if (ms <= 0) return { running: false, days: 0, hours: 0, label: 'Overdue' };
+  const totalHours = Math.floor(ms / HOUR);
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+  if (ms >= 48 * HOUR) return { running: true, days, hours, label: plural(days, 'day') };
+  if (totalHours === 0) return { running: true, days, hours, label: 'under 1 hour' };
+  const label = days > 0 ? `${plural(days, 'day')} ${plural(hours, 'hour')}` : plural(hours, 'hour');
+  return { running: true, days, hours, label };
+}

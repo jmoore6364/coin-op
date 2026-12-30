@@ -102,6 +102,8 @@ public sealed partial class DeadlinesModule
             if (await Save(session, ct) is { } conflict) return conflict;
             return TypedResults.NoContent();
         }).WithName("DeleteDeadline");
+
+        MapLevelsRoutes(group);
     }
 
     /// <summary>Done or skipped: closes an open deadline and, when it recurs, adds the next occurrence in the same save.</summary>

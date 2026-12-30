@@ -27,6 +27,8 @@ public sealed partial class DeadlinesModule : IModule
             ModuleStore.ApplyDefaults(opts, configuration, Schema);
             Configure(opts);
         }).IntegrateWithWolverine();
+
+        AddReminderCheck(services, configuration);
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)

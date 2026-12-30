@@ -23,6 +23,32 @@ title, kind, notes, recurrence and source, and points back to the one it follows
 Only open deadlines can be edited, done or skipped (409 otherwise). Closing the same deadline twice at once is also 409,
 so it never makes two next occurrences.
 
+## Reminders
+
+Reminders are in the app only: nothing is emailed. An open deadline is in its reminder window from 14 days before its
+due date (`reminder` is `14`) and in the last one from 3 days before, down to the due day (`reminder` is `3`). Further
+off, overdue or closed, `reminder` is empty. The Levels page shows the 14-day one as a quiet badge and the 3-day one as a
+red one.
+
+A sweep (every 6 hours, starting a minute after the API starts) publishes `DeadlineReminder` (CoinOp.Contracts.Deadlines)
+once per deadline per window. A deadline first met inside 3 days gets only the 3-day one. A new due date starts over.
+Turn the timer off with `CoinOp:Deadlines:ReminderCheck=false` (the integration tests do, and run the sweep themselves).
+
+## On-time streak
+
+Per player: how many deadlines in a row, most recent first, were done on or before their due date. A late completion,
+or an open deadline whose due date passes, resets it to 0. Skipped deadlines neither count nor reset it. A missed
+deadline counts from the start of the day after its due date, so one done on time later that day still counts; done
+ones on the same day go by the time they were done.
+
+## Boss level
+
+The year's biggest deadline. The player can mark one deadline per calendar year (of its due date) as the Boss; marking
+another one of that year moves the mark. Only an open deadline can be marked; a Boss that is done stays the Boss of its
+year, shown as beaten. With nothing marked, the Boss is the soonest open `Filing` due this year. When this year has
+neither (the last days of December), next year's is used. The mark is not carried to a recurring deadline's next
+occurrence. The page shows a Boss card with a live countdown to the end of the due day: days, and hours under 2 days.
+
 ## API
 
 Every route names the player with `entityId`: a player not on the account is 403, a deadline of another player or an
@@ -37,5 +63,8 @@ unknown id is 404.
 | `POST /api/deadlines/{id}/complete?entityId=` | `CompleteDeadline` |
 | `POST /api/deadlines/{id}/skip?entityId=` | `SkipDeadline` |
 | `DELETE /api/deadlines/{id}?entityId=` | `DeleteDeadline` |
+| `GET /api/deadlines/summary?entityId=` (streak and Boss) | `GetLevelsSummary` |
+| `POST /api/deadlines/{id}/boss?entityId=` | `MarkBossDeadline` |
+| `DELETE /api/deadlines/{id}/boss?entityId=` | `UnmarkBossDeadline` |
 
 Open deadlines are listed soonest first; done and skipped ones latest first.

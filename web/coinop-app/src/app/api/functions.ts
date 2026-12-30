@@ -203,5 +203,11 @@ export type { CompleteDeadline$Params as CompleteDeadline$Params } from './fn/de
 export { completeDeadline as completeDeadline } from './fn/deadlines/complete-deadline';
 export type { SkipDeadline$Params as SkipDeadline$Params } from './fn/deadlines/skip-deadline';
 export { skipDeadline as skipDeadline } from './fn/deadlines/skip-deadline';
+export type { GetLevelsSummary$Params as GetLevelsSummary$Params } from './fn/deadlines/get-levels-summary';
+export { getLevelsSummary as getLevelsSummary } from './fn/deadlines/get-levels-summary';
+export type { MarkBossDeadline$Params as MarkBossDeadline$Params } from './fn/deadlines/mark-boss-deadline';
+export { markBossDeadline as markBossDeadline } from './fn/deadlines/mark-boss-deadline';
+export type { UnmarkBossDeadline$Params as UnmarkBossDeadline$Params } from './fn/deadlines/unmark-boss-deadline';
+export { unmarkBossDeadline as unmarkBossDeadline } from './fn/deadlines/unmark-boss-deadline';
 export type { GetPayrollStatus$Params as GetPayrollStatus$Params } from './fn/payroll/get-payroll-status';
 export { getPayrollStatus as getPayrollStatus } from './fn/payroll/get-payroll-status';

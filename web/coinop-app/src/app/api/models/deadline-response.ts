@@ -10,10 +10,12 @@ export interface DeadlineResponse {
   dueDate: string;
   entityId: string;
   id: string;
+  isBoss: boolean;
   kind: DeadlineKind;
   notes: (string | null);
   previousId: (string | null);
   recurrence: DeadlineRecurrence;
+  reminder: (number | null);
   sourceId: (string | null);
   sourceModule: (string | null);
   status: DeadlineStatus;

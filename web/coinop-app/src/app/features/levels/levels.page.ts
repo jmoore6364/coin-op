@@ -1,22 +1,41 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Api } from '../../api/api';
 import { completeDeadline } from '../../api/fn/deadlines/complete-deadline';
 import { createDeadline } from '../../api/fn/deadlines/create-deadline';
 import { deleteDeadline } from '../../api/fn/deadlines/delete-deadline';
+import { getLevelsSummary } from '../../api/fn/deadlines/get-levels-summary';
 import { listDeadlines } from '../../api/fn/deadlines/list-deadlines';
+import { markBossDeadline } from '../../api/fn/deadlines/mark-boss-deadline';
 import { skipDeadline } from '../../api/fn/deadlines/skip-deadline';
+import { unmarkBossDeadline } from '../../api/fn/deadlines/unmark-boss-deadline';
 import { updateDeadline } from '../../api/fn/deadlines/update-deadline';
 import { DeadlineDetails } from '../../api/models/deadline-details';
 import { DeadlineKind } from '../../api/models/deadline-kind';
 import { DeadlineRecurrence } from '../../api/models/deadline-recurrence';
 import { DeadlineResponse } from '../../api/models/deadline-response';
 import { DeadlineStatus } from '../../api/models/deadline-status';
+import { LevelsSummaryResponse } from '../../api/models/levels-summary-response';
 import { LatestRequest } from '../../core/latest';
 import { NAV } from '../../core/nav';
 import { SessionStore } from '../../core/session.store';
 import { formatDay, today } from '../lives/money';
-import { daysLeftLabel, daysLeftPill, KIND_LABEL, KINDS, overdueCount, RECURRENCE_LABEL, RECURRENCES, STATUSES } from './levels';
+import {
+  countdown,
+  daysLeftLabel,
+  daysLeftPill,
+  KIND_LABEL,
+  KINDS,
+  overdueCount,
+  RECURRENCE_LABEL,
+  RECURRENCES,
+  reminderLabel,
+  reminderPill,
+  STATUSES,
+} from './levels';
+
+/** How often the Boss countdown ticks. */
+const TICK_MS = 30_000;
 
 type Action = 'complete' | 'skip' | 'delete';
 
@@ -25,7 +44,8 @@ const ACTION_YES: Record<Action, string> = { complete: 'Yes, done', skip: 'Yes, 
 
 /**
  * Levels (Deadlines, #31): the selected player's filings, renewals, client requirements and tasks, soonest first.
- * Closing a repeating one (done or skipped) brings up the next occurrence.
+ * Closing a repeating one (done or skipped) brings up the next occurrence. Reminder badges 14 and 3 days out, the
+ * on-time streak and the Boss level with its countdown come with #32.
  */
 @Component({
   selector: 'co-levels-page',
@@ -46,6 +66,8 @@ export class LevelsPage {
   protected readonly formatDay = formatDay;
   protected readonly daysLeftLabel = daysLeftLabel;
   protected readonly daysLeftPill = daysLeftPill;
+  protected readonly reminderLabel = reminderLabel;
+  protected readonly reminderPill = reminderPill;
   protected readonly actionQuestion = ACTION_QUESTION;
   protected readonly actionYes = ACTION_YES;
 
@@ -64,6 +86,17 @@ export class LevelsPage {
   protected readonly saving = signal(false);
   protected readonly formError = signal<string | null>(null);
 
+  /** The player's streak and Boss level (#32); null while loading. */
+  protected readonly summary = signal<LevelsSummaryResponse | null>(null);
+  protected readonly summaryError = signal(false);
+  /** The clock the Boss countdown runs on. */
+  protected readonly now = signal(new Date());
+  protected readonly boss = computed(() => this.summary()?.boss ?? null);
+  protected readonly bossCountdown = computed(() => {
+    const boss = this.boss();
+    return boss && boss.deadline.status === 'Open' ? countdown(boss.deadline.dueDate, this.now()) : null;
+  });
+
   protected readonly overdue = computed(() => (this.view() === 'Open' ? overdueCount(this.deadlines()) : 0));
 
   protected readonly form = this.fb.nonNullable.group({
@@ -76,6 +109,8 @@ export class LevelsPage {
 
   /** Drops a list for a player or view that is no longer selected. */
   private readonly deadlinesLoad = new LatestRequest();
+  /** Drops a streak and Boss answer for a player that is no longer selected. */
+  private readonly summaryLoad = new LatestRequest();
   private lastKey = '';
 
   constructor() {
@@ -84,15 +119,19 @@ export class LevelsPage {
       const view = this.view();
       if (entity) void this.load(entity.id, view);
     });
+    const tick = setInterval(() => this.now.set(new Date()), TICK_MS);
+    inject(DestroyRef).onDestroy(() => clearInterval(tick));
   }
 
   private async load(entityId: string, status: DeadlineStatus): Promise<void> {
     const isCurrent = this.deadlinesLoad.start();
     const key = `${entityId}|${status}`;
     // Another player's or view's rows never stay up while the new ones load.
+    let playerChanged = false;
     if (key !== this.lastKey) {
       // An add or edit form belongs to the player it was opened for: close it when the player changes.
-      if (entityId !== this.lastKey.split('|')[0]) this.editing.set(null);
+      playerChanged = entityId !== this.lastKey.split('|')[0];
+      if (playerChanged) this.editing.set(null);
       this.deadlines.set([]);
       this.confirming.set(null);
       this.lastKey = key;
@@ -100,7 +139,10 @@ export class LevelsPage {
     this.loading.set(true);
     this.error.set(null);
     try {
-      const list = await this.api.invoke(listDeadlines, { entityId, status });
+      const request = this.api.invoke(listDeadlines, { entityId, status });
+      // The streak and the Boss belong to the player, not the view.
+      if (playerChanged) void this.loadSummary(entityId, true);
+      const list = await request;
       if (isCurrent()) this.deadlines.set(list);
     } catch {
       if (isCurrent()) this.error.set('Could not load deadlines.');
@@ -109,9 +151,47 @@ export class LevelsPage {
     }
   }
 
+  private async loadSummary(entityId: string, clear: boolean): Promise<void> {
+    const isCurrent = this.summaryLoad.start();
+    if (clear) this.summary.set(null);
+    this.summaryError.set(false);
+    try {
+      const summary = await this.api.invoke(getLevelsSummary, { entityId });
+      if (isCurrent()) this.summary.set(summary);
+    } catch {
+      if (isCurrent()) this.summaryError.set(true);
+    }
+  }
+
+  /** Reloads the list and, since any change can move them, the streak and the Boss. */
   private reload(): Promise<void> {
     const entity = this.session.activeEntity();
-    return entity ? this.load(entity.id, this.view()) : Promise.resolve();
+    if (!entity) return Promise.resolve();
+    const list = this.load(entity.id, this.view());
+    void this.loadSummary(entity.id, false);
+    return list;
+  }
+
+  protected isBoss(d: DeadlineResponse): boolean {
+    return this.boss()?.deadline.id === d.id;
+  }
+
+  /** Marks a deadline as its year's Boss (moving the mark), or takes the mark off. */
+  protected async setBoss(d: DeadlineResponse, mark: boolean): Promise<void> {
+    this.busy.set(d.id);
+    this.error.set(null);
+    try {
+      const params = { id: d.id, entityId: d.entityId };
+      if (mark) await this.api.invoke(markBossDeadline, params);
+      else await this.api.invoke(unmarkBossDeadline, params);
+      const name = this.session.arcadeMode() ? 'the Boss level' : 'the biggest deadline of its year';
+      this.notice.set(mark ? `${d.title} is ${name} now.` : `${d.title} is no longer ${name}.`);
+      await this.reload();
+    } catch {
+      this.error.set(`Could not update ${d.title}.`);
+    } finally {
+      this.busy.set(null);
+    }
   }
 
   protected showView(status: DeadlineStatus): void {

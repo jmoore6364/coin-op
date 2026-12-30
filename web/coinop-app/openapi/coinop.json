@@ -4180,6 +4180,121 @@
         }
       }
     },
+    "/api/deadlines/summary": {
+      "get": {
+        "tags": [
+          "Deadlines"
+        ],
+        "operationId": "GetLevelsSummary",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LevelsSummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/deadlines/{id}/boss": {
+      "post": {
+        "tags": [
+          "Deadlines"
+        ],
+        "operationId": "MarkBossDeadline",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeadlineResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Deadlines"
+        ],
+        "operationId": "UnmarkBossDeadline",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeadlineResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
     "/api/payroll/status": {
       "get": {
         "tags": [
@@ -4453,6 +4568,26 @@
           "Quarterly",
           "Yearly"
         ]
+      },
+      "BossLevelResponse": {
+        "required": [
+          "deadline",
+          "marked",
+          "year"
+        ],
+        "type": "object",
+        "properties": {
+          "deadline": {
+            "$ref": "#/components/schemas/DeadlineResponse"
+          },
+          "marked": {
+            "type": "boolean"
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
       },
       "BusinessChargeRequest": {
         "required": [
@@ -4927,7 +5062,9 @@
           "daysLeft",
           "sourceModule",
           "sourceId",
-          "previousId"
+          "previousId",
+          "reminder",
+          "isBoss"
         ],
         "type": "object",
         "properties": {
@@ -4993,6 +5130,16 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "reminder": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "isBoss": {
+            "type": "boolean"
           }
         }
       },
@@ -5144,6 +5291,29 @@
           "completedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "LevelsSummaryResponse": {
+        "required": [
+          "streak",
+          "boss"
+        ],
+        "type": "object",
+        "properties": {
+          "streak": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "boss": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BossLevelResponse"
+              }
+            ]
           }
         }
       },

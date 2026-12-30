@@ -3,12 +3,27 @@ import { Api } from '../../api/api';
 import { completeDeadline } from '../../api/fn/deadlines/complete-deadline';
 import { createDeadline } from '../../api/fn/deadlines/create-deadline';
 import { deleteDeadline } from '../../api/fn/deadlines/delete-deadline';
+import { getLevelsSummary } from '../../api/fn/deadlines/get-levels-summary';
 import { listDeadlines } from '../../api/fn/deadlines/list-deadlines';
+import { markBossDeadline } from '../../api/fn/deadlines/mark-boss-deadline';
+import { unmarkBossDeadline } from '../../api/fn/deadlines/unmark-boss-deadline';
 import { skipDeadline } from '../../api/fn/deadlines/skip-deadline';
 import { DeadlineResponse } from '../../api/models/deadline-response';
+import { LevelsSummaryResponse } from '../../api/models/levels-summary-response';
 import { SessionStore } from '../../core/session.store';
 import { deferred, Deferred, FakeApi, settle } from '../../testing/fake-api';
-import { daysLeftLabel, daysLeftPill, KIND_LABEL, KINDS, overdueCount, RECURRENCE_LABEL, RECURRENCES } from './levels';
+import {
+  countdown,
+  daysLeftLabel,
+  daysLeftPill,
+  KIND_LABEL,
+  KINDS,
+  overdueCount,
+  RECURRENCE_LABEL,
+  RECURRENCES,
+  reminderLabel,
+  reminderPill,
+} from './levels';
 import { LevelsPage } from './levels.page';
 
 const BUSINESS = { id: 'b', kind: 'Business', name: 'Acme LLC', playerLabel: 'P1' };
@@ -29,6 +44,8 @@ function deadline(entityId: string, id: string, title: string, over: Partial<Dea
     sourceModule: null,
     sourceId: null,
     previousId: null,
+    reminder: null,
+    isBoss: false,
     ...over,
   };
 }
@@ -60,20 +77,49 @@ describe('levels helpers (#31)', () => {
   });
 });
 
+describe('levels helpers (#32)', () => {
+  it('labels the reminder windows: 14 days quiet, 3 days critical', () => {
+    expect(reminderLabel(14)).toBe('14-day reminder');
+    expect(reminderLabel(3)).toBe('3-day reminder');
+    expect(reminderLabel(null)).toBe('');
+    expect(reminderPill(14)).toBe('pill-idle');
+    expect(reminderPill(3)).toBe('pill-crit');
+  });
+
+  it('counts down to the end of the due day in days, and hours under 2 days', () => {
+    // Due Apr 15: it runs out at midnight after it.
+    expect(countdown('2027-04-15', new Date(2027, 3, 1, 12, 0)).label).toBe('14 days');
+    expect(countdown('2027-04-15', new Date(2027, 3, 14, 0, 0))).toEqual({ running: true, days: 2, hours: 0, label: '2 days' });
+    expect(countdown('2027-04-15', new Date(2027, 3, 14, 0, 1)).label).toBe('1 day 23 hours');
+    expect(countdown('2027-04-15', new Date(2027, 3, 14, 23, 0)).label).toBe('1 day 1 hour');
+    expect(countdown('2027-04-15', new Date(2027, 3, 15, 18, 30)).label).toBe('5 hours');
+    expect(countdown('2027-04-15', new Date(2027, 3, 15, 23, 30)).label).toBe('under 1 hour');
+    expect(countdown('2027-04-15', new Date(2027, 3, 16, 0, 0))).toEqual({ running: false, days: 0, hours: 0, label: 'Overdue' });
+  });
+});
+
 describe('LevelsPage', () => {
   let api: FakeApi;
   let lists: Map<string, Deferred<DeadlineResponse[]>[]>;
+  let summaries: Map<string, Deferred<LevelsSummaryResponse>[]>;
   let session: SessionStore;
 
   beforeEach(async () => {
     localStorage.clear();
     lists = new Map();
-    api = new FakeApi().on(listDeadlines, (p) => {
-      const key = `${p.entityId}|${p.status}`;
-      const d = deferred<DeadlineResponse[]>();
-      lists.set(key, [...(lists.get(key) ?? []), d]);
-      return d.promise;
-    });
+    summaries = new Map();
+    api = new FakeApi()
+      .on(listDeadlines, (p) => {
+        const key = `${p.entityId}|${p.status}`;
+        const d = deferred<DeadlineResponse[]>();
+        lists.set(key, [...(lists.get(key) ?? []), d]);
+        return d.promise;
+      })
+      .on(getLevelsSummary, (p) => {
+        const d = deferred<LevelsSummaryResponse>();
+        summaries.set(p.entityId, [...(summaries.get(p.entityId) ?? []), d]);
+        return d.promise;
+      });
     await TestBed.configureTestingModule({
       imports: [LevelsPage],
       providers: [{ provide: Api, useValue: api }],
@@ -108,6 +154,7 @@ describe('LevelsPage', () => {
     const region = el.querySelector('section[aria-label="Deadlines"]')!;
     expect(region.getAttribute('aria-busy')).toBe('true');
     expect(api.calls[0].params).toEqual({ entityId: 'b', status: 'Open' });
+    expect(api.calls[1].params).toEqual({ entityId: 'b' });
 
     session.selectPlayer(PERSONAL.id);
     fixture.detectChanges();
@@ -143,6 +190,8 @@ describe('LevelsPage', () => {
     expect(titles(el)).toEqual([]);
     expect(el.textContent).toContain('Loading…');
     expect(api.calls.at(-1)!.params).toEqual({ entityId: 'b', status: 'Done' });
+    // The streak and the Boss belong to the player, not the view: not loaded again.
+    expect(summaries.get('b')!.length).toBe(1);
 
     latest('b|Done').resolve([deadline('b', 'd0', 'Old filing', { status: 'Done', completedOn: '2026-12-01', daysLeft: null })]);
     await update(fixture);
@@ -258,5 +307,110 @@ describe('LevelsPage', () => {
     session.selectPlayer(PERSONAL.id);
     await update(fixture);
     expect(el.querySelector('form')).toBeNull();
+  });
+
+  const testid = (el: HTMLElement, id: string) => el.querySelector(`[data-testid="${id}"]`)?.textContent?.trim();
+
+  it('shows the reminder badges, the streak and the default Boss with its countdown, for the newest player only', async () => {
+    const now = new Date();
+    const iso = (days: number) => {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(testid(el, 'streak')).toBe('…');
+    expect(el.querySelector('[data-testid="boss-card"]')!.getAttribute('aria-busy')).toBe('true');
+
+    session.selectPlayer(PERSONAL.id);
+    await update(fixture);
+    const tax = deadline('p', 'p1', 'Estimated tax', { dueDate: iso(10), daysLeft: 10, reminder: 14 });
+    const tags = deadline('p', 'p2', 'Car tags', { kind: 'Renewal', dueDate: iso(2), daysLeft: 2, reminder: 3 });
+    latest('p|Open').resolve([tags, tax]);
+    summaries.get('p')![0].resolve({ streak: 4, boss: { deadline: tax, marked: false, year: 2027 } });
+    // The business answers late: dropped.
+    summaries.get('b')![0].resolve({ streak: 9, boss: null });
+    await update(fixture);
+
+    const reminders = Array.from(el.querySelectorAll('[data-testid="reminder"]'));
+    expect(reminders.map((r) => r.textContent?.trim())).toEqual(['3-day reminder', '14-day reminder']);
+    expect(reminders[0].classList).toContain('pill-crit');
+    expect(reminders[1].classList).toContain('pill-idle');
+    expect(testid(el, 'streak')).toBe('4');
+    expect(el.textContent).toContain('Streak');
+    expect(testid(el, 'boss-title')).toBe('Estimated tax');
+    expect(testid(el, 'boss-source')).toBe('the next filing, until you choose one');
+    expect(testid(el, 'boss-countdown')).toMatch(/^1[01] days$/);
+    expect(el.querySelectorAll('[data-testid="boss-pill"]').length).toBe(1);
+    expect(el.querySelector('[data-testid="boss-card"]')!.textContent).toContain('Boss level of 2027');
+
+    // Plain labels.
+    session.arcadeMode.set(false);
+    fixture.detectChanges();
+    expect(el.textContent).toContain('On-time streak');
+    expect(el.querySelector('[data-testid="boss-card"]')!.textContent).toContain('Biggest deadline of 2027');
+  });
+
+  it('a Boss under 2 days counts hours, and a beaten one says when', async () => {
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    const soon = new Date(Date.now() + 30 * 60 * 60 * 1000);
+    const iso = `${soon.getFullYear()}-${String(soon.getMonth() + 1).padStart(2, '0')}-${String(soon.getDate()).padStart(2, '0')}`;
+    latest('b|Open').resolve([]);
+    summaries.get('b')![0].resolve({ streak: 0, boss: { deadline: deadline('b', 'd1', 'Annual report', { dueDate: iso }), marked: true, year: 2027 } });
+    await update(fixture);
+    expect(testid(el, 'boss-countdown')).toMatch(/hour/);
+    expect(testid(el, 'boss-source')).toBe('chosen by you');
+    expect(testid(el, 'streak')).toBe('0');
+
+    const done = deadline('b', 'd1', 'Annual report', { status: 'Done', completedOn: '2027-03-01', daysLeft: null, isBoss: true });
+    session.selectPlayer(PERSONAL.id);
+    await update(fixture);
+    // Another player's Boss never stays up while the new one loads.
+    expect(testid(el, 'boss-title')).toBeUndefined();
+    summaries.get('p')![0].resolve({ streak: 1, boss: { deadline: { ...done, entityId: 'p' }, marked: true, year: 2027 } });
+    await update(fixture);
+    expect(testid(el, 'boss-countdown')).toBe('Beaten Mar 1, 2027');
+  });
+
+  it('marks a deadline as the Boss and unmarks it from the card, reloading the list and the summary', async () => {
+    const marks: unknown[] = [];
+    const unmarks: unknown[] = [];
+    api
+      .on(markBossDeadline, (p) => {
+        marks.push(p);
+        return deadline('b', 'd2', 'Annual report', { isBoss: true });
+      })
+      .on(unmarkBossDeadline, (p) => {
+        unmarks.push(p);
+        return deadline('b', 'd2', 'Annual report');
+      });
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    const report = deadline('b', 'd2', 'Annual report');
+    latest('b|Open').resolve([deadline('b', 'd1', 'Sales tax'), report]);
+    summaries.get('b')![0].resolve({ streak: 2, boss: { deadline: deadline('b', 'd1', 'Sales tax'), marked: false, year: 2027 } });
+    await update(fixture);
+    expect(button(el, 'Unmark Sales tax')).toBeUndefined();
+
+    button(el, 'Make Annual report the Boss').click();
+    await update(fixture);
+    expect(marks).toEqual([{ id: 'd2', entityId: 'b' }]);
+    expect(testid(el, 'levels-notice')).toBe('Annual report is the Boss level now.');
+    expect(lists.get('b|Open')!.length).toBe(2);
+    expect(summaries.get('b')!.length).toBe(2);
+
+    const marked = deadline('b', 'd2', 'Annual report', { isBoss: true });
+    latest('b|Open').resolve([deadline('b', 'd1', 'Sales tax'), marked]);
+    summaries.get('b')![1].resolve({ streak: 2, boss: { deadline: marked, marked: true, year: 2027 } });
+    await update(fixture);
+    expect(testid(el, 'boss-title')).toBe('Annual report');
+    // Already the Boss: no button to mark it again.
+    expect(button(el, 'Make Annual report the Boss')).toBeUndefined();
+
+    button(el, 'Unmark Annual report').click();
+    await update(fixture);
+    expect(unmarks).toEqual([{ id: 'd2', entityId: 'b' }]);
+    expect(summaries.get('b')!.length).toBe(3);
   });
 });

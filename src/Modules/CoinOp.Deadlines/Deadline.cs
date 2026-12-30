@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using CoinOp.Contracts.Deadlines;
 using Marten.Metadata;
 
 namespace CoinOp.Deadlines;
@@ -53,13 +54,25 @@ public sealed record DeadlineResponse(
     int? DaysLeft,
     string? SourceModule,
     string? SourceId,
-    Guid? PreviousId)
+    Guid? PreviousId,
+    /// <summary>The reminder window an open deadline is in (#32): 14 or 3 days out, or null.</summary>
+    int? Reminder,
+    /// <summary>Marked by the player as the Boss level of its year (#32).</summary>
+    bool IsBoss)
 {
     public static DeadlineResponse From(Deadline d, DateOnly today) => new(
         d.Id, d.EntityId, d.Title, d.Kind, d.DueDate, d.Notes, d.Recurrence, d.Status, d.CompletedOn,
         d.Status == DeadlineStatus.Open ? DeadlineRules.DaysLeft(d.DueDate, today) : null,
-        d.SourceModule, d.SourceId, d.PreviousId);
+        d.SourceModule, d.SourceId, d.PreviousId,
+        d.Status == DeadlineStatus.Open ? DeadlineRules.ReminderWindow(d.DueDate, today) : null,
+        d.IsBoss);
 }
+
+/// <summary>The Boss level (#32): the deadline, whether the player marked it (or it is the default filing), and its year.</summary>
+public sealed record BossLevelResponse(DeadlineResponse Deadline, bool Marked, int Year);
+
+/// <summary>An entity's on-time streak and Boss level (#32).</summary>
+public sealed record LevelsSummaryResponse(int Streak, BossLevelResponse? Boss);
 
 /// <summary>A deadline closed as done or skipped, and the next occurrence when it recurs.</summary>
 public sealed record DeadlineClosedResponse(DeadlineResponse Deadline, DeadlineResponse? Next);
@@ -82,11 +95,19 @@ public sealed class Deadline : ITenanted
     public DeadlineRecurrence Recurrence { get; set; }
     public DeadlineStatus Status { get; set; } = DeadlineStatus.Open;
     public DateOnly? CompletedOn { get; set; }
+    /// <summary>When it was done or skipped, to order the streak within a day (#32).</summary>
+    public DateTimeOffset? ClosedAt { get; set; }
     /// <summary>The module and record that created it, for deadlines made from other modules' events (#33).</summary>
     public string? SourceModule { get; set; }
     public string? SourceId { get; set; }
     /// <summary>The occurrence this one follows, for a recurring deadline.</summary>
     public Guid? PreviousId { get; set; }
+    /// <summary>The player's Boss level of the due date's year (#32). At most one per entity and year counts.</summary>
+    public bool IsBoss { get; set; }
+    public DateTimeOffset? BossMarkedAt { get; set; }
+    /// <summary>The due date and window (14 or 3) the last <see cref="DeadlineReminder"/> was published for.</summary>
+    public DateOnly? ReminderSentFor { get; set; }
+    public int? ReminderSentWindow { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 
@@ -113,6 +134,7 @@ public sealed class Deadline : ITenanted
         if (status == DeadlineStatus.Open) throw new ArgumentOutOfRangeException(nameof(status));
         Status = status;
         CompletedOn = today;
+        ClosedAt = now;
         UpdatedAt = now;
 
         if (DeadlineRules.NextDue(DueDate, AnchorDay, Recurrence) is not { } next) return null;
@@ -164,6 +186,74 @@ public static class DeadlineRules
         var month = new DateOnly(due.Year, due.Month, 1).AddMonths(months);
         var day = Math.Clamp(anchorDay, 1, DateTime.DaysInMonth(month.Year, month.Month));
         return new DateOnly(month.Year, month.Month, day);
+    }
+
+    /// <summary>
+    /// The reminder window a deadline due on <paramref name="due"/> is in on <paramref name="today"/>: 3 from three days out
+    /// to the due day, 14 from fourteen days out to four, otherwise (further off, or overdue) null.
+    /// </summary>
+    public static int? ReminderWindow(DateOnly due, DateOnly today)
+    {
+        var days = DaysLeft(due, today);
+        if (days < 0) return null;
+        if (days <= DeadlineReminderRules.LastNoticeDays) return DeadlineReminderRules.LastNoticeDays;
+        if (days <= DeadlineReminderRules.FirstNoticeDays) return DeadlineReminderRules.FirstNoticeDays;
+        return null;
+    }
+
+    /// <summary>
+    /// Whether the sweep should publish a reminder for this deadline today: it is open, in a window, and that window was
+    /// not reminded for this due date yet. A deadline first met inside the 3-day window gets only that one.
+    /// </summary>
+    public static bool ReminderDue(DeadlineStatus status, DateOnly due, DateOnly? sentFor, int? sentWindow, DateOnly today)
+    {
+        if (status != DeadlineStatus.Open) return false;
+        if (ReminderWindow(due, today) is not { } window) return false;
+        return sentFor != due || sentWindow is null || window < sentWindow;
+    }
+
+    /// <summary>
+    /// The on-time streak: how many deadlines in a row, most recent first, were done on or before their due date. A late
+    /// completion, or an open deadline whose due date has passed, ends it. Skipped deadlines neither count nor break it.
+    /// A missed one is placed at the start of the day after its due date, when it passed, so anything done later that day
+    /// comes after it; done ones on the same day go by the time they were done.
+    /// </summary>
+    public static int Streak(IEnumerable<Deadline> deadlines, DateOnly today)
+    {
+        var events = new List<(DateOnly Day, bool Missed, DateTimeOffset? At, bool OnTime)>();
+        foreach (var d in deadlines)
+        {
+            if (d.Status == DeadlineStatus.Done && d.CompletedOn is { } done) events.Add((done, false, d.ClosedAt, done <= d.DueDate));
+            else if (d.Status == DeadlineStatus.Open && d.DueDate < today) events.Add((d.DueDate.AddDays(1), true, null, false));
+        }
+
+        var streak = 0;
+        foreach (var e in events.OrderByDescending(e => e.Day).ThenBy(e => e.Missed).ThenByDescending(e => e.At))
+        {
+            if (!e.OnTime) break;
+            streak++;
+        }
+        return streak;
+    }
+
+    /// <summary>
+    /// The Boss level: the deadline the player marked for this calendar year (the latest marked if more than one), or else
+    /// the soonest open Filing due this year. When this year has neither, next year's is used, so the card is not empty in
+    /// the last days of December. <c>Marked</c> says the player chose it. Null when there is none.
+    /// </summary>
+    public static (Deadline Deadline, bool Marked)? Boss(IReadOnlyCollection<Deadline> deadlines, DateOnly today)
+    {
+        foreach (var year in new[] { today.Year, today.Year + 1 })
+        {
+            var marked = deadlines.Where(d => d.IsBoss && d.DueDate.Year == year)
+                .OrderByDescending(d => d.BossMarkedAt).FirstOrDefault();
+            if (marked is not null) return (marked, true);
+
+            var filing = deadlines.Where(d => d.Status == DeadlineStatus.Open && d.Kind == DeadlineKind.Filing && d.DueDate.Year == year)
+                .OrderBy(d => d.DueDate).ThenBy(d => d.Title, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+            if (filing is not null) return (filing, false);
+        }
+        return null;
     }
 
     public static Dictionary<string, string[]> Validate(DeadlineDetails d)
