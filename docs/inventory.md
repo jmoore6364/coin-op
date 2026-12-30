@@ -35,10 +35,10 @@ Each document keeps an append-only log: entries are added and never changed or r
 | `LinkCreated` | A share link was made |
 | `LinkOpened` | Someone downloaded the file through a share link |
 | `LinkRevoked` | A share link was revoked |
-| `Sent` | The file went out in a packet (a later story) |
+| `Sent` | The file went out in a vendor packet: downloaded in its ZIP, or in a packet's share link |
 | `Deleted` | The document was deleted |
 
-Each entry records when it happened, the version it was about, and the link for link actions. For the owner's actions it records who did it (the user's id). For a download through a link it records only `link` and the link's id. No IP address or browser details are kept. A deleted document's log stays in the database but is no longer served.
+Each entry records when it happened, the version it was about, the link for link actions, and the packet for `Sent` and for opens through a packet's link. For the owner's actions it records who did it (the user's id). For a download through a link it records only `link` and the link's id. No IP address or browser details are kept. A deleted document's log stays in the database but is no longer served.
 
 API: `GET /api/documents/vault/{id}/audit?entityId=`.
 
@@ -52,6 +52,17 @@ Power-ups are pinned documents, the ones people keep asking for (W-9, certificat
 Pin and unpin from the document list. Use the arrows in the strip to change the order. Each player has its own power-ups, with at most 12 per player. Deleting a document removes it from the strip.
 
 API: `GET /api/documents/vault/power-ups` lists them in order. `PUT /api/documents/vault/{id}/power-up` (body `{ "position": 0 }`, optional) pins a document at that position, counting from 0, or moves it there. Without a position, a new power-up goes last and one already pinned stays where it is. `DELETE /api/documents/vault/{id}/power-up` unpins it. Both return the power-ups in their new order. A 13th power-up gets 409, and so does a change that clashes with another change made at the same moment. All of these take `?entityId=`.
+
+## Vendor packets
+
+A vendor packet is a saved set of one player's documents that go out together, in order: the W-9, good standing, formation papers and an agreement a client asks for. Each packet has a **name**, an optional **recipient** (free text, such as the client's name; nothing links it to the Clients area yet) and up to 25 documents, each once. Make, edit and delete packets in the **Vendor packets** card on the Inventory page.
+
+- **Get packet** downloads one ZIP named after the packet. It holds the **current version** of each document, decrypted, named `01 - <title>.<ext>`, `02 - …` in the packet's order.
+- **Share link** makes one link for the whole packet that lasts 7 days (1 to 30 through the API). It gives the ZIP of the current versions of the documents that went in, so it follows new uploads. As for a document's link, only the token's SHA-256 is kept, the address is shown once, and an expired, revoked or unknown link gets a bare 404. **Links** on the packet lists them with how often each was opened, and revokes them. Deleting the packet stops its links. A link only works where the app can be reached.
+- **Warnings first.** If a listed document was deleted (or is no longer the player's), it is left out. If it is past its expiry date, it goes in as it is. Either way the page shows the warnings and asks before anything goes out. A packet whose documents were all deleted can't go out (409).
+- Each send records `Sent` in each document's audit log (with the version and the packet) and publishes `PacketSent` through the outbox: tenant, player, packet, recipient, the documents that went in, and whether it went as a download or a link. Nothing consumes it yet. Nothing is emailed: sending means a download or a link. Opening a packet link records `LinkOpened` in each document's log.
+
+API: `GET/POST /api/documents/packets`, `PUT/DELETE /api/documents/packets/{id}` (body `{ "name": "…", "recipientLabel": null, "documentIds": [ … ] }`). `GET /api/documents/packets/{id}/check` says what the ZIP would hold now and gives the warnings, without changing anything. `GET /api/documents/packets/{id}/zip` is the ZIP. `POST /api/documents/packets/{id}/links` (body `{ "days": 7 }`, optional), `GET /api/documents/packets/{id}/links` and `DELETE /api/documents/packets/{id}/links/{linkId}` handle the packet's links. All of these take `?entityId=`. The link itself is `GET /api/documents/shared/packets/{token}`.
 
 ## Encryption at rest
 

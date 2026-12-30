@@ -42,6 +42,7 @@ import {
   VAULT_TYPES,
   versionLabel,
 } from './inventory';
+import { PacketsPanel } from './packets.panel';
 
 /**
  * Inventory (Documents, #25): the document vault of the selected player. Each document has a type, a title and an optional
@@ -50,7 +51,7 @@ import {
  */
 @Component({
   selector: 'co-inventory-page',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, PacketsPanel],
   templateUrl: './inventory.page.html',
 })
 export class InventoryPage {

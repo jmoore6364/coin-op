@@ -1,0 +1,176 @@
+<section class="card mb-4" aria-label="Vendor packets" [attr.aria-busy]="loading()">
+  <div class="flex flex-wrap items-baseline gap-2 mb-2">
+    <h3 class="m-0 text-base font-bold">{{ session.arcadeMode() ? 'Loadouts' : 'Vendor packets' }}</h3>
+    <span class="text-[13px] text-ink2">Saved sets of documents that go out together, as one ZIP of their current versions.</span>
+    <button type="button" class="btn ml-auto" [disabled]="!entityId() || busy()" (click)="startNew()">New packet</button>
+  </div>
+
+  @if (error(); as err) {
+    <p role="alert" class="pill pill-crit mb-2">{{ err }}</p>
+  }
+
+  @if (editing(); as editingId) {
+    <form
+      class="border-2 border-line bg-surface2 px-3 py-3 mb-3"
+      [formGroup]="form"
+      (ngSubmit)="save()"
+      novalidate
+      [attr.aria-label]="editingId === 'new' ? 'New packet' : 'Edit packet'"
+    >
+      <div class="grid gap-3 sm:grid-cols-2">
+        <label class="field">
+          <span>Name</span>
+          <input formControlName="name" autocomplete="off" [maxlength]="maxName" placeholder="Sample Client vendor packet" />
+        </label>
+        <label class="field">
+          <span>Recipient (optional)</span>
+          <input formControlName="recipientLabel" autocomplete="off" [maxlength]="maxRecipient" placeholder="Who it is for" />
+        </label>
+      </div>
+      <h4 class="m-0 mt-3 mb-1 text-sm font-bold">Documents, in order</h4>
+      <ol class="list-none m-0 p-0 grid gap-1" aria-label="Documents in this packet">
+        @for (id of chosen(); track id; let i = $index, first = $first, last = $last) {
+          <li class="flex items-center gap-2 text-[13px] min-w-0" data-testid="packet-chosen">
+            <b class="font-pixel text-xs text-ink3 w-6 shrink-0">{{ i + 1 }}</b>
+            <span class="truncate" [class.text-ink3]="!isListed(id)" [title]="title(id)" data-testid="packet-chosen-title">{{ title(id) }}</span>
+            <span class="ml-auto"></span>
+            <button type="button" class="btn" [disabled]="first" (click)="move(i, -1)" [attr.aria-label]="'Move ' + title(id) + ' up'">↑</button>
+            <button type="button" class="btn" [disabled]="last" (click)="move(i, 1)" [attr.aria-label]="'Move ' + title(id) + ' down'">↓</button>
+            <button type="button" class="btn" (click)="drop(id)" [attr.aria-label]="'Take ' + title(id) + ' out'">Remove</button>
+          </li>
+        } @empty {
+          <li class="text-[13px] text-ink3">None yet. Add documents below.</li>
+        }
+      </ol>
+      <div class="flex flex-wrap items-end gap-2 mt-2">
+        <label class="field">
+          <span>Add a document</span>
+          <select #addSelect (change)="add($any($event.target).value, addSelect)" [disabled]="chosen().length >= maxDocuments" aria-label="Add a document to the packet">
+            <option value="">Choose a document</option>
+            @for (d of addable(); track d.id) {
+              <option [value]="d.id">{{ d.title }} ({{ typeLabel[d.type] }})</option>
+            }
+          </select>
+        </label>
+        <span class="ml-auto"></span>
+        <button type="submit" class="btn btn-primary" [disabled]="busy()">{{ busy() ? 'SAVING…' : 'SAVE PACKET' }}</button>
+        <button type="button" class="btn" (click)="closeEditor()">Cancel</button>
+      </div>
+      @if (formError(); as err) {
+        <p role="alert" class="pill pill-crit mt-3 mb-0">{{ err }}</p>
+      }
+    </form>
+  }
+
+  <ul class="list-none m-0 p-0 grid gap-2" aria-label="Packets">
+    @for (p of packets(); track p.id) {
+      <li class="min-w-0 border-2 border-line px-3 py-2" [attr.aria-label]="p.name" data-testid="packet">
+        <div class="flex flex-wrap items-center gap-2 min-w-0">
+          <span class="truncate font-semibold" [title]="p.name" data-testid="packet-name">{{ p.name }}</span>
+          @if (p.recipientLabel) {
+            <span class="text-[13px] text-ink2 truncate" data-testid="packet-recipient">for {{ p.recipientLabel }}</span>
+          }
+          <span class="text-[12px] text-ink3" data-testid="packet-count">{{ p.documentIds.length }} {{ p.documentIds.length === 1 ? 'document' : 'documents' }}</span>
+          <span class="ml-auto"></span>
+          @if (confirmingDelete() === p.id) {
+            <span class="text-xs text-ink2">Delete this packet? Its share links stop working.</span>
+            <button type="button" class="btn !border-pink" [disabled]="busy()" (click)="remove(p)">Yes, delete</button>
+            <button type="button" class="btn" (click)="confirmingDelete.set(null)">No</button>
+          } @else {
+            <button type="button" class="btn btn-primary" [disabled]="busy()" (click)="start(p, 'download')" [attr.aria-label]="'Get packet ' + p.name">
+              Get packet
+            </button>
+            <button type="button" class="btn" [disabled]="busy()" (click)="start(p, 'link')" [attr.aria-label]="'Share link of packet ' + p.name">
+              Share link
+            </button>
+            <button
+              type="button"
+              class="btn"
+              (click)="toggleLinks(p)"
+              [attr.aria-expanded]="linksFor() === p.id"
+              [attr.aria-label]="'Links of packet ' + p.name"
+            >
+              Links
+            </button>
+            <button type="button" class="btn" [disabled]="busy()" (click)="startEdit(p)" [attr.aria-label]="'Edit packet ' + p.name">Edit</button>
+            <button type="button" class="btn" (click)="confirmingDelete.set(p.id)" [attr.aria-label]="'Delete packet ' + p.name">Delete</button>
+          }
+        </div>
+        <ol class="list-none m-0 mt-1 p-0 flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-ink2" [attr.aria-label]="'Documents in ' + p.name">
+          @for (id of p.documentIds; track id; let i = $index) {
+            <li class="min-w-0 truncate max-w-[20rem]" [class.text-ink3]="!isListed(id)" data-testid="packet-document">{{ i + 1 }}. {{ title(id) }}</li>
+          }
+        </ol>
+
+        @if (linksFor() === p.id) {
+          <ul class="list-none m-0 mt-2 p-0 grid gap-1.5" [attr.aria-label]="'Share links of ' + p.name" [attr.aria-busy]="linksLoading()">
+            @for (l of links(); track l.id) {
+              <li class="flex flex-wrap items-center gap-2 text-[13px]" data-testid="packet-link">
+                <span class="pill" [class]="linkStatePill(l.state)" data-testid="packet-link-state">{{ linkStateLabel[l.state] }}</span>
+                <span>{{ l.documents }} {{ l.documents === 1 ? 'document' : 'documents' }}</span>
+                <span class="text-ink3">until {{ formatUploaded(l.expiresAt) }} · opened {{ l.opens }}×</span>
+                @if (l.state === 'Active') {
+                  @if (confirmingRevoke() === l.id) {
+                    <span class="ml-auto text-xs text-ink2">Revoke it?</span>
+                    <button type="button" class="btn !border-pink" [disabled]="busy()" (click)="revoke(p, l)">Yes, revoke</button>
+                    <button type="button" class="btn" (click)="confirmingRevoke.set(null)">No</button>
+                  } @else {
+                    <button type="button" class="btn ml-auto" (click)="confirmingRevoke.set(l.id)" aria-label="Revoke packet link">Revoke</button>
+                  }
+                }
+              </li>
+            } @empty {
+              <li class="text-[13px] text-ink3">@if (linksLoading()) { Loading… } @else { No links yet. }</li>
+            }
+          </ul>
+        }
+        @if (pending(); as wait) {
+          @if (wait.id === p.id) {
+            <div class="mt-2 border-2 border-line bg-surface2 px-3 py-2" role="alert" data-testid="packet-warnings">
+              <p class="m-0 mb-1 text-[13px] font-semibold">Before it goes out:</p>
+              <ul class="m-0 mb-2 pl-5 text-[13px]">
+                @for (w of wait.warnings; track w) {
+                  <li data-testid="packet-warning">{{ w }}</li>
+                }
+              </ul>
+              <button type="button" class="btn btn-primary" [disabled]="busy()" (click)="confirm(p)">
+                {{ wait.action === 'download' ? 'Yes, download it' : 'Yes, make the link' }}
+              </button>
+              <button type="button" class="btn ml-1" (click)="pending.set(null)">Cancel</button>
+            </div>
+          }
+        }
+        @if (rowError(); as err) {
+          @if (err.id === p.id) {
+            <p role="alert" class="pill pill-crit mt-2 mb-0">{{ err.text }}</p>
+          }
+        }
+        @if (done(); as sent) {
+          @if (sent.id === p.id) {
+            <div class="mt-2" role="status">
+              <p class="text-[12px] m-0 mb-1 text-ink2" data-testid="packet-status">{{ sent.text }}</p>
+              @if (sent.url) {
+                <input
+                  class="w-full min-w-0 font-mono text-xs bg-surface border-2 border-line text-ink px-2 py-1.5"
+                  readonly
+                  [value]="sent.url"
+                  [attr.aria-label]="'Share link of ' + p.name"
+                  data-testid="packet-link-url"
+                  (focus)="$any($event.target).select()"
+                />
+                <p class="text-[12px] text-ink3 mt-1 mb-0">
+                  Shown only once. Anyone with it can download the packet until it runs out. It only works where this app can be reached
+                  (today: this computer).
+                </p>
+              }
+            </div>
+          }
+        }
+      </li>
+    } @empty {
+      <li class="text-[13px] text-ink3">
+        @if (loading()) { Loading… } @else { No packets yet. Use New packet to save one. }
+      </li>
+    }
+  </ul>
+</section>

@@ -8,5 +8,6 @@ export interface VaultAuditEntryResponse {
   at: string;
   id: string;
   linkId: (string | null);
+  packetId: (string | null);
   version: (number | null);
 }

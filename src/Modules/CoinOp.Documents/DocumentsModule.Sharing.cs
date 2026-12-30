@@ -115,7 +115,7 @@ public sealed partial class DocumentsModule
             return TypedResults.Ok((await AuditOf(session, document.Id, ct))
                 .OrderByDescending(e => e.At)
                 .ThenByDescending(e => e.Id)
-                .Select(e => new VaultAuditEntryResponse(e.Id, e.Action, e.At, e.Actor, e.Version, e.LinkId))
+                .Select(e => new VaultAuditEntryResponse(e.Id, e.Action, e.At, e.Actor, e.Version, e.LinkId, e.PacketId))
                 .ToList());
         }).WithName("ListVaultAudit");
 
@@ -164,7 +164,7 @@ public sealed partial class DocumentsModule
 
     /// <summary>A new audit log entry for the document. Insert it (never Store): the log is append-only.</summary>
     private static VaultAuditEntry AuditEntry(VaultDocument document, VaultAuditAction action, string actor, DateTimeOffset at,
-        int? version = null, Guid? linkId = null) => new()
+        int? version = null, Guid? linkId = null, Guid? packetId = null) => new()
     {
         Id = Guid.CreateVersion7(),
         DocumentId = document.Id,
@@ -174,6 +174,7 @@ public sealed partial class DocumentsModule
         Actor = actor,
         Version = version,
         LinkId = linkId,
+        PacketId = packetId,
     };
 
     private static async Task<IReadOnlyList<VaultAuditEntry>> AuditOf(IQuerySession session, Guid documentId, CancellationToken ct) =>
@@ -210,8 +211,10 @@ public sealed class VaultAuditEntry : ITenanted
     public string Actor { get; set; } = "";
     /// <summary>The version it was about, when it was about one.</summary>
     public int? Version { get; set; }
-    /// <summary>The share link, for link actions.</summary>
+    /// <summary>The share link, for link actions (a packet's link, #28, for a packet opened through one).</summary>
     public Guid? LinkId { get; set; }
+    /// <summary>The packet template it went out in, for Sent (#28) and for opens through a packet link.</summary>
+    public Guid? PacketId { get; set; }
 }
 
 /// <summary>Both optional: the current version, for <see cref="VaultShareRules.DefaultDays"/> days.</summary>
@@ -239,4 +242,4 @@ public sealed record VaultShareLinkResponse(
     }
 }
 
-public sealed record VaultAuditEntryResponse(Guid Id, VaultAuditAction Action, DateTimeOffset At, string Actor, int? Version, Guid? LinkId);
+public sealed record VaultAuditEntryResponse(Guid Id, VaultAuditAction Action, DateTimeOffset At, string Actor, int? Version, Guid? LinkId, Guid? PacketId);

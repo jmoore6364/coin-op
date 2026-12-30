@@ -113,6 +113,8 @@
   </ol>
 </section>
 
+<co-packets-panel [entityId]="session.activeEntity()?.id ?? null" [documents]="documents()" />
+
 <section class="card" aria-label="Documents" [attr.aria-busy]="loading()">
   <div class="flex items-center gap-3 mb-2 text-[13px] text-ink2">
     <span>Documents <b class="font-pixel text-xs text-ink ml-1.5" data-testid="vault-count">{{ loading() ? '…' : documents().length }}</b></span>

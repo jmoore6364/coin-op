@@ -69,7 +69,7 @@ public enum VaultAuditAction
     /// <summary>Someone downloaded it through a share link.</summary>
     LinkOpened,
     LinkRevoked,
-    /// <summary>Sent as part of a packet (later story).</summary>
+    /// <summary>Sent as part of a vendor packet (#28): downloaded in its ZIP, or handed out in a packet's share link.</summary>
     Sent,
     Deleted,
 }

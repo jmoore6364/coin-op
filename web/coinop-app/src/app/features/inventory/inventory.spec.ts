@@ -297,7 +297,7 @@ function link(id: string, state: VaultShareLinkResponse['state'] = 'Active'): Va
 }
 
 function entry(id: string, action: VaultAuditEntryResponse['action'], actor = 'owner'): VaultAuditEntryResponse {
-  return { id, action, at: '2026-12-20T10:00:00Z', actor, version: 1, linkId: null };
+  return { id, action, at: '2026-12-20T10:00:00Z', actor, version: 1, linkId: null, packetId: null };
 }
 
 describe('InventoryPage details (#26)', () => {
