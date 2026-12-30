@@ -31,6 +31,7 @@ public sealed partial class DocumentsModule : IModule
         AddReceiptReading(services);
         services.AddSingleton<StatementPdfReadLinks>();
         AddInventory(services, configuration);
+        AddExpiryCheck(services, configuration);
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)

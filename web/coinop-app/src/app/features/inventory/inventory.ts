@@ -2,6 +2,7 @@
 
 import type { VaultAuditAction } from '../../api/models/vault-audit-action';
 import type { VaultDocumentType } from '../../api/models/vault-document-type';
+import type { VaultExpiryState } from '../../api/models/vault-expiry-state';
 import type { VaultShareLinkState } from '../../api/models/vault-share-link-state';
 
 /** Same limit as the API. */
@@ -73,39 +74,44 @@ export function precheckDocument(file: { size: number } | null): string | null {
   return null;
 }
 
-export type ExpiryState = 'none' | 'expired' | 'soon' | 'ok';
+// Expiring items (#29). The API says where each document stands (it knows the day); these only put it in words.
 
-/** Days before the expiry date when a document is shown as running out. */
-export const SOON_DAYS = 30;
+/** Same number as the API: a document is expiring this many days before its expiry date, and expired after it. */
+export const EXPIRING_DAYS = 30;
 
-/** Whether the document has run out, runs out within SOON_DAYS, or is fine. Days are ISO dates (YYYY-MM-DD). */
-export function expiryState(expiresOn: string | null | undefined, today: string): ExpiryState {
-  if (!expiresOn) return 'none';
-  if (expiresOn < today) return 'expired';
-  return daysBetween(today, expiresOn) <= SOON_DAYS ? 'soon' : 'ok';
+/** Whether the document wants a new version or a new date: it is expiring or has expired. */
+export function needsRefresh(state: VaultExpiryState): boolean {
+  return state === 'Expiring' || state === 'Expired';
 }
 
-function daysBetween(from: string, to: string): number {
-  const utc = (day: string) => {
-    const [y, m, d] = day.split('-').map(Number);
-    return Date.UTC(y, m - 1, d);
-  };
-  return Math.round((utc(to) - utc(from)) / 86_400_000);
-}
-
-/** The pill class for an expiry: run out is critical, running out is a warning. */
-export function expiryPill(state: ExpiryState): string {
-  if (state === 'expired') return 'pill-crit';
-  if (state === 'soon') return 'pill-warn';
+/** The pill class for an expiry: run out is critical; running out is a warning that flashes until refreshed. */
+export function expiryPill(state: VaultExpiryState): string {
+  if (state === 'Expired') return 'pill-crit';
+  if (state === 'Expiring') return 'pill-warn pill-flash';
   return 'pill-idle';
 }
 
-export const EXPIRY_LABEL: Record<ExpiryState, string> = {
-  none: 'no expiry',
-  expired: 'expired',
-  soon: 'expires soon',
-  ok: 'current',
-};
+/** The badge's words: "expired", "expires today", "expires in 12 days". */
+export function expiryLabel(state: VaultExpiryState, daysToExpiry: number | null | undefined): string {
+  if (state === 'Expired') return 'expired';
+  if (state === 'Expiring') {
+    if (daysToExpiry === 0) return 'expires today';
+    if (daysToExpiry === 1) return 'expires tomorrow';
+    return daysToExpiry == null ? 'expires soon' : `expires in ${daysToExpiry} days`;
+  }
+  return state === 'None' ? 'no expiry' : 'current';
+}
+
+/** How many of the documents are expiring and how many have expired: counts of documents, never money. */
+export function expiryCounts(documents: readonly { expiry: VaultExpiryState }[]): { expiring: number; expired: number } {
+  let expiring = 0;
+  let expired = 0;
+  for (const d of documents) {
+    if (d.expiry === 'Expiring') expiring++;
+    else if (d.expiry === 'Expired') expired++;
+  }
+  return { expiring, expired };
+}
 
 // Share links and the audit log (#26).
 
@@ -144,6 +150,7 @@ export const AUDIT_LABEL: Record<VaultAuditAction, string> = {
   LinkOpened: 'Opened through a link',
   LinkRevoked: 'Link revoked',
   Sent: 'Sent',
+  ExpiryChanged: 'Expiry date changed',
   Deleted: 'Deleted',
 };
 

@@ -3355,6 +3355,75 @@
         }
       }
     },
+    "/api/documents/vault/{id}/expiry": {
+      "put": {
+        "tags": [
+          "Documents"
+        ],
+        "operationId": "SetVaultDocumentExpiry",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SetVaultExpiryRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultDocumentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
     "/api/documents/packets": {
       "get": {
         "tags": [
@@ -5443,6 +5512,21 @@
           }
         }
       },
+      "SetVaultExpiryRequest": {
+        "required": [
+          "expiresOn"
+        ],
+        "type": "object",
+        "properties": {
+          "expiresOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          }
+        }
+      },
       "StatementBalanceRequest": {
         "required": [
           "openingCents",
@@ -5942,6 +6026,7 @@
           "LinkOpened",
           "LinkRevoked",
           "Sent",
+          "ExpiryChanged",
           "Deleted"
         ]
       },
@@ -6009,7 +6094,9 @@
           "versionUploadedAt",
           "fileUrl",
           "versions",
-          "powerUpPosition"
+          "powerUpPosition",
+          "expiry",
+          "daysToExpiry"
         ],
         "type": "object",
         "properties": {
@@ -6071,6 +6158,16 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "expiry": {
+            "$ref": "#/components/schemas/VaultExpiryState"
+          },
+          "daysToExpiry": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -6086,6 +6183,14 @@
           "Passport",
           "DriversLicense",
           "Other"
+        ]
+      },
+      "VaultExpiryState": {
+        "enum": [
+          "None",
+          "Current",
+          "Expiring",
+          "Expired"
         ]
       },
       "VaultPacketCheckResponse": {

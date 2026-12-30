@@ -36,6 +36,7 @@ Each document keeps an append-only log: entries are added and never changed or r
 | `LinkOpened` | Someone downloaded the file through a share link |
 | `LinkRevoked` | A share link was revoked |
 | `Sent` | The file went out in a vendor packet: downloaded in its ZIP, or in a packet's share link |
+| `ExpiryChanged` | The owner changed or cleared the expiry date without a new file |
 | `Deleted` | The document was deleted |
 
 Each entry records when it happened, the version it was about, the link for link actions, and the packet for `Sent` and for opens through a packet's link. For the owner's actions it records who did it (the user's id). For a download through a link it records only `link` and the link's id. No IP address or browser details are kept. A deleted document's log stays in the database but is no longer served.
@@ -63,6 +64,21 @@ A vendor packet is a saved set of one player's documents that go out together, i
 - Each send records `Sent` in each document's audit log (with the version and the packet) and publishes `PacketSent` through the outbox: tenant, player, packet, recipient, the documents that went in, and whether it went as a download or a link. Nothing consumes it yet. Nothing is emailed: sending means a download or a link. Opening a packet link records `LinkOpened` in each document's log.
 
 API: `GET/POST /api/documents/packets`, `PUT/DELETE /api/documents/packets/{id}` (body `{ "name": "…", "recipientLabel": null, "documentIds": [ … ] }`). `GET /api/documents/packets/{id}/check` says what the ZIP would hold now and gives the warnings, without changing anything. `GET /api/documents/packets/{id}/zip` is the ZIP. `POST /api/documents/packets/{id}/links` (body `{ "days": 7 }`, optional), `GET /api/documents/packets/{id}/links` and `DELETE /api/documents/packets/{id}/links/{linkId}` handle the packet's links. All of these take `?entityId=`. The link itself is `GET /api/documents/shared/packets/{token}`.
+
+## Expiring items
+
+A document with an expiry date is **expiring** from 30 days before that date through the date itself, and **expired** the day after. In the document list and the power-up strip, an expiring document gets a pulsing warning badge ("expires in 12 days"), and an expired one gets a red "expired" badge. With reduced motion turned on in the system settings, the badge stays but doesn't pulse. The list header counts how many documents are expiring and how many are expired. These are counts of documents, never money.
+
+The badge stays until the document is **refreshed**:
+
+- **New version** with a later expiry date, such as a renewed certificate. A new version without a date keeps the old date.
+- **Expiry** on the row changes the date without a new file, or clears it with **It does not expire**. The change is logged as `ExpiryChanged`.
+
+Every document response carries `expiry` (`None`, `Current`, `Expiring` or `Expired`) and `daysToExpiry`, using the API's clock, so the page and the API always agree.
+
+A background check runs about a minute after the API starts, then every 6 hours. It publishes `DocumentExpiring` through the outbox once per document per expiry date: tenant, player, document, title, type and expiry date. The event goes out once the document is 30 days or less from its expiry date. A new date counts as a new expiry date and gets its own event when it comes near. Deleted documents get none, and so do documents uploaded after their expiry date has passed. Nothing consumes the event yet; Levels (#33) will. Set `CoinOp:Documents:ExpiryCheck` to `false` to turn the timer off. The tests do this and run the check themselves.
+
+API: `PUT /api/documents/vault/{id}/expiry?entityId=` (body `{ "expiresOn": "2027-06-30" }`, or `null` for no expiry). It returns the document.
 
 ## Encryption at rest
 

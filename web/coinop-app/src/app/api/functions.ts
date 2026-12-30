@@ -167,6 +167,8 @@ export type { PinVaultPowerUp$Params as PinVaultPowerUp$Params } from './fn/docu
 export { pinVaultPowerUp as pinVaultPowerUp } from './fn/documents/pin-vault-power-up';
 export type { UnpinVaultPowerUp$Params as UnpinVaultPowerUp$Params } from './fn/documents/unpin-vault-power-up';
 export { unpinVaultPowerUp as unpinVaultPowerUp } from './fn/documents/unpin-vault-power-up';
+export type { SetVaultDocumentExpiry$Params as SetVaultDocumentExpiry$Params } from './fn/documents/set-vault-document-expiry';
+export { setVaultDocumentExpiry as setVaultDocumentExpiry } from './fn/documents/set-vault-document-expiry';
 export type { ListVaultPackets$Params as ListVaultPackets$Params } from './fn/documents/list-vault-packets';
 export { listVaultPackets as listVaultPackets } from './fn/documents/list-vault-packets';
 export type { CreateVaultPacket$Params as CreateVaultPacket$Params } from './fn/documents/create-vault-packet';

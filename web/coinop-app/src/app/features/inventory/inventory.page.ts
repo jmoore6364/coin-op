@@ -5,6 +5,7 @@ import { createVaultShareLink } from '../../api/fn/documents/create-vault-share-
 import { deleteVaultDocument } from '../../api/fn/documents/delete-vault-document';
 import { listVaultAudit } from '../../api/fn/documents/list-vault-audit';
 import { listVaultShareLinks } from '../../api/fn/documents/list-vault-share-links';
+import { setVaultDocumentExpiry } from '../../api/fn/documents/set-vault-document-expiry';
 import { revokeVaultShareLink } from '../../api/fn/documents/revoke-vault-share-link';
 import { listVaultDocuments } from '../../api/fn/documents/list-vault-documents';
 import { pinVaultPowerUp } from '../../api/fn/documents/pin-vault-power-up';
@@ -18,21 +19,23 @@ import { VaultDocumentType } from '../../api/models/vault-document-type';
 import { LatestRequest } from '../../core/latest';
 import { NAV } from '../../core/nav';
 import { SessionStore } from '../../core/session.store';
-import { formatDay, today } from '../lives/money';
+import { formatDay } from '../lives/money';
 import { formatSize, formatUploaded } from '../receipts/receipts';
 import {
   actorLabel,
   applyPowerUps,
   AUDIT_LABEL,
   DEFAULT_LINK_DAYS,
-  EXPIRY_LABEL,
+  EXPIRING_DAYS,
+  expiryCounts,
+  expiryLabel,
   expiryPill,
-  expiryState,
   fileKind,
   LINK_STATE_LABEL,
   linkStatePill,
   MAX_LINK_DAYS,
   MAX_POWER_UPS,
+  needsRefresh,
   powerUpsOf,
   precheckDocument,
   precheckLinkDays,
@@ -63,8 +66,10 @@ export class InventoryPage {
   protected readonly accept = VAULT_ACCEPT;
   protected readonly types = VAULT_TYPES;
   protected readonly typeLabel = TYPE_LABEL;
-  protected readonly expiryLabel = EXPIRY_LABEL;
+  protected readonly expiryLabel = expiryLabel;
   protected readonly expiryPill = expiryPill;
+  protected readonly needsRefresh = needsRefresh;
+  protected readonly expiringDays = EXPIRING_DAYS;
   protected readonly fileKind = fileKind;
   protected readonly formatDay = formatDay;
   protected readonly formatSize = formatSize;
@@ -98,6 +103,12 @@ export class InventoryPage {
   protected readonly versionFile = signal<File | null>(null);
   protected readonly versionExpiry = signal('');
   protected readonly versionError = signal<string | null>(null);
+  /** Expiring items (#29): the document whose expiry date is being changed, and the new date ('' = no expiry). */
+  protected readonly expiryFor = signal<string | null>(null);
+  protected readonly expiryValue = signal('');
+  protected readonly expiryError = signal<string | null>(null);
+  /** How many of the player's documents are expiring or expired. */
+  protected readonly expiryTally = computed(() => expiryCounts(this.documents()));
   /** The document whose older versions are shown. */
   protected readonly showingVersions = signal<string | null>(null);
   /** The document waiting for "Yes, delete". */
@@ -159,10 +170,6 @@ export class InventoryPage {
     } finally {
       if (isCurrent()) this.loading.set(false);
     }
-  }
-
-  protected expiry(d: VaultDocumentResponse) {
-    return expiryState(d.expiresOn, today());
   }
 
   protected pick(event: Event, into: (file: File | null) => void): void {
@@ -240,6 +247,33 @@ export class InventoryPage {
     }
   }
 
+  protected startExpiry(d: VaultDocumentResponse): void {
+    this.closeRowForms();
+    this.expiryFor.set(d.id);
+    this.expiryValue.set(d.expiresOn ?? '');
+  }
+
+  /** Saves the new expiry date (or none): a later date refreshes an expiring or expired document. */
+  protected async saveExpiry(d: VaultDocumentResponse, clear = false): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.expiryError.set(null);
+    try {
+      const saved = await this.api.invoke(setVaultDocumentExpiry, {
+        id: d.id,
+        entityId: d.entityId,
+        body: { expiresOn: clear ? null : this.expiryValue() || null },
+      });
+      this.documents.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+      this.closeRowForms();
+      if (this.detailsFor() === d.id) void this.loadDetails(saved);
+    } catch (e) {
+      this.expiryError.set(problemText(e, 'Could not change the date. Try again.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
   protected async remove(d: VaultDocumentResponse): Promise<void> {
     if (this.busy()) return;
     this.busy.set(true);
@@ -262,6 +296,9 @@ export class InventoryPage {
     this.versionFile.set(null);
     this.versionExpiry.set('');
     this.versionError.set(null);
+    this.expiryFor.set(null);
+    this.expiryValue.set('');
+    this.expiryError.set(null);
     this.confirmingDelete.set(null);
     this.rowError.set(null);
   }

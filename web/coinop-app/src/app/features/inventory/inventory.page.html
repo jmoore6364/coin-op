@@ -73,8 +73,8 @@
         <div class="flex items-center gap-2 min-w-0">
           <b class="font-pixel text-xs text-ink3 shrink-0">{{ i + 1 }}</b>
           <span class="truncate font-semibold" [title]="d.title" data-testid="power-up-title">{{ d.title }}</span>
-          @if (expiry(d) === 'expired' || expiry(d) === 'soon') {
-            <span class="pill shrink-0" [class]="expiryPill(expiry(d))">{{ expiryLabel[expiry(d)] }}</span>
+          @if (needsRefresh(d.expiry)) {
+            <span class="pill shrink-0" [class]="expiryPill(d.expiry)" data-testid="power-up-expiry">{{ expiryLabel(d.expiry, d.daysToExpiry) }}</span>
           }
         </div>
         <div class="text-[12px] text-ink3 truncate mb-2">{{ typeLabel[d.type] }} · v{{ d.version }} · {{ fileKind(d.contentType) }}</div>
@@ -118,19 +118,26 @@
 <section class="card" aria-label="Documents" [attr.aria-busy]="loading()">
   <div class="flex items-center gap-3 mb-2 text-[13px] text-ink2">
     <span>Documents <b class="font-pixel text-xs text-ink ml-1.5" data-testid="vault-count">{{ loading() ? '…' : documents().length }}</b></span>
+    @if (!loading() && (expiryTally().expiring > 0 || expiryTally().expired > 0)) {
+      <span class="text-ink3" aria-hidden="true">·</span>
+      <span data-testid="vault-expiry-tally">
+        <b class="text-warn">{{ expiryTally().expiring }}</b> expiring, <b class="text-crit">{{ expiryTally().expired }}</b> expired
+      </span>
+      <span class="text-ink3">Expiring means within {{ expiringDays }} days. A new version with a later date, or a new date, refreshes it.</span>
+    }
   </div>
   @if (rowError(); as err) {
     <p role="alert" class="pill pill-crit mb-2">{{ err }}</p>
   }
   <div class="overflow-x-auto">
-    <table class="w-full min-w-[83rem] table-fixed border-collapse text-sm">
+    <table class="w-full min-w-[88rem] table-fixed border-collapse text-sm">
       <thead>
         <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
           <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Title</th>
           <th class="w-52 px-2 py-1.5 border-b-2 border-line font-semibold">Type</th>
           <th class="w-52 px-2 py-1.5 border-b-2 border-line font-semibold">Expires</th>
           <th class="w-56 px-2 py-1.5 border-b-2 border-line font-semibold">Current version</th>
-          <th class="w-[31rem] px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+          <th class="w-[36rem] px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>
@@ -146,8 +153,8 @@
             <td class="px-2 py-2.5 border-b border-line whitespace-nowrap" data-testid="vault-expiry">
               @if (d.expiresOn) {
                 <span class="tabular-nums">{{ formatDay(d.expiresOn) }}</span>
-                @if (expiry(d) === 'expired' || expiry(d) === 'soon') {
-                  <span class="pill ml-1" [class]="expiryPill(expiry(d))" data-testid="vault-expiry-state">{{ expiryLabel[expiry(d)] }}</span>
+                @if (needsRefresh(d.expiry)) {
+                  <span class="pill block w-fit mt-1" [class]="expiryPill(d.expiry)" data-testid="vault-expiry-state">{{ expiryLabel(d.expiry, d.daysToExpiry) }}</span>
                 }
               } @else {
                 <span class="text-ink3">—</span>
@@ -165,6 +172,7 @@
               } @else {
                 <a class="btn" [href]="d.fileUrl" download [attr.aria-label]="'Download ' + d.title">Download</a>
                 <button type="button" class="btn ml-1" (click)="startVersion(d)" [attr.aria-label]="'Upload a new version of ' + d.title">New version</button>
+                <button type="button" class="btn ml-1" (click)="startExpiry(d)" [attr.aria-label]="'Change the expiry date of ' + d.title">Expiry</button>
                 @if (d.versions.length > 1) {
                   <button
                     type="button"
@@ -216,6 +224,26 @@
                   <button type="button" class="btn" (click)="closeRowForms()">Cancel</button>
                 </form>
                 @if (versionError(); as err) {
+                  <p role="alert" class="pill pill-crit mt-3 mb-0">{{ err }}</p>
+                }
+              </td>
+            </tr>
+          }
+          @if (expiryFor() === d.id) {
+            <tr>
+              <td colspan="5" class="px-2 py-3 border-b border-line bg-surface2">
+                <form class="flex flex-wrap items-end gap-3" (submit)="$event.preventDefault(); saveExpiry(d)" novalidate [attr.aria-label]="'Expiry date of ' + d.title">
+                  <label class="field">
+                    <span>Expires on</span>
+                    <input type="date" [value]="expiryValue()" (input)="expiryValue.set($any($event.target).value)" [attr.aria-label]="'New expiry date for ' + d.title" />
+                  </label>
+                  <button type="submit" class="btn btn-primary" [disabled]="busy()">SAVE DATE</button>
+                  @if (d.expiresOn) {
+                    <button type="button" class="btn" [disabled]="busy()" (click)="saveExpiry(d, true)">It does not expire</button>
+                  }
+                  <button type="button" class="btn" (click)="closeRowForms()">Cancel</button>
+                </form>
+                @if (expiryError(); as err) {
                   <p role="alert" class="pill pill-crit mt-3 mb-0">{{ err }}</p>
                 }
               </td>

@@ -71,5 +71,7 @@ public enum VaultAuditAction
     LinkRevoked,
     /// <summary>Sent as part of a vendor packet (#28): downloaded in its ZIP, or handed out in a packet's share link.</summary>
     Sent,
+    /// <summary>The owner changed (or cleared) the expiry date without a new file (#29).</summary>
+    ExpiryChanged,
     Deleted,
 }

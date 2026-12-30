@@ -48,3 +48,15 @@
   .field input[aria-invalid="true"] { @apply border-pink; }
   .btn-primary { @apply font-pixel text-[10px] bg-gold text-bg border-gold px-3 py-2.5 hover:border-gold; box-shadow: 3px 3px 0 var(--color-pink); }
 }
+
+/* Expiring items (#29): the badge pulses until the document is refreshed. Without motion it stays, just still. */
+@keyframes pill-flash {
+  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 var(--color-warn); }
+  50% { opacity: 0.55; box-shadow: 0 0 0 2px var(--color-warn); }
+}
+@layer components {
+  .pill-flash { animation: pill-flash 1.4s ease-in-out infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pill-flash { animation: none; }
+}

@@ -71,8 +71,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseEnvironment("Development");
         // Tests use the committed sample data, never the owner's appsettings.Local.json.
         builder.UseSetting("CoinOp:IgnoreLocalSettings", "true");
-        // Tests run the renewal sweep themselves instead of on a timer.
+        // Tests run the renewal and Inventory expiry sweeps themselves instead of on a timer.
         builder.UseSetting("CoinOp:Subscriptions:RenewalCheck", "false");
+        builder.UseSetting("CoinOp:Documents:ExpiryCheck", "false");
         // ... and the mail pickup too.
         builder.UseSetting("CoinOp:Gmail:PickupMinutes", "0");
         // A fixed Inventory key (#25), and no Development key folder in the user profile.

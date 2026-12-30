@@ -55,6 +55,8 @@ function doc(id: string, title: string): VaultDocumentResponse {
     fileUrl: `/api/documents/vault/${id}/file?entityId=b`,
     versions: [],
     powerUpPosition: null,
+    expiry: 'None',
+    daysToExpiry: null,
   };
 }
 

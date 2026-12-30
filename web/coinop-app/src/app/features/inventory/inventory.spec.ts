@@ -4,6 +4,7 @@ import { createVaultShareLink } from '../../api/fn/documents/create-vault-share-
 import { deleteVaultDocument } from '../../api/fn/documents/delete-vault-document';
 import { listVaultAudit } from '../../api/fn/documents/list-vault-audit';
 import { listVaultShareLinks } from '../../api/fn/documents/list-vault-share-links';
+import { setVaultDocumentExpiry } from '../../api/fn/documents/set-vault-document-expiry';
 import { revokeVaultShareLink } from '../../api/fn/documents/revoke-vault-share-link';
 import { listVaultDocuments } from '../../api/fn/documents/list-vault-documents';
 import { pinVaultPowerUp } from '../../api/fn/documents/pin-vault-power-up';
@@ -19,8 +20,10 @@ import {
   actorLabel,
   applyPowerUps,
   AUDIT_LABEL,
+  expiryCounts,
+  expiryLabel,
   expiryPill,
-  expiryState,
+  needsRefresh,
   fileKind,
   linkStatePill,
   MAX_VAULT_BYTES,
@@ -55,15 +58,35 @@ describe('inventory helpers (#25)', () => {
     expect(precheckDocument({ size: MAX_VAULT_BYTES })).toBeNull();
   });
 
-  it('tells expired and soon-expiring documents apart', () => {
-    expect(expiryState(null, '2026-12-29')).toBe('none');
-    expect(expiryState('2026-12-28', '2026-12-29')).toBe('expired');
-    expect(expiryState('2026-12-29', '2026-12-29')).toBe('soon');
-    expect(expiryState('2027-01-28', '2026-12-29')).toBe('soon');
-    expect(expiryState('2027-01-29', '2026-12-29')).toBe('ok');
-    expect(expiryPill('expired')).toBe('pill-crit');
-    expect(expiryPill('soon')).toBe('pill-warn');
-    expect(expiryPill('ok')).toBe('pill-idle');
+});
+
+describe('expiring item helpers (#29)', () => {
+  it('flashes expiring documents, marks expired ones critical and leaves the rest alone', () => {
+    expect(expiryPill('Expiring')).toBe('pill-warn pill-flash');
+    expect(expiryPill('Expired')).toBe('pill-crit');
+    expect(expiryPill('Current')).toBe('pill-idle');
+    expect(needsRefresh('Expiring')).toBe(true);
+    expect(needsRefresh('Expired')).toBe(true);
+    expect(needsRefresh('Current')).toBe(false);
+    expect(needsRefresh('None')).toBe(false);
+  });
+
+  it('says how long is left', () => {
+    expect(expiryLabel('Expiring', 12)).toBe('expires in 12 days');
+    expect(expiryLabel('Expiring', 1)).toBe('expires tomorrow');
+    expect(expiryLabel('Expiring', 0)).toBe('expires today');
+    expect(expiryLabel('Expiring', null)).toBe('expires soon');
+    expect(expiryLabel('Expired', -3)).toBe('expired');
+    expect(expiryLabel('Current', 90)).toBe('current');
+    expect(expiryLabel('None', null)).toBe('no expiry');
+  });
+
+  it('counts expiring and expired documents', () => {
+    expect(expiryCounts([{ expiry: 'Expiring' }, { expiry: 'Expired' }, { expiry: 'Expiring' }, { expiry: 'None' }, { expiry: 'Current' }])).toEqual({
+      expiring: 2,
+      expired: 1,
+    });
+    expect(expiryCounts([])).toEqual({ expiring: 0, expired: 0 });
   });
 });
 
@@ -120,6 +143,8 @@ function doc(entityId: string, id: string, title: string, version = 1, powerUpPo
     fileUrl: `/api/documents/vault/${id}/file?entityId=${entityId}`,
     versions,
     powerUpPosition,
+    expiry: 'None',
+    daysToExpiry: null,
   };
 }
 
@@ -626,3 +651,101 @@ describe('InventoryPage power-ups (#27)', () => {
 });
 
 const titles = (el: HTMLElement) => Array.from(el.querySelectorAll('[data-testid="vault-title"]')).map((t) => t.textContent?.trim());
+
+describe('InventoryPage expiring items (#29)', () => {
+  let api: FakeApi;
+  let expiries: unknown[];
+
+  const expiring = { ...doc('b', 'd1', 'Acme insurance', 1, 0), type: 'CertificateOfInsurance' as const, expiresOn: '2027-01-10', expiry: 'Expiring' as const, daysToExpiry: 11 };
+  const expired = { ...doc('b', 'd2', 'Acme license', 1), type: 'License' as const, expiresOn: '2026-12-01', expiry: 'Expired' as const, daysToExpiry: -29 };
+  const current = { ...doc('b', 'd3', 'Acme W-9', 1), expiresOn: '2028-01-01', expiry: 'Current' as const, daysToExpiry: 367 };
+
+  beforeEach(async () => {
+    localStorage.clear();
+    expiries = [];
+    api = new FakeApi()
+      .on(listVaultDocuments, () => [expiring, expired, current])
+      .on(setVaultDocumentExpiry, (p) => {
+        expiries.push(p);
+        const id = (p as { id: string }).id;
+        const body = (p as { body: { expiresOn: string | null } }).body;
+        const base = [expiring, expired, current].find((d) => d.id === id)!;
+        return { ...base, expiresOn: body.expiresOn, expiry: body.expiresOn ? 'Current' : 'None', daysToExpiry: body.expiresOn ? 200 : null };
+      });
+    await TestBed.configureTestingModule({
+      imports: [InventoryPage],
+      providers: [{ provide: Api, useValue: api }],
+    }).compileComponents();
+    const session = TestBed.inject(SessionStore);
+    session.me.set({ displayName: 'Owner', tenantId: 't', entities: [BUSINESS, PERSONAL] });
+    session.selectPlayer(BUSINESS.id);
+  });
+
+  async function render() {
+    const fixture = TestBed.createComponent(InventoryPage);
+    fixture.detectChanges();
+    await settle();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  const row = (el: HTMLElement, title: string) => el.querySelector(`tr[aria-label="${title}"]`) as HTMLElement;
+  const badge = (el: HTMLElement, title: string) => row(el, title).querySelector('[data-testid="vault-expiry-state"]');
+
+  it('flashes the expiring ones in the list and the strip, and marks expired ones critical', async () => {
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const soon = badge(el, 'Acme insurance')!;
+    expect(soon.textContent?.trim()).toBe('expires in 11 days');
+    expect(soon.classList).toContain('pill-flash');
+    expect(soon.classList).toContain('pill-warn');
+    const gone = badge(el, 'Acme license')!;
+    expect(gone.textContent?.trim()).toBe('expired');
+    expect(gone.classList).toContain('pill-crit');
+    expect(gone.classList).not.toContain('pill-flash');
+    expect(badge(el, 'Acme W-9')).toBeNull();
+
+    const strip = el.querySelector('[data-testid="power-up-expiry"]')!;
+    expect(strip.textContent?.trim()).toBe('expires in 11 days');
+    expect(strip.classList).toContain('pill-flash');
+    expect(el.querySelector('[data-testid="vault-expiry-tally"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('1 expiring, 1 expired');
+  });
+
+  it('refreshes a document with a new expiry date, and the flashing stops', async () => {
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+
+    (el.querySelector('button[aria-label="Change the expiry date of Acme insurance"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const input = el.querySelector('input[aria-label="New expiry date for Acme insurance"]') as HTMLInputElement;
+    expect(input.value).toBe('2027-01-10');
+    input.value = '2028-01-10';
+    input.dispatchEvent(new Event('input'));
+    (el.querySelector('form[aria-label="Expiry date of Acme insurance"] button[type="submit"]') as HTMLButtonElement).click();
+    await settle();
+    fixture.detectChanges();
+
+    expect(expiries).toEqual([{ id: 'd1', entityId: 'b', body: { expiresOn: '2028-01-10' } }]);
+    expect(badge(el, 'Acme insurance')).toBeNull();
+    expect(el.querySelector('[data-testid="power-up-expiry"]')).toBeNull();
+    expect(el.querySelector('form[aria-label="Expiry date of Acme insurance"]')).toBeNull();
+    expect(el.querySelector('[data-testid="vault-expiry-tally"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('0 expiring, 1 expired');
+  });
+
+  it('clears the date of one that no longer expires', async () => {
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+
+    (el.querySelector('button[aria-label="Change the expiry date of Acme license"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const clear = Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'It does not expire')!;
+    clear.click();
+    await settle();
+    fixture.detectChanges();
+
+    expect(expiries).toEqual([{ id: 'd2', entityId: 'b', body: { expiresOn: null } }]);
+    expect(row(el, 'Acme license').querySelector('[data-testid="vault-expiry"]')?.textContent?.trim()).toBe('—');
+    expect(el.querySelector('[data-testid="vault-expiry-tally"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('1 expiring, 0 expired');
+  });
+});

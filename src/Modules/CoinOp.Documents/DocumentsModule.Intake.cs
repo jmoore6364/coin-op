@@ -30,6 +30,7 @@ public sealed partial class DocumentsModule
         MapInventoryRoutes(group);
         MapSharingRoutes(group);
         MapPowerUpRoutes(group);
+        MapExpiryRoutes(group);
         MapPacketRoutes(group);
 
         // Phase 0 smoke test of the microservice path: API -> RabbitMQ -> intake worker -> RabbitMQ -> API.

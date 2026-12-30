@@ -18,18 +18,20 @@ public sealed partial class DocumentsModule
         var vault = group.MapGroup("/vault");
 
         vault.MapGet("/power-ups", async Task<Results<Ok<List<VaultDocumentResponse>>, ProblemHttpResult>> (
-            Guid entityId, ICurrentUser user, IVaultStore store, CancellationToken ct) =>
+            Guid entityId, ICurrentUser user, IVaultStore store, TimeProvider clock, CancellationToken ct) =>
         {
             if (!user.CanAccess(new EntityId(entityId))) return NotYourPlayer();
 
+            var today = Today(clock);
             await using var session = store.QuerySession(user.TenantId.Value);
-            return TypedResults.Ok(InOrder(await PowerUpsOf(session, entityId, ct)).Select(VaultDocumentResponse.From).ToList());
+            return TypedResults.Ok(InOrder(await PowerUpsOf(session, entityId, ct)).Select(d => VaultDocumentResponse.From(d, today)).ToList());
         }).WithName("ListVaultPowerUps");
 
         // Pins the document at a position (last when none is given), or moves it there when it is pinned already.
         // Gives the entity's power-ups in their new order.
         vault.MapPut("/{id:guid}/power-up", async Task<Results<Ok<List<VaultDocumentResponse>>, ValidationProblem, NotFound, ProblemHttpResult>> (
-            Guid id, Guid entityId, PinVaultPowerUpRequest? request, ICurrentUser user, IVaultStore store, CancellationToken ct) =>
+            Guid id, Guid entityId, PinVaultPowerUpRequest? request, ICurrentUser user, IVaultStore store, TimeProvider clock,
+            CancellationToken ct) =>
         {
             if (!user.CanAccess(new EntityId(entityId))) return NotYourPlayer();
 
@@ -44,14 +46,14 @@ public sealed partial class DocumentsModule
                 return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict,
                     title: $"There are already {VaultPowerUps.Max} power-ups. Unpin one first.");
 
-            var saved = await SavePowerUps(session, pinned, document, VaultPowerUps.Pin(order, document.Id, request?.Position), ct);
+            var saved = await SavePowerUps(session, pinned, document, VaultPowerUps.Pin(order, document.Id, request?.Position), Today(clock), ct);
             if (saved is null) return Clashed();
             return TypedResults.Ok(saved);
         }).WithName("PinVaultPowerUp");
 
         // Unpins the document; unpinning one that is not pinned changes nothing. Gives the power-ups left, in order.
         vault.MapDelete("/{id:guid}/power-up", async Task<Results<Ok<List<VaultDocumentResponse>>, NotFound, ProblemHttpResult>> (
-            Guid id, Guid entityId, ICurrentUser user, IVaultStore store, CancellationToken ct) =>
+            Guid id, Guid entityId, ICurrentUser user, IVaultStore store, TimeProvider clock, CancellationToken ct) =>
         {
             if (!user.CanAccess(new EntityId(entityId))) return NotYourPlayer();
 
@@ -60,7 +62,7 @@ public sealed partial class DocumentsModule
 
             var pinned = await PowerUpsOf(session, entityId, ct);
             var order = InOrder(pinned).Select(d => d.Id).ToList();
-            var saved = await SavePowerUps(session, pinned, document, VaultPowerUps.Unpin(order, document.Id), ct);
+            var saved = await SavePowerUps(session, pinned, document, VaultPowerUps.Unpin(order, document.Id), Today(clock), ct);
             if (saved is null) return Clashed();
             return TypedResults.Ok(saved);
         }).WithName("UnpinVaultPowerUp");
@@ -71,7 +73,7 @@ public sealed partial class DocumentsModule
     /// Every pinned document is stored again, so two changes to the same strip at once cannot both win: the second gets null (409).
     /// </summary>
     private static async Task<List<VaultDocumentResponse>?> SavePowerUps(
-        IDocumentSession session, List<VaultDocument> pinned, VaultDocument document, List<Guid> order, CancellationToken ct)
+        IDocumentSession session, List<VaultDocument> pinned, VaultDocument document, List<Guid> order, DateOnly today, CancellationToken ct)
     {
         // The document as loaded by id, so its version is the one checked; the others from the query.
         var byId = pinned.Where(d => d.Id != document.Id).ToDictionary(d => d.Id);
@@ -88,7 +90,7 @@ public sealed partial class DocumentsModule
         {
             return null;
         }
-        return order.Select(x => VaultDocumentResponse.From(byId[x])).ToList();
+        return order.Select(x => VaultDocumentResponse.From(byId[x], today)).ToList();
     }
 
     private static ProblemHttpResult Clashed() => TypedResults.Problem(statusCode: StatusCodes.Status409Conflict,

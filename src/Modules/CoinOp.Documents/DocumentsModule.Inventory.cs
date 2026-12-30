@@ -44,16 +44,17 @@ public sealed partial class DocumentsModule
         var vault = group.MapGroup("/vault");
 
         vault.MapGet("/", async Task<Results<Ok<List<VaultDocumentResponse>>, ProblemHttpResult>> (
-            Guid entityId, ICurrentUser user, IVaultStore store, CancellationToken ct) =>
+            Guid entityId, ICurrentUser user, IVaultStore store, TimeProvider clock, CancellationToken ct) =>
         {
             if (!user.CanAccess(new EntityId(entityId))) return NotYourPlayer();
 
+            var today = Today(clock);
             await using var session = store.QuerySession(user.TenantId.Value);
             var list = await session.Query<VaultDocument>().Where(d => d.EntityId == entityId && d.DeletedAt == null).ToListAsync(ct);
             return TypedResults.Ok(list
                 .OrderBy(d => d.Title, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(d => d.CreatedAt)
-                .Select(VaultDocumentResponse.From)
+                .Select(d => VaultDocumentResponse.From(d, today))
                 .ToList());
         }).WithName("ListVaultDocuments");
 
@@ -98,7 +99,7 @@ public sealed partial class DocumentsModule
                 await files.DeleteAsync(version.FileKey, CancellationToken.None);
                 throw;
             }
-            return TypedResults.Created($"/api/documents/vault/{document.Id}?entityId={entityId}", VaultDocumentResponse.From(document));
+            return TypedResults.Created($"/api/documents/vault/{document.Id}?entityId={entityId}", VaultDocumentResponse.From(document, Today(clock)));
         })
         .DisableAntiforgery()
         // A little over the file limit, for the form around it.
@@ -106,13 +107,13 @@ public sealed partial class DocumentsModule
         .WithName("UploadVaultDocument");
 
         vault.MapGet("/{id:guid}", async Task<Results<Ok<VaultDocumentResponse>, NotFound, ProblemHttpResult>> (
-            Guid id, Guid entityId, ICurrentUser user, IVaultStore store, CancellationToken ct) =>
+            Guid id, Guid entityId, ICurrentUser user, IVaultStore store, TimeProvider clock, CancellationToken ct) =>
         {
             if (!user.CanAccess(new EntityId(entityId))) return NotYourPlayer();
 
             await using var session = store.QuerySession(user.TenantId.Value);
             return await LoadLive(session, id, entityId, ct) is { } document
-                ? TypedResults.Ok(VaultDocumentResponse.From(document))
+                ? TypedResults.Ok(VaultDocumentResponse.From(document, Today(clock)))
                 : TypedResults.NotFound();
         }).WithName("GetVaultDocument");
 
@@ -154,7 +155,7 @@ public sealed partial class DocumentsModule
                 await files.DeleteAsync(version.FileKey, CancellationToken.None);
                 throw;
             }
-            return TypedResults.Ok(VaultDocumentResponse.From(document));
+            return TypedResults.Ok(VaultDocumentResponse.From(document, Today(clock)));
         })
         .DisableAntiforgery()
         .WithMetadata(new RequestSizeLimitAttribute(VaultFiles.MaxBytes + 1024 * 1024))
@@ -357,6 +358,8 @@ public sealed class VaultDocument : ITenanted
     public List<VaultFileVersion> Versions { get; set; } = [];
     /// <summary>Where it is in the entity's power-ups (#27), from 0; null when it is not pinned.</summary>
     public int? PowerUpPosition { get; set; }
+    /// <summary>The expiry date DocumentExpiring last went out for (#29), so it goes out once per date.</summary>
+    public DateOnly? ExpiringNoticeSentFor { get; set; }
 
     [JsonIgnore]
     public VaultFileVersion Current => Versions[^1];
@@ -394,9 +397,12 @@ public sealed record VaultDocumentResponse(
     DateTimeOffset VersionUploadedAt,
     string FileUrl,
     List<VaultVersionResponse> Versions,
-    int? PowerUpPosition)
+    int? PowerUpPosition,
+    VaultExpiryState Expiry,
+    int? DaysToExpiry)
 {
-    public static VaultDocumentResponse From(VaultDocument d)
+    /// <param name="today">For <see cref="Expiry"/> and <see cref="DaysToExpiry"/> (#29).</param>
+    public static VaultDocumentResponse From(VaultDocument d, DateOnly today)
     {
         var current = d.Current;
         return new(d.Id, d.EntityId, d.Type, d.Title, d.ExpiresOn, d.CreatedAt, current.Number, current.FileName, current.ContentType,
@@ -404,7 +410,9 @@ public sealed record VaultDocumentResponse(
             d.Versions.OrderByDescending(v => v.Number)
                 .Select(v => new VaultVersionResponse(v.Number, v.FileName, v.ContentType, v.Length, v.UploadedAt, UrlOf(d, v.Number)))
                 .ToList(),
-            d.PowerUpPosition);
+            d.PowerUpPosition,
+            VaultExpiry.StateOf(d.ExpiresOn, today),
+            VaultExpiry.DaysLeft(d.ExpiresOn, today));
     }
 
     private static string UrlOf(VaultDocument d, int? version) =>
