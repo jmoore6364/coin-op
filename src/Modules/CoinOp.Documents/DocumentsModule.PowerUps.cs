@@ -39,6 +39,9 @@ public sealed partial class DocumentsModule
             if (await LoadLive(session, id, entityId, ct) is not { } document) return TypedResults.NotFound();
             if (request?.Position is < 0)
                 return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["position"] = ["The position starts at 0."] });
+            // ID documents (#30) are never one click away.
+            if (VaultIdDocuments.IsIdDocument(document.Type))
+                return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "ID documents can't be power-ups.");
 
             var pinned = await PowerUpsOf(session, entityId, ct);
             var order = InOrder(pinned).Select(d => d.Id).ToList();
@@ -96,12 +99,12 @@ public sealed partial class DocumentsModule
     private static ProblemHttpResult Clashed() => TypedResults.Problem(statusCode: StatusCodes.Status409Conflict,
         title: "The power-ups changed at the same time. Reload the page and try again.");
 
-    /// <summary>The entity's pinned documents that are not deleted, in no order.</summary>
+    /// <summary>The entity's pinned documents that are not deleted, in no order. ID documents (#30) never count as pinned.</summary>
     private static async Task<List<VaultDocument>> PowerUpsOf(IQuerySession session, Guid entityId, CancellationToken ct) =>
         (await session.Query<VaultDocument>()
             .Where(d => d.EntityId == entityId && d.DeletedAt == null && d.PowerUpPosition != null)
             .ToListAsync(ct))
-        .Where(d => d.Versions.Count > 0)
+        .Where(d => d.Versions.Count > 0 && !VaultIdDocuments.IsIdDocument(d.Type))
         .ToList();
 
     private static List<VaultDocument> InOrder(List<VaultDocument> pinned)

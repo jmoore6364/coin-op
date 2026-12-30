@@ -7,6 +7,29 @@ Inventory (plain label "Documents") holds each player's documents: W-9s, certifi
 - Deleting is a soft delete. The document leaves the list and can no longer be downloaded, but its files stay in storage.
 - Coin-Op doesn't read what's inside the documents: no OCR, no AI, and no ID numbers are pulled out.
 
+## Personal ID documents
+
+Passports, driver's licenses, state IDs and other government IDs (types `Passport`, `DriversLicense`, `StateId`, `GovernmentId`) are **ID documents**. They usually belong to the Personal player, but any player may hold one. Coin-Op keeps only:
+
+- the encrypted file, uploaded by hand,
+- the type and a title,
+- an optional **holder** (free text such as "Owner", 60 characters at most),
+- the expiry date.
+
+**There is no field for the ID number anywhere**: not in the API, the stored document, the page, a packet, an export or the audit log. Nothing reads the file (no OCR, no AI). To keep the number out of the free text too:
+
+- A title or holder that looks like it holds an ID number is refused (400) with a message saying to leave the number out. That means a run of 6 or more digits (spaces, dots or dashes between them count, so `123 45 6789` does), or 1 to 3 letters right before 5 or more digits (`D1234567`, `X-12345`). Dates such as `2027-06-30` or `6/30/2027` are fine.
+- Without a title, an ID document takes its file's name, unless that name looks like it holds the number; then it is named by its type ("Passport"). A file name that looks like it holds the number is not kept either: the file is stored and downloaded as `passport.pdf`, `drivers-license.jpg` and so on.
+- The holder is only for ID documents; other types get 400 if one is sent.
+
+Extra protection:
+
+- **Not a power-up.** Pinning one gets 409, and the page offers no Pin for it.
+- **Not in a vendor packet.** Saving a packet with one gets 400, and the picker leaves them out. If a packet listed one before this rule, it is left out when the packet goes out, with a warning (`IdDocument`).
+- **Share links need a yes and last 24 hours.** `POST /api/documents/vault/{id}/links` for an ID document needs `"shareIdDocument": true` in the body, or it gets 409. The link lasts 24 hours (`days` may be left out or 1; more is 400). On the page, tick **Yes, share this ID** first; the yes counts for one link.
+
+Every document response carries `isIdDocument` and `holderLabel`. The upload takes `holderLabel` as a form field.
+
 API: `GET/POST /api/documents/vault`, `GET/DELETE /api/documents/vault/{id}`, `POST /api/documents/vault/{id}/versions`, `GET /api/documents/vault/{id}/file[?version=n]`. All of them take `?entityId=`. The file is always sent as a download (`Content-Disposition: attachment`) with the stored content type, `nosniff` and `no-store`.
 
 ## Share links
@@ -21,7 +44,7 @@ The owner can make a **share link** for a document from its **Details** panel. W
 - The download is an attachment with `nosniff`, `no-store`, `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex`. The token is kept out of the request's trace.
 - **A link only works where the app can be reached.** Today Coin-Op runs on this computer only, so a link opens on this computer and nowhere else. Sending it to someone elsewhere won't work until the app is hosted.
 
-API: `POST /api/documents/vault/{id}/links` (body `{ "version": null, "days": 7 }`, both optional) returns the link and its `url`. `GET /api/documents/vault/{id}/links` lists them, and `DELETE /api/documents/vault/{id}/links/{linkId}` revokes one. All of these take `?entityId=`. The link itself is `GET /api/documents/shared/{token}`.
+API: `POST /api/documents/vault/{id}/links` (body `{ "version": null, "days": 7 }`, both optional; an ID document also needs `"shareIdDocument": true`, see above) returns the link and its `url`. `GET /api/documents/vault/{id}/links` lists them, and `DELETE /api/documents/vault/{id}/links/{linkId}` revokes one. All of these take `?entityId=`. The link itself is `GET /api/documents/shared/{token}`.
 
 ## Audit log
 

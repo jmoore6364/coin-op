@@ -33,6 +33,8 @@ export const VAULT_TYPES: readonly VaultDocumentType[] = [
   'License',
   'Passport',
   'DriversLicense',
+  'StateId',
+  'GovernmentId',
   'Other',
 ];
 
@@ -46,8 +48,41 @@ export const TYPE_LABEL: Record<VaultDocumentType, string> = {
   License: 'License',
   Passport: 'Passport',
   DriversLicense: "Driver's license",
+  StateId: 'State ID',
+  GovernmentId: 'Other government ID',
   Other: 'Other',
 };
+
+// Personal ID documents (#30). Only the file, its title, an optional holder and the expiry date are kept: never the ID number.
+// The API checks all of this again; these only say so before an upload or a link is wasted.
+
+const ID_TYPES: ReadonlySet<VaultDocumentType> = new Set<VaultDocumentType>(['Passport', 'DriversLicense', 'StateId', 'GovernmentId']);
+
+/** Whether documents of this type are personal ID documents (same list as the API). */
+export function isIdType(type: VaultDocumentType | '' | null | undefined): boolean {
+  return !!type && ID_TYPES.has(type);
+}
+
+/** Same limits as the API: an ID document's link lasts 24 hours (1 day), and a holder 60 characters. */
+export const ID_LINK_HOURS = 24;
+export const MAX_HOLDER = 60;
+
+export const ID_NUMBER_IN_TITLE = 'Leave the ID number out of the title. Coin-Op keeps only the file and its expiry date, never the number.';
+export const ID_NUMBER_IN_HOLDER = 'Leave the ID number out of the holder. A name or a word like Owner is enough.';
+
+const DATE = /\b(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}[-./]\d{1,2}[-./]\d{2,4})\b/g;
+const DIGIT_RUN = /\d(?:[\s.\-]?\d){5,}/;
+const LETTERED_NUMBER = /(?<![A-Za-z])[A-Za-z]{1,3}[\s\-]?\d{5,}/;
+
+/**
+ * Whether the text looks like it holds an ID number, by the API's rule: 6 or more digits in a run (spaces, dots or dashes
+ * between them included), or 1 to 3 letters right before 5 or more digits. Dates are left out first.
+ */
+export function looksLikeIdNumber(text: string | null | undefined): boolean {
+  if (!text?.trim()) return false;
+  const withoutDates = text.replace(DATE, ' ');
+  return DIGIT_RUN.test(withoutDates) || LETTERED_NUMBER.test(withoutDates);
+}
 
 const KIND: Record<string, string> = {
   'application/pdf': 'PDF',

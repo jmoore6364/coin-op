@@ -60,7 +60,7 @@ public sealed partial class DocumentsModule
 
         vault.MapPost("/", async Task<Results<Created<VaultDocumentResponse>, ValidationProblem, ProblemHttpResult>> (
             Guid entityId, IFormFile? file, [FromForm] VaultDocumentType? type, [FromForm] string? title, [FromForm] DateOnly? expiresOn,
-            ICurrentUser user, IVaultStore store, IFileStore files, VaultKeyRing keys, TimeProvider clock, CancellationToken ct) =>
+            [FromForm] string? holderLabel, ICurrentUser user, IVaultStore store, IFileStore files, VaultKeyRing keys, TimeProvider clock, CancellationToken ct) =>
         {
             if (!user.CanAccess(new EntityId(entityId))) return NotYourPlayer();
 
@@ -69,17 +69,22 @@ public sealed partial class DocumentsModule
             if (type is not { } kind || !Enum.IsDefined(kind)) errors["type"] = ["Choose a document type."];
             if (title?.Trim().Length > MaxTitleLength) errors["title"] = [$"Keep the title to {MaxTitleLength} characters."];
             CheckExpiry(expiresOn, errors);
+            // ID documents (#30): the number stays out of the title and the holder; only the file and the expiry date are kept.
+            if (type is { } chosen && Enum.IsDefined(chosen))
+                foreach (var (field, problem) in VaultIdDocuments.CheckLabels(chosen, title, holderLabel)) errors.TryAdd(field, problem);
             if (errors.Count > 0 || contentType is null) return TypedResults.ValidationProblem(errors);
 
             var tenant = user.TenantId.Value;
-            var name = VaultFiles.CleanName(file!.FileName);
+            var docType = type!.Value;
+            var name = KeptFileName(docType, file!.FileName);
             var now = clock.GetUtcNow();
             var document = new VaultDocument
             {
                 Id = Guid.CreateVersion7(),
                 EntityId = entityId,
-                Type = type!.Value,
-                Title = VaultFiles.TitleOr(title, name),
+                Type = docType,
+                Title = TitleFor(docType, title, file.FileName),
+                HolderLabel = VaultIdDocuments.IsIdDocument(docType) ? VaultIdDocuments.CleanHolder(holderLabel) : null,
                 ExpiresOn = expiresOn,
                 CreatedAt = now,
             };
@@ -132,7 +137,7 @@ public sealed partial class DocumentsModule
             CheckExpiry(expiresOn, errors);
             if (errors.Count > 0 || contentType is null) return TypedResults.ValidationProblem(errors);
 
-            var name = VaultFiles.CleanName(file!.FileName);
+            var name = KeptFileName(document.Type, file!.FileName);
             var now = clock.GetUtcNow();
             var version = await StoreVersion(files, keys, user.TenantId, document, document.Current.Number + 1, file, name, contentType, now, ct);
             document.Versions.Add(version);
@@ -287,6 +292,25 @@ public sealed partial class DocumentsModule
         return contentType;
     }
 
+    /// <summary>The file name to keep: cleaned, and for an ID document (#30) never one that looks like it holds the number.</summary>
+    private static string KeptFileName(VaultDocumentType type, string? fileName)
+    {
+        var name = VaultFiles.CleanName(fileName);
+        return VaultIdDocuments.IsIdDocument(type) ? VaultIdDocuments.SafeFileName(type, name) : name;
+    }
+
+    /// <summary>
+    /// The title given, or else the file's name. For an ID document whose file name looks like it holds the number (#30), the
+    /// type's name instead.
+    /// </summary>
+    private static string TitleFor(VaultDocumentType type, string? title, string? uploadedName)
+    {
+        var name = VaultFiles.CleanName(uploadedName);
+        return VaultIdDocuments.IsIdDocument(type) && string.IsNullOrWhiteSpace(title) && VaultIdDocuments.LooksLikeIdNumber(Path.GetFileNameWithoutExtension(name))
+            ? VaultIdDocuments.DefaultTitle(type)
+            : VaultFiles.TitleOr(title, name);
+    }
+
     private static void CheckExpiry(DateOnly? expiresOn, Dictionary<string, string[]> errors)
     {
         if (expiresOn is { } date && (date < EarliestExpiry || date > LatestExpiry))
@@ -338,6 +362,10 @@ public enum VaultDocumentType
     License,
     Passport,
     DriversLicense,
+    /// <summary>A state ID card (#30).</summary>
+    StateId,
+    /// <summary>Any other government-issued ID (#30).</summary>
+    GovernmentId,
     Other,
 }
 
@@ -349,6 +377,8 @@ public sealed class VaultDocument : ITenanted
     public Guid EntityId { get; set; }
     public VaultDocumentType Type { get; set; }
     public string Title { get; set; } = "";
+    /// <summary>Whose ID it is, for ID documents (#30): free text such as "Owner". Never the ID number, which is not kept anywhere.</summary>
+    public string? HolderLabel { get; set; }
     /// <summary>When the document runs out (a certificate of insurance, a license, a passport), if it does.</summary>
     public DateOnly? ExpiresOn { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
@@ -399,7 +429,9 @@ public sealed record VaultDocumentResponse(
     List<VaultVersionResponse> Versions,
     int? PowerUpPosition,
     VaultExpiryState Expiry,
-    int? DaysToExpiry)
+    int? DaysToExpiry,
+    bool IsIdDocument,
+    string? HolderLabel)
 {
     /// <param name="today">For <see cref="Expiry"/> and <see cref="DaysToExpiry"/> (#29).</param>
     public static VaultDocumentResponse From(VaultDocument d, DateOnly today)
@@ -410,9 +442,12 @@ public sealed record VaultDocumentResponse(
             d.Versions.OrderByDescending(v => v.Number)
                 .Select(v => new VaultVersionResponse(v.Number, v.FileName, v.ContentType, v.Length, v.UploadedAt, UrlOf(d, v.Number)))
                 .ToList(),
-            d.PowerUpPosition,
+            // An ID document is never a power-up (#30), even one pinned before that rule.
+            VaultIdDocuments.IsIdDocument(d.Type) ? null : d.PowerUpPosition,
             VaultExpiry.StateOf(d.ExpiresOn, today),
-            VaultExpiry.DaysLeft(d.ExpiresOn, today));
+            VaultExpiry.DaysLeft(d.ExpiresOn, today),
+            VaultIdDocuments.IsIdDocument(d.Type),
+            d.HolderLabel);
     }
 
     private static string UrlOf(VaultDocument d, int? version) =>

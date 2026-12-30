@@ -56,6 +56,9 @@
         <button type="submit" class="btn btn-primary" [disabled]="busy()">{{ busy() ? 'SAVING…' : 'SAVE PACKET' }}</button>
         <button type="button" class="btn" (click)="closeEditor()">Cancel</button>
       </div>
+      @if (hasIdDocuments()) {
+        <p class="text-[12px] text-ink3 mt-2 mb-0" data-testid="packet-id-note">ID documents (passports, licenses, state IDs) never go in a packet, so they are not listed.</p>
+      }
       @if (formError(); as err) {
         <p role="alert" class="pill pill-crit mt-3 mb-0">{{ err }}</p>
       }

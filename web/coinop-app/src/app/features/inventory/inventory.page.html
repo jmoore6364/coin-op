@@ -27,6 +27,12 @@
         <span>Expires on (optional)</span>
         <input type="date" formControlName="expiresOn" />
       </label>
+      @if (pickingId()) {
+        <label class="field">
+          <span>Holder (optional)</span>
+          <input formControlName="holderLabel" autocomplete="off" [attr.maxlength]="maxHolder" placeholder="Owner" />
+        </label>
+      }
       <label class="field">
         <span>File</span>
         <input
@@ -39,6 +45,12 @@
         />
       </label>
     </div>
+    @if (pickingId()) {
+      <p class="text-[13px] text-ink2 mt-3 mb-0" data-testid="vault-id-note">
+        ID document: only the file, its title, the holder and the expiry date are kept. Coin-Op never reads the file or stores the
+        ID number, so leave the number out of the title. ID documents can't be pinned or go in a packet, and a share link lasts 24 hours.
+      </p>
+    }
     <div class="flex flex-wrap items-center gap-2 mt-3">
       <button type="submit" class="btn btn-primary" [disabled]="!session.activeEntity() || uploading()">
         {{ uploading() ? 'UPLOADING…' : 'UPLOAD' }}
@@ -147,7 +159,13 @@
               @if (d.powerUpPosition != null) {
                 <span class="pill pill-good mr-1" data-testid="vault-power-up">{{ session.arcadeMode() ? 'power-up' : 'pinned' }}</span>
               }
+              @if (d.isIdDocument) {
+                <span class="pill pill-idle mr-1" data-testid="vault-id">ID</span>
+              }
               <span data-testid="vault-title">{{ d.title }}</span>
+              @if (d.holderLabel) {
+                <span class="block text-[12px] text-ink3 font-normal truncate" data-testid="vault-holder">Holder: {{ d.holderLabel }}</span>
+              }
             </td>
             <td class="px-2 py-2.5 border-b border-line truncate" data-testid="vault-type">{{ typeLabel[d.type] }}</td>
             <td class="px-2 py-2.5 border-b border-line whitespace-nowrap" data-testid="vault-expiry">
@@ -184,15 +202,17 @@
                     Versions
                   </button>
                 }
-                <button
-                  type="button"
-                  class="btn ml-1"
-                  [disabled]="busy()"
-                  (click)="togglePowerUp(d)"
-                  [attr.aria-label]="(d.powerUpPosition == null ? 'Pin ' : 'Unpin ') + d.title"
-                >
-                  {{ d.powerUpPosition == null ? 'Pin' : 'Unpin' }}
-                </button>
+                @if (!d.isIdDocument) {
+                  <button
+                    type="button"
+                    class="btn ml-1"
+                    [disabled]="busy()"
+                    (click)="togglePowerUp(d)"
+                    [attr.aria-label]="(d.powerUpPosition == null ? 'Pin ' : 'Unpin ') + d.title"
+                  >
+                    {{ d.powerUpPosition == null ? 'Pin' : 'Unpin' }}
+                  </button>
+                }
                 <button
                   type="button"
                   class="btn ml-1"
@@ -281,10 +301,22 @@
                           }
                         </select>
                       </label>
-                      <label class="field w-28">
-                        <span>Lasts (days)</span>
-                        <input type="number" min="1" [max]="maxLinkDays" step="1" [value]="linkDays() ?? ''" (input)="setLinkDays($any($event.target).value)" />
-                      </label>
+                      @if (d.isIdDocument) {
+                        <label class="flex items-center gap-2 text-[13px] pb-2">
+                          <input
+                            type="checkbox"
+                            [checked]="shareIdConfirmed()"
+                            (change)="shareIdConfirmed.set($any($event.target).checked)"
+                            data-testid="vault-share-id-confirm"
+                          />
+                          <span>Yes, share this ID. The link lasts {{ idLinkHours }} hours.</span>
+                        </label>
+                      } @else {
+                        <label class="field w-28">
+                          <span>Lasts (days)</span>
+                          <input type="number" min="1" [max]="maxLinkDays" step="1" [value]="linkDays() ?? ''" (input)="setLinkDays($any($event.target).value)" />
+                        </label>
+                      }
                       <button type="submit" class="btn btn-primary" [disabled]="busy()">CREATE LINK</button>
                     </form>
                     @if (newLinkUrl(); as url) {

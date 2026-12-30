@@ -3,5 +3,6 @@
 
 export interface CreateVaultShareLinkRequest {
   days: (number | null);
+  shareIdDocument?: (boolean | null);
   version: (number | null);
 }

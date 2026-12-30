@@ -30,6 +30,9 @@ import {
   powerUpsOf,
   precheckDocument,
   precheckLinkDays,
+  ID_NUMBER_IN_TITLE,
+  isIdType,
+  looksLikeIdNumber,
   shareUrl,
   TYPE_LABEL,
   VAULT_TYPES,
@@ -58,6 +61,23 @@ describe('inventory helpers (#25)', () => {
     expect(precheckDocument({ size: MAX_VAULT_BYTES })).toBeNull();
   });
 
+});
+
+describe('ID document helpers (#30)', () => {
+  it('knows the ID types and labels the new ones', () => {
+    expect(['Passport', 'DriversLicense', 'StateId', 'GovernmentId'].every((t) => isIdType(t as never))).toBe(true);
+    expect(isIdType('License')).toBe(false);
+    expect(isIdType('W9')).toBe(false);
+    expect(isIdType('')).toBe(false);
+    expect(TYPE_LABEL.StateId).toBe('State ID');
+    expect(TYPE_LABEL.GovernmentId).toBe('Other government ID');
+  });
+
+  it('spots titles that look like they hold an ID number, but not dates', () => {
+    for (const t of ['Passport 123456789', 'License 123-456-789', 'ID 123 45 6789', 'D1234567', 'Passport AB 12345']) expect(looksLikeIdNumber(t)).toBe(true);
+    for (const t of ['Passport', "Owner's passport", 'Passport 2027', 'Renewed 2027-06-30', 'State ID 6/30/2027', 'Owner 12345', '', null])
+      expect(looksLikeIdNumber(t)).toBe(false);
+  });
 });
 
 describe('expiring item helpers (#29)', () => {
@@ -145,7 +165,14 @@ function doc(entityId: string, id: string, title: string, version = 1, powerUpPo
     powerUpPosition,
     expiry: 'None',
     daysToExpiry: null,
+    isIdDocument: false,
+    holderLabel: null,
   };
+}
+
+/** A personal ID document (#30): a passport unless another ID type is given. */
+function idDoc(entityId: string, id: string, title: string, holderLabel: string | null = 'Owner'): VaultDocumentResponse {
+  return { ...doc(entityId, id, title), type: 'Passport', isIdDocument: true, holderLabel };
 }
 
 describe('InventoryPage', () => {
@@ -747,5 +774,122 @@ describe('InventoryPage expiring items (#29)', () => {
     expect(expiries).toEqual([{ id: 'd2', entityId: 'b', body: { expiresOn: null } }]);
     expect(row(el, 'Acme license').querySelector('[data-testid="vault-expiry"]')?.textContent?.trim()).toBe('—');
     expect(el.querySelector('[data-testid="vault-expiry-tally"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('1 expiring, 0 expired');
+  });
+});
+
+describe('InventoryPage ID documents (#30)', () => {
+  let api: FakeApi;
+  let session: SessionStore;
+
+  beforeEach(async () => {
+    localStorage.clear();
+    api = new FakeApi()
+      .on(listVaultDocuments, () => [idDoc('p', 'd1', 'Passport'), doc('p', 'd2', 'Sample W-9')])
+      .on(listVaultShareLinks, () => [])
+      .on(listVaultAudit, () => []);
+    await TestBed.configureTestingModule({
+      imports: [InventoryPage],
+      providers: [{ provide: Api, useValue: api }],
+    }).compileComponents();
+    session = TestBed.inject(SessionStore);
+    session.me.set({ displayName: 'Owner', tenantId: 't', entities: [BUSINESS, PERSONAL] });
+    session.selectPlayer(PERSONAL.id);
+  });
+
+  async function render() {
+    const fixture = TestBed.createComponent(InventoryPage);
+    fixture.detectChanges();
+    await settle();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  async function step(fixture: { detectChanges(): void }) {
+    await settle();
+    fixture.detectChanges();
+  }
+
+  function fill(el: HTMLElement, name: string, value: string) {
+    const input = el.querySelector(`[formcontrolname="${name}"]`) as HTMLInputElement | HTMLSelectElement;
+    input.value = value;
+    input.dispatchEvent(new Event(input instanceof HTMLSelectElement ? 'change' : 'input'));
+  }
+
+  it('shows the note and the holder only for ID types, and refuses a number in the title', async () => {
+    const uploads: unknown[] = [];
+    api.on(uploadVaultDocument, (p) => {
+      uploads.push(p);
+      return idDoc('p', 'd9', 'Owner passport');
+    });
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-testid="vault-id-note"]')).toBeNull();
+
+    fill(el, 'type', 'W9');
+    await step(fixture);
+    expect(el.querySelector('[data-testid="vault-id-note"]')).toBeNull();
+    expect(el.querySelector('[formcontrolname="holderLabel"]')).toBeNull();
+
+    fill(el, 'type', 'Passport');
+    await step(fixture);
+    expect(el.querySelector('[data-testid="vault-id-note"]')?.textContent).toContain('only the file, its title, the holder and the expiry date are kept');
+
+    fill(el, 'title', 'Passport 123456789');
+    fill(el, 'holderLabel', 'Owner');
+    const file = new File(['%PDF-1.7'], 'scan.pdf', { type: 'application/pdf' });
+    const input = el.querySelector('input[aria-label="Choose a document file"]') as HTMLInputElement;
+    Object.defineProperty(input, 'files', { value: [file] });
+    input.dispatchEvent(new Event('change'));
+    const submit = el.querySelector('form[aria-label="Upload a document"] button[type="submit"]') as HTMLButtonElement;
+    submit.click();
+    await step(fixture);
+    expect(el.querySelector('form[aria-label="Upload a document"] [role="alert"]')?.textContent?.trim()).toBe(ID_NUMBER_IN_TITLE);
+    expect(uploads.length).toBe(0);
+
+    fill(el, 'title', 'Owner passport');
+    submit.click();
+    await step(fixture);
+    expect(uploads).toEqual([{ entityId: 'p', body: { file, type: 'Passport', title: 'Owner passport', holderLabel: 'Owner' } }]);
+  });
+
+  it('marks ID documents, shows the holder and offers no pin for them', async () => {
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(el.querySelectorAll('[data-testid="vault-id"]').length).toBe(1);
+    expect(el.querySelector('[data-testid="vault-holder"]')?.textContent?.trim()).toBe('Holder: Owner');
+    expect(el.querySelector('button[aria-label="Pin Passport"]')).toBeNull();
+    expect(el.querySelector('button[aria-label="Pin Sample W-9"]')).not.toBeNull();
+  });
+
+  it('shares an ID document only after "Yes, share this ID", for 24 hours', async () => {
+    const creates: unknown[] = [];
+    api.on(createVaultShareLink, (p) => {
+      creates.push(p);
+      return { link: link('l9'), url: '/api/documents/shared/tok_en-id' };
+    });
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('button[aria-label="Details of Passport"]') as HTMLButtonElement).click();
+    await step(fixture);
+
+    const form = el.querySelector('form[aria-label="Share Passport"]')!;
+    expect(form.querySelector('input[type="number"]')).toBeNull();
+    expect(form.textContent).toContain('24 hours');
+    (form.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+    await step(fixture);
+    expect(el.querySelector('section[aria-label="Details of Passport"] [role="alert"]')?.textContent).toContain('Yes, share this ID');
+    expect(creates.length).toBe(0);
+
+    const yes = form.querySelector('[data-testid="vault-share-id-confirm"]') as HTMLInputElement;
+    yes.checked = true;
+    yes.dispatchEvent(new Event('change'));
+    await step(fixture);
+    (form.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+    await step(fixture);
+    expect(creates).toEqual([{ id: 'd1', entityId: 'p', body: { version: null, days: 1, shareIdDocument: true } }]);
+    expect((el.querySelector('[data-testid="vault-link-url"]') as HTMLInputElement).value).toContain('/api/documents/shared/tok_en-id');
+    // The yes is for one link: the next one asks again.
+    expect((el.querySelector('[data-testid="vault-share-id-confirm"]') as HTMLInputElement).checked).toBe(false);
   });
 });

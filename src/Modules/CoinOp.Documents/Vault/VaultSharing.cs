@@ -42,6 +42,16 @@ public static class VaultShareRules
         { } n => (n, null),
     };
 
+    /// <summary>
+    /// An ID document's link lifetime (#30): <see cref="VaultIdDocuments.MaxLinkHours"/> hours, which is 1 day. Null means that
+    /// day; anything longer is an error.
+    /// </summary>
+    public static (int Days, string? Error) IdLifetime(int? days) => days switch
+    {
+        null or 1 => (1, null),
+        _ => (0, $"A link to an ID document lasts {VaultIdDocuments.MaxLinkHours} hours (1 day) at most."),
+    };
+
     /// <summary>Revoked wins over expired; a link stops working at the moment it expires.</summary>
     public static VaultShareLinkState StateOf(DateTimeOffset expiresAt, DateTimeOffset? revokedAt, DateTimeOffset now) =>
         revokedAt is not null ? VaultShareLinkState.Revoked

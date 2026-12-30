@@ -39,11 +39,11 @@ describe('packet helpers (#28)', () => {
   });
 });
 
-function doc(id: string, title: string): VaultDocumentResponse {
+function doc(id: string, title: string, type: VaultDocumentResponse['type'] = 'W9'): VaultDocumentResponse {
   return {
     id,
     entityId: 'b',
-    type: 'W9',
+    type,
     title,
     expiresOn: null,
     createdAt: '2026-12-20T10:00:00Z',
@@ -57,6 +57,8 @@ function doc(id: string, title: string): VaultDocumentResponse {
     powerUpPosition: null,
     expiry: 'None',
     daysToExpiry: null,
+    isIdDocument: type === 'Passport' || type === 'DriversLicense' || type === 'StateId' || type === 'GovernmentId',
+    holderLabel: null,
   };
 }
 
@@ -171,6 +173,19 @@ describe('PacketsPanel', () => {
     expect(saves).toEqual([{ entityId: 'b', body: { name: 'Sample Client vendor packet', recipientLabel: null, documentIds: ['d3', 'd1'] } }]);
     expect(names(root)).toEqual(['Sample Client vendor packet']);
     expect(root.querySelector('form')).toBeNull();
+  });
+
+  it('never offers an ID document for a packet (#30)', async () => {
+    const fixture = await render('b', [doc('d1', 'Sample W-9'), doc('d4', 'Passport', 'Passport'), doc('d5', "Driver's license", 'DriversLicense')]);
+    await answer(fixture, 'b', []);
+    const root = el(fixture);
+
+    byText(root, 'New packet').click();
+    fixture.detectChanges();
+    const add = root.querySelector('select[aria-label="Add a document to the packet"]') as HTMLSelectElement;
+    const offered = Array.from(add.querySelectorAll('option')).map((o) => o.value).filter((v) => v);
+    expect(offered).toEqual(['d1']);
+    expect(root.querySelector('[data-testid="packet-id-note"]')?.textContent).toContain('ID documents');
   });
 
   it('edits a packet: the form starts from it and the change is sent', async () => {

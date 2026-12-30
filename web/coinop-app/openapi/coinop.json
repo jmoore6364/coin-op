@@ -2770,6 +2770,14 @@
                         "format": "date"
                       }
                     }
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "holderLabel": {
+                        "type": "string"
+                      }
+                    }
                   }
                 ]
               }
@@ -4424,6 +4432,12 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "shareIdDocument": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -6096,7 +6110,9 @@
           "versions",
           "powerUpPosition",
           "expiry",
-          "daysToExpiry"
+          "daysToExpiry",
+          "isIdDocument",
+          "holderLabel"
         ],
         "type": "object",
         "properties": {
@@ -6168,6 +6184,15 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "isIdDocument": {
+            "type": "boolean"
+          },
+          "holderLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -6182,6 +6207,8 @@
           "License",
           "Passport",
           "DriversLicense",
+          "StateId",
+          "GovernmentId",
           "Other"
         ]
       },
@@ -6299,7 +6326,8 @@
           "Ready",
           "Expired",
           "Deleted",
-          "Missing"
+          "Missing",
+          "IdDocument"
         ]
       },
       "VaultPacketLinkCreatedResponse": {

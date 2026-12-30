@@ -1,4 +1,5 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Api } from '../../api/api';
 import { createVaultShareLink } from '../../api/fn/documents/create-vault-share-link';
@@ -31,7 +32,13 @@ import {
   expiryLabel,
   expiryPill,
   fileKind,
+  ID_LINK_HOURS,
+  ID_NUMBER_IN_HOLDER,
+  ID_NUMBER_IN_TITLE,
+  isIdType,
   LINK_STATE_LABEL,
+  looksLikeIdNumber,
+  MAX_HOLDER,
   linkStatePill,
   MAX_LINK_DAYS,
   MAX_POWER_UPS,
@@ -90,7 +97,15 @@ export class InventoryPage {
     type: ['' as VaultDocumentType | '', Validators.required],
     title: ['', Validators.maxLength(120)],
     expiresOn: [''],
+    holderLabel: ['', Validators.maxLength(MAX_HOLDER)],
   });
+  /** ID documents (#30): whether the type picked is one, for the note and the holder field. */
+  private readonly pickedType = toSignal(this.form.controls.type.valueChanges, { initialValue: this.form.controls.type.value });
+  protected readonly pickingId = computed(() => isIdType(this.pickedType()));
+  protected readonly maxHolder = MAX_HOLDER;
+  protected readonly idLinkHours = ID_LINK_HOURS;
+  /** The explicit "yes, share this ID" a link to an ID document needs. */
+  protected readonly shareIdConfirmed = signal(false);
   /** The file picked for a new document. */
   protected readonly file = signal<File | null>(null);
   protected readonly uploading = signal(false);
@@ -186,8 +201,19 @@ export class InventoryPage {
     if (!entity || this.uploading()) return;
     this.uploaded.set(null);
     this.form.markAllAsTouched();
-    const { type, title, expiresOn } = this.form.getRawValue();
-    const problem = !type ? 'Choose a document type.' : this.form.controls.title.invalid ? 'Keep the title to 120 characters.' : precheckDocument(this.file());
+    const { type, title, expiresOn, holderLabel } = this.form.getRawValue();
+    const isId = isIdType(type);
+    const problem = !type
+      ? 'Choose a document type.'
+      : this.form.controls.title.invalid
+        ? 'Keep the title to 120 characters.'
+        : isId && looksLikeIdNumber(title)
+          ? ID_NUMBER_IN_TITLE
+          : isId && holderLabel.trim().length > MAX_HOLDER
+            ? `Keep the holder to ${MAX_HOLDER} characters.`
+            : isId && looksLikeIdNumber(holderLabel)
+              ? ID_NUMBER_IN_HOLDER
+              : precheckDocument(this.file());
     if (problem) {
       this.uploadError.set(problem);
       return;
@@ -198,10 +224,16 @@ export class InventoryPage {
     try {
       const saved = await this.api.invoke(uploadVaultDocument, {
         entityId: entity.id,
-        body: { file: this.file()!, type: type as VaultDocumentType, title: title.trim() || undefined, expiresOn: expiresOn || undefined },
+        body: {
+          file: this.file()!,
+          type: type as VaultDocumentType,
+          title: title.trim() || undefined,
+          expiresOn: expiresOn || undefined,
+          holderLabel: (isId && holderLabel.trim()) || undefined,
+        },
       });
       this.uploaded.set(saved.title);
-      this.form.reset({ type: '', title: '', expiresOn: '' });
+      this.form.reset({ type: '', title: '', expiresOn: '', holderLabel: '' });
       this.file.set(null);
       fileInput.value = '';
     } catch (e) {
@@ -324,6 +356,7 @@ export class InventoryPage {
     this.detailsError.set(null);
     this.linkVersion.set('');
     this.linkDays.set(DEFAULT_LINK_DAYS);
+    this.shareIdConfirmed.set(false);
     this.newLinkUrl.set(null);
     this.copied.set(false);
     this.linkError.set(null);
@@ -361,7 +394,12 @@ export class InventoryPage {
 
   /** Makes a share link and shows its address once. */
   protected async createLink(d: VaultDocumentResponse): Promise<void> {
-    const problem = precheckLinkDays(this.linkDays());
+    // An ID document (#30): only on an explicit yes, and for 24 hours (1 day).
+    const problem = d.isIdDocument
+      ? this.shareIdConfirmed()
+        ? null
+        : 'Tick "Yes, share this ID" first: it is an ID document.'
+      : precheckLinkDays(this.linkDays());
     if (problem) {
       this.linkError.set(problem);
       return;
@@ -376,9 +414,10 @@ export class InventoryPage {
       const created = await this.api.invoke(createVaultShareLink, {
         id: d.id,
         entityId: d.entityId,
-        body: { version, days: this.linkDays() },
+        body: d.isIdDocument ? { version, days: 1, shareIdDocument: true } : { version, days: this.linkDays() },
       });
       if (this.detailsFor() !== d.id) return;
+      this.shareIdConfirmed.set(false);
       this.newLinkUrl.set(shareUrl(window.location.origin, created.url));
       void this.loadDetails(d);
     } catch (e) {

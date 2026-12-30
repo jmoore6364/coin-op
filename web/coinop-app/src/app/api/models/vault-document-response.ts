@@ -13,7 +13,9 @@ export interface VaultDocumentResponse {
   expiry: VaultExpiryState;
   fileName: string;
   fileUrl: string;
+  holderLabel: (string | null);
   id: string;
+  isIdDocument: boolean;
   length: number;
   powerUpPosition: (number | null);
   title: string;

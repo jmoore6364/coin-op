@@ -39,12 +39,14 @@ public static class VaultPackets
     /// <summary>
     /// The state of a listed document when the packet is put together. Unknown, another entity's or never uploaded is
     /// <see cref="VaultPacketItemStatus.Missing"/>; deleted is <see cref="VaultPacketItemStatus.Deleted"/> (both left out);
+    /// an ID document (#30) is <see cref="VaultPacketItemStatus.IdDocument"/> (left out: ID documents never go in a packet);
     /// past its expiry date is <see cref="VaultPacketItemStatus.Expired"/> (still included).
     /// </summary>
     public static VaultPacketItemStatus StatusOf(VaultDocument? document, Guid entityId, DateOnly today)
     {
         if (document is null || document.EntityId != entityId || document.Versions.Count == 0) return VaultPacketItemStatus.Missing;
         if (document.DeletedAt is not null) return VaultPacketItemStatus.Deleted;
+        if (VaultIdDocuments.IsIdDocument(document.Type)) return VaultPacketItemStatus.IdDocument;
         if (document.ExpiresOn is { } expires && expires < today) return VaultPacketItemStatus.Expired;
         return VaultPacketItemStatus.Ready;
     }
@@ -57,6 +59,7 @@ public static class VaultPackets
     {
         VaultPacketItemStatus.Missing => $"Document {position} is no longer in Inventory. It is left out.",
         VaultPacketItemStatus.Deleted => $"{title} (document {position}) was deleted. It is left out.",
+        VaultPacketItemStatus.IdDocument => $"{title} (document {position}) is an ID document. ID documents never go in a packet, so it is left out.",
         VaultPacketItemStatus.Expired => $"{title} (document {position}) expired on {expiresOn:yyyy-MM-dd}. It goes in as it is.",
         _ => null,
     };
@@ -125,4 +128,6 @@ public enum VaultPacketItemStatus
     Deleted,
     /// <summary>Not (or no longer) one of the entity's documents: left out, with a warning.</summary>
     Missing,
+    /// <summary>An ID document (#30): never goes in a packet, so it is left out, with a warning.</summary>
+    IdDocument,
 }

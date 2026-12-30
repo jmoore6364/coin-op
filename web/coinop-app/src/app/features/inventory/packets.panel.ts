@@ -78,11 +78,13 @@ export class PacketsPanel {
   download: (url: string) => void = startDownload;
 
   protected readonly titles = computed(() => new Map(this.documents().map((d) => [d.id, d.title])));
-  /** Documents not yet in the template being edited, for the "Add" picker. */
+  /** Documents not yet in the template being edited, for the "Add" picker. ID documents (#30) never go in a packet. */
   protected readonly addable = computed(() => {
     const chosen = new Set(this.chosen());
-    return this.documents().filter((d) => !chosen.has(d.id));
+    return this.documents().filter((d) => !chosen.has(d.id) && !d.isIdDocument);
   });
+  /** Whether the player has ID documents, which the picker leaves out. */
+  protected readonly hasIdDocuments = computed(() => this.documents().some((d) => d.isIdDocument));
 
   constructor() {
     effect(() => {

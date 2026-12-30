@@ -305,7 +305,13 @@ public sealed partial class DocumentsModule
         {
             if (alreadyListed.Contains(ids[i])) continue;
             var document = found.GetValueOrDefault(ids[i]);
-            if (VaultPackets.StatusOf(document, entityId, DateOnly.MinValue) != VaultPacketItemStatus.Ready)
+            var status = VaultPackets.StatusOf(document, entityId, DateOnly.MinValue);
+            if (status == VaultPacketItemStatus.IdDocument)
+            {
+                errors["documentIds"] = [$"Document {i + 1} is an ID document. ID documents can't go in a vendor packet."];
+                break;
+            }
+            if (status != VaultPacketItemStatus.Ready)
             {
                 errors["documentIds"] = [$"Document {i + 1} is not one of this player's documents."];
                 break;

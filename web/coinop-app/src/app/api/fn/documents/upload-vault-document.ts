@@ -22,6 +22,8 @@ export interface UploadVaultDocument$Params {
 } & {
 'expiresOn'?: string;
 } & {
+'holderLabel'?: string;
+} & {
 }
 }
 

@@ -39,8 +39,14 @@ public sealed partial class DocumentsModule
             await using var session = store.LightweightSession(user.TenantId.Value);
             if (await LoadLive(session, id, entityId, ct) is not { } document) return TypedResults.NotFound();
 
+            // ID documents (#30) go out only on an explicit yes, and for a day at most.
+            var isId = VaultIdDocuments.IsIdDocument(document.Type);
+            if (isId && request?.ShareIdDocument != true)
+                return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict,
+                    title: "This is an ID document. Confirm that you want to share it (shareIdDocument: true).");
+
             var errors = new Dictionary<string, string[]>();
-            var (days, daysError) = VaultShareRules.Lifetime(request?.Days);
+            var (days, daysError) = isId ? VaultShareRules.IdLifetime(request?.Days) : VaultShareRules.Lifetime(request?.Days);
             if (daysError is not null) errors["days"] = [daysError];
             if (request?.Version is { } pinned && document.Versions.All(v => v.Number != pinned))
                 errors["version"] = ["That is not a version of this document."];
@@ -57,7 +63,7 @@ public sealed partial class DocumentsModule
                 TokenHash = VaultShareTokens.Hash(token),
                 CreatedAt = now,
                 CreatedBy = user.UserId,
-                ExpiresAt = now.AddDays(days),
+                ExpiresAt = isId ? now.AddHours(VaultIdDocuments.MaxLinkHours) : now.AddDays(days),
             };
             session.Insert(link);
             session.Insert(AuditEntry(document, VaultAuditAction.LinkCreated, user.UserId, now, link.Version, link.Id));
@@ -217,8 +223,11 @@ public sealed class VaultAuditEntry : ITenanted
     public Guid? PacketId { get; set; }
 }
 
-/// <summary>Both optional: the current version, for <see cref="VaultShareRules.DefaultDays"/> days.</summary>
-public sealed record CreateVaultShareLinkRequest(int? Version, int? Days);
+/// <summary>
+/// All optional: the current version, for <see cref="VaultShareRules.DefaultDays"/> days. An ID document's link (#30) needs
+/// <paramref name="ShareIdDocument"/> true (else 409) and lasts <see cref="VaultIdDocuments.MaxLinkHours"/> hours, so 1 day at most.
+/// </summary>
+public sealed record CreateVaultShareLinkRequest(int? Version, int? Days, bool? ShareIdDocument = null);
 
 /// <summary>The new link, with its URL: shown this once, as only the token's hash is kept.</summary>
 public sealed record VaultShareLinkCreatedResponse(VaultShareLinkResponse Link, string Url);
