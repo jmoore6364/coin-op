@@ -24,6 +24,12 @@ export type { CreateVaultShareLinkRequest } from './models/create-vault-share-li
 export type { CsvAmountStyle } from './models/csv-amount-style';
 export type { CsvMapping } from './models/csv-mapping';
 export type { CsvPreset } from './models/csv-preset';
+export type { DeadlineClosedResponse } from './models/deadline-closed-response';
+export type { DeadlineDetails } from './models/deadline-details';
+export type { DeadlineKind } from './models/deadline-kind';
+export type { DeadlineRecurrence } from './models/deadline-recurrence';
+export type { DeadlineResponse } from './models/deadline-response';
+export type { DeadlineStatus } from './models/deadline-status';
 export type { EntityResponse } from './models/entity-response';
 export type { HttpValidationProblemDetails } from './models/http-validation-problem-details';
 export type { IFormFile } from './models/i-form-file';

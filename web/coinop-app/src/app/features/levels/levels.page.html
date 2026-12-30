@@ -1,0 +1,140 @@
+<h2 class="page-title">{{ session.label(item).toUpperCase() }}</h2>
+<p class="text-ink2 mb-4">
+  Filings, renewals, client requirements and tasks{{ session.activeEntity() ? ' for ' + session.activeEntity()!.name : '' }}, soonest first.
+</p>
+
+<div class="flex gap-0 mb-5" role="group" aria-label="Which deadlines">
+  @for (s of statuses; track s; let first = $first) {
+    <button
+      type="button"
+      [class]="(first ? '' : '-ml-0.5 ') + 'btn aria-pressed:relative aria-pressed:z-10 aria-pressed:border-gold aria-pressed:text-gold'"
+      [attr.aria-pressed]="view() === s"
+      (click)="showView(s)"
+      [disabled]="!session.activeEntity()"
+    >
+      {{ s }}
+    </button>
+  }
+</div>
+
+<div class="flex flex-wrap items-center gap-6 mb-5 text-[13px] text-ink2" aria-label="Deadline counts">
+  <span>{{ view() }} <b class="font-pixel text-xs text-ink ml-1.5" data-testid="deadline-count">{{ loading() ? '…' : deadlines().length }}</b></span>
+  @if (view() === 'Open') {
+    <span>
+      Overdue
+      <b class="font-pixel text-xs ml-1.5" [class.text-pink]="overdue() > 0" [class.text-ink]="overdue() === 0" data-testid="overdue-count">{{ loading() ? '…' : overdue() }}</b>
+    </span>
+  }
+  <span class="flex-1"></span>
+  <button type="button" class="btn btn-primary" (click)="startAdd()" [disabled]="!session.activeEntity()">
+    {{ session.arcadeMode() ? '+ NEW LEVEL' : '+ ADD' }}
+  </button>
+</div>
+
+@if (error(); as err) {
+  <p role="alert" class="pill pill-crit mb-4">{{ err }}</p>
+}
+<p role="status" class="text-sm text-ink2 mb-4 min-h-5" data-testid="levels-notice">{{ notice() ?? '' }}</p>
+
+@if (editing()) {
+  <form class="card mb-4 max-w-3xl" [formGroup]="form" (ngSubmit)="save()" aria-labelledby="deadline-form-h" novalidate>
+    <h3 id="deadline-form-h" class="m-0 mb-3 text-base font-bold">{{ editing() === 'new' ? 'Add a deadline' : 'Edit deadline' }}</h3>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <label class="field sm:col-span-2">
+        <span>Title</span>
+        <input formControlName="title" autocomplete="off" maxlength="120" [attr.aria-invalid]="invalid('title')" />
+      </label>
+      <label class="field">
+        <span>Kind</span>
+        <select formControlName="kind">
+          @for (k of kinds; track k) { <option [value]="k">{{ kindLabel[k] }}</option> }
+        </select>
+      </label>
+      <label class="field">
+        <span>Due</span>
+        <input type="date" formControlName="dueDate" [attr.aria-invalid]="invalid('dueDate')" />
+      </label>
+      <label class="field">
+        <span>Repeats</span>
+        <select formControlName="recurrence">
+          @for (r of recurrences; track r) { <option [value]="r">{{ recurrenceLabel[r] }}</option> }
+        </select>
+      </label>
+      <label class="field sm:col-span-2">
+        <span>Notes <small class="text-ink3">(optional)</small></span>
+        <textarea formControlName="notes" rows="2" maxlength="2000"></textarea>
+      </label>
+    </div>
+    @if (formError(); as err) {
+      <p role="alert" class="pill pill-crit mt-3 mb-0">{{ err }}</p>
+    }
+    <div class="flex gap-2 mt-4">
+      <button type="submit" class="btn btn-primary" [disabled]="saving()">{{ saving() ? 'SAVING…' : 'SAVE' }}</button>
+      <button type="button" class="btn" (click)="closeForm()">Close</button>
+    </div>
+  </form>
+}
+
+<section class="card" aria-label="Deadlines" [attr.aria-busy]="loading()">
+  <div class="overflow-x-auto">
+    <!-- Fixed layout: column widths come from the headers, so pills and the inline confirm never move the columns. -->
+    <table class="w-full table-fixed min-w-[64rem] border-collapse text-sm">
+      <thead>
+        <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Title</th>
+          <th class="w-40 px-2 py-1.5 border-b-2 border-line font-semibold">Kind</th>
+          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Due</th>
+          <th class="w-36 px-2 py-1.5 border-b-2 border-line font-semibold">{{ view() === 'Open' ? 'Days left' : view() === 'Done' ? 'Done on' : 'Skipped on' }}</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold">Repeats</th>
+          <th class="w-72 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (d of deadlines(); track d.id) {
+          <tr>
+            <td class="px-2 py-2.5 border-b border-line">
+              <span class="font-semibold" data-testid="deadline-title">{{ d.title }}</span>
+              @if (d.notes) { <span class="block text-xs text-ink3 truncate" [title]="d.notes">{{ d.notes }}</span> }
+            </td>
+            <td class="px-2 py-2.5 border-b border-line text-ink2">{{ kindLabel[d.kind] }}</td>
+            <td class="px-2 py-2.5 border-b border-line">{{ formatDay(d.dueDate) }}</td>
+            <td class="px-2 py-2.5 border-b border-line">
+              @if (d.status === 'Open') {
+                <span [class]="'pill ' + daysLeftPill(d.daysLeft)" data-testid="days-left">{{ daysLeftLabel(d.daysLeft) }}</span>
+              } @else {
+                <span class="text-ink2">{{ formatDay(d.completedOn) }}</span>
+              }
+            </td>
+            <td class="px-2 py-2.5 border-b border-line text-ink2" data-testid="recurrence">{{ recurrenceLabel[d.recurrence] }}</td>
+            <td class="px-2 py-2 border-b border-line text-right whitespace-nowrap">
+              @if (isConfirming(d); as action) {
+                <span class="text-xs text-ink2 mr-2">{{ actionQuestion[action] }}</span>
+                <button type="button" [class]="action === 'delete' ? 'btn !border-pink' : 'btn'" (click)="confirm(d, action)">{{ actionYes[action] }}</button>
+                <button type="button" class="btn ml-1" (click)="confirming.set(null)">No</button>
+              } @else {
+                @if (d.status === 'Open') {
+                  <button type="button" class="btn" [disabled]="busy() === d.id" (click)="ask(d, 'complete')" [attr.aria-label]="'Done ' + d.title">Done</button>
+                  <button type="button" class="btn ml-1" [disabled]="busy() === d.id" (click)="ask(d, 'skip')" [attr.aria-label]="'Skip ' + d.title">Skip</button>
+                  <button type="button" class="btn ml-1" [disabled]="busy() === d.id" (click)="startEdit(d)" [attr.aria-label]="'Edit ' + d.title">Edit</button>
+                }
+                <button type="button" class="btn ml-1" [disabled]="busy() === d.id" (click)="ask(d, 'delete')" [attr.aria-label]="'Delete ' + d.title">Delete</button>
+              }
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="6" class="px-2 py-3 text-ink3">
+              @if (loading()) {
+                Loading…
+              } @else if (view() === 'Open') {
+                No open deadlines. Add the first one.
+              } @else {
+                Nothing {{ view().toLowerCase() }} yet.
+              }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>

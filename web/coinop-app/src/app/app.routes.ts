@@ -8,9 +8,10 @@ export const routes: Routes = [
   { path: 'coins', loadComponent: () => import('./features/coins/coins.page').then((m) => m.CoinsPage) },
   { path: 'receipts', loadComponent: () => import('./features/receipts/receipts.page').then((m) => m.ReceiptsPage) },
   { path: 'inventory', loadComponent: () => import('./features/inventory/inventory.page').then((m) => m.InventoryPage) },
+  { path: 'levels', loadComponent: () => import('./features/levels/levels.page').then((m) => m.LevelsPage) },
   { path: 'settings', loadComponent: () => import('./features/settings/settings.page').then((m) => m.SettingsPage) },
   // Areas not built yet show a placeholder.
-  ...NAV.filter((n) => !['home', 'lives', 'coins', 'receipts', 'inventory'].includes(n.path)).map((item) => ({
+  ...NAV.filter((n) => !['home', 'lives', 'coins', 'receipts', 'inventory', 'levels'].includes(n.path)).map((item) => ({
     path: item.path,
     data: { item },
     loadComponent: () => import('./features/module/module.page').then((m) => m.ModulePage),
