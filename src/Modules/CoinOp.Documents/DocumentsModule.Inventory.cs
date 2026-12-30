@@ -89,6 +89,7 @@ public sealed partial class DocumentsModule
             {
                 await using var session = store.LightweightSession(tenant);
                 session.Store(document);
+                session.Insert(AuditEntry(document, VaultAuditAction.Uploaded, user.UserId, now, version.Number));
                 await session.SaveChangesAsync(ct);
             }
             catch
@@ -139,6 +140,7 @@ public sealed partial class DocumentsModule
             try
             {
                 session.Store(document);
+                session.Insert(AuditEntry(document, VaultAuditAction.NewVersion, user.UserId, now, version.Number));
                 await session.SaveChangesAsync(ct);
             }
             catch (JasperFx.ConcurrencyException)
@@ -159,48 +161,36 @@ public sealed partial class DocumentsModule
         .WithName("UploadVaultDocumentVersion");
 
         // The file, decrypted: the current version, or the one asked for. Always a download, never shown in the page.
+        // Each download is recorded in the document's audit log as Viewed (#26).
         vault.MapGet("/{id:guid}/file", async Task<Results<FileContentHttpResult, NotFound, ProblemHttpResult>> (
             Guid id, Guid entityId, int? version, ICurrentUser user, IVaultStore store, IFileStore files, VaultKeyRing keys,
-            ILoggerFactory loggers, HttpResponse response, CancellationToken ct) =>
+            ILoggerFactory loggers, TimeProvider clock, HttpResponse response, CancellationToken ct) =>
         {
             if (!user.CanAccess(new EntityId(entityId))) return NotYourPlayer();
 
-            await using var session = store.QuerySession(user.TenantId.Value);
+            await using var session = store.LightweightSession(user.TenantId.Value);
             if (await LoadLive(session, id, entityId, ct) is not { } document) return TypedResults.NotFound();
             var stored = version is { } n ? document.Versions.FirstOrDefault(v => v.Number == n) : document.Current;
             if (stored is null) return TypedResults.NotFound();
-            // The record is there but its file is not (lost or removed from storage): nothing to give.
-            if (await OpenStored(files, stored.FileKey, ct) is not { } content) return TypedResults.NotFound();
 
-            byte[] blob;
-            await using (content)
+            var read = await ReadVersion(files, keys, loggers, user.TenantId.Value, document, stored, ct);
+            switch (read.Outcome)
             {
-                using var copy = new MemoryStream();
-                await content.CopyToAsync(copy, ct);
-                blob = copy.ToArray();
+                // The record is there but its file is not (lost or removed from storage): nothing to give.
+                case VaultReadOutcome.Missing:
+                    return TypedResults.NotFound();
+                case VaultReadOutcome.NoKey:
+                    return TypedResults.Problem(statusCode: StatusCodes.Status500InternalServerError,
+                        title: $"This file was encrypted with key {stored.KeyId}, which is not configured. Add it to Documents:PreviousKeys (docs/inventory.md).");
+                case VaultReadOutcome.Broken:
+                    return TypedResults.Problem(statusCode: StatusCodes.Status500InternalServerError,
+                        title: "This file could not be decrypted: it was changed in storage or the key is wrong.");
             }
 
-            if (keys.Find(stored.KeyId) is not { } key)
-                return TypedResults.Problem(statusCode: StatusCodes.Status500InternalServerError,
-                    title: $"This file was encrypted with key {stored.KeyId}, which is not configured. Add it to Documents:PreviousKeys (docs/inventory.md).");
+            session.Insert(AuditEntry(document, VaultAuditAction.Viewed, user.UserId, clock.GetUtcNow(), stored.Number));
+            await session.SaveChangesAsync(ct);
 
-            byte[] plain;
-            try
-            {
-                plain = VaultCipher.Decrypt(blob, key, VaultCipher.AssociatedData(user.TenantId.Value, document.Id, stored.Number));
-            }
-            catch (CryptographicException)
-            {
-                loggers.CreateLogger<DocumentsModule>().LogError(
-                    "Inventory document {DocumentId} version {Version} could not be decrypted with key {KeyId}.", document.Id, stored.Number, stored.KeyId);
-                return TypedResults.Problem(statusCode: StatusCodes.Status500InternalServerError,
-                    title: "This file could not be decrypted: it was changed in storage or the key is wrong.");
-            }
-
-            response.Headers.XContentTypeOptions = "nosniff";
-            response.Headers.CacheControl = "no-store";
-            // File() writes Content-Disposition: attachment with the name encoded safely (filename and filename*).
-            return TypedResults.File(plain, stored.ContentType, stored.FileName);
+            return VaultFileResult(response, read.Plain!, stored);
         }).WithName("DownloadVaultDocument");
 
         // Soft delete: the document leaves the list and its files can no longer be downloaded, but nothing is erased yet.
@@ -213,6 +203,7 @@ public sealed partial class DocumentsModule
             if (await LoadLive(session, id, entityId, ct) is not { } document) return TypedResults.NotFound();
             document.DeletedAt = clock.GetUtcNow();
             session.Store(document);
+            session.Insert(AuditEntry(document, VaultAuditAction.Deleted, user.UserId, document.DeletedAt.Value));
             try
             {
                 await session.SaveChangesAsync(ct);
@@ -224,6 +215,46 @@ public sealed partial class DocumentsModule
             }
             return TypedResults.NoContent();
         }).WithName("DeleteVaultDocument");
+    }
+
+    private enum VaultReadOutcome { Ok, Missing, NoKey, Broken }
+
+    private readonly record struct VaultRead(VaultReadOutcome Outcome, byte[]? Plain);
+
+    /// <summary>Reads one version's blob from the file store and decrypts it. Only the plaintext leaves on success.</summary>
+    private static async Task<VaultRead> ReadVersion(IFileStore files, VaultKeyRing keys, ILoggerFactory loggers, string tenant,
+        VaultDocument document, VaultFileVersion stored, CancellationToken ct)
+    {
+        if (await OpenStored(files, stored.FileKey, ct) is not { } content) return new(VaultReadOutcome.Missing, null);
+
+        byte[] blob;
+        await using (content)
+        {
+            using var copy = new MemoryStream();
+            await content.CopyToAsync(copy, ct);
+            blob = copy.ToArray();
+        }
+
+        if (keys.Find(stored.KeyId) is not { } key) return new(VaultReadOutcome.NoKey, null);
+        try
+        {
+            return new(VaultReadOutcome.Ok, VaultCipher.Decrypt(blob, key, VaultCipher.AssociatedData(tenant, document.Id, stored.Number)));
+        }
+        catch (CryptographicException)
+        {
+            loggers.CreateLogger<DocumentsModule>().LogError(
+                "Inventory document {DocumentId} version {Version} could not be decrypted with key {KeyId}.", document.Id, stored.Number, stored.KeyId);
+            return new(VaultReadOutcome.Broken, null);
+        }
+    }
+
+    /// <summary>The decrypted file as a download: its stored type, never sniffed or cached.</summary>
+    private static FileContentHttpResult VaultFileResult(HttpResponse response, byte[] plain, VaultFileVersion stored)
+    {
+        response.Headers.XContentTypeOptions = "nosniff";
+        response.Headers.CacheControl = "no-store";
+        // File() writes Content-Disposition: attachment with the name encoded safely (filename and filename*).
+        return TypedResults.File(plain, stored.ContentType, stored.FileName);
     }
 
     /// <summary>The document when it is <paramref name="entityId"/>'s and not deleted; otherwise null.</summary>

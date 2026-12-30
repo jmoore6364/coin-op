@@ -1,18 +1,42 @@
 import { Component, effect, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Api } from '../../api/api';
+import { createVaultShareLink } from '../../api/fn/documents/create-vault-share-link';
 import { deleteVaultDocument } from '../../api/fn/documents/delete-vault-document';
+import { listVaultAudit } from '../../api/fn/documents/list-vault-audit';
+import { listVaultShareLinks } from '../../api/fn/documents/list-vault-share-links';
+import { revokeVaultShareLink } from '../../api/fn/documents/revoke-vault-share-link';
 import { listVaultDocuments } from '../../api/fn/documents/list-vault-documents';
 import { uploadVaultDocument } from '../../api/fn/documents/upload-vault-document';
 import { uploadVaultDocumentVersion } from '../../api/fn/documents/upload-vault-document-version';
+import { VaultAuditEntryResponse } from '../../api/models/vault-audit-entry-response';
 import { VaultDocumentResponse } from '../../api/models/vault-document-response';
+import { VaultShareLinkResponse } from '../../api/models/vault-share-link-response';
 import { VaultDocumentType } from '../../api/models/vault-document-type';
 import { LatestRequest } from '../../core/latest';
 import { NAV } from '../../core/nav';
 import { SessionStore } from '../../core/session.store';
 import { formatDay, today } from '../lives/money';
 import { formatSize, formatUploaded } from '../receipts/receipts';
-import { EXPIRY_LABEL, expiryPill, expiryState, fileKind, precheckDocument, TYPE_LABEL, VAULT_ACCEPT, VAULT_TYPES } from './inventory';
+import {
+  actorLabel,
+  AUDIT_LABEL,
+  DEFAULT_LINK_DAYS,
+  EXPIRY_LABEL,
+  expiryPill,
+  expiryState,
+  fileKind,
+  LINK_STATE_LABEL,
+  linkStatePill,
+  MAX_LINK_DAYS,
+  precheckDocument,
+  precheckLinkDays,
+  shareUrl,
+  TYPE_LABEL,
+  VAULT_ACCEPT,
+  VAULT_TYPES,
+  versionLabel,
+} from './inventory';
 
 /**
  * Inventory (Documents, #25): the document vault of the selected player. Each document has a type, a title and an optional
@@ -39,6 +63,12 @@ export class InventoryPage {
   protected readonly formatDay = formatDay;
   protected readonly formatSize = formatSize;
   protected readonly formatUploaded = formatUploaded;
+  protected readonly auditLabel = AUDIT_LABEL;
+  protected readonly actorLabel = actorLabel;
+  protected readonly versionLabel = versionLabel;
+  protected readonly linkStateLabel = LINK_STATE_LABEL;
+  protected readonly linkStatePill = linkStatePill;
+  protected readonly maxLinkDays = MAX_LINK_DAYS;
 
   protected readonly documents = signal<VaultDocumentResponse[]>([]);
   /** True until the player's first list arrives, so the count is never read from an empty list. */
@@ -69,12 +99,30 @@ export class InventoryPage {
   protected readonly rowError = signal<string | null>(null);
   protected readonly busy = signal(false);
 
+  /** The document whose detail panel (share links and activity) is open. */
+  protected readonly detailsFor = signal<string | null>(null);
+  protected readonly links = signal<VaultShareLinkResponse[]>([]);
+  protected readonly audit = signal<VaultAuditEntryResponse[]>([]);
+  protected readonly detailsLoading = signal(false);
+  protected readonly detailsError = signal<string | null>(null);
+  /** The new link's version ('' = current) and lifetime in days. */
+  protected readonly linkVersion = signal('');
+  protected readonly linkDays = signal<number | null>(DEFAULT_LINK_DAYS);
+  /** The link just made: its full address is shown this once, as the API keeps only the token's hash. */
+  protected readonly newLinkUrl = signal<string | null>(null);
+  protected readonly copied = signal(false);
+  protected readonly linkError = signal<string | null>(null);
+  protected readonly confirmingRevoke = signal<string | null>(null);
+  /** Drops links and activity of a document whose panel is no longer open, or an older reload. */
+  private readonly detailsLoad = new LatestRequest();
+
   constructor() {
     effect(() => {
       const entity = this.session.activeEntity();
       this.uploadError.set(null);
       this.uploaded.set(null);
       this.closeRowForms();
+      this.closeDetails();
       if (entity) void this.load(entity.id, true);
     });
   }
@@ -185,6 +233,7 @@ export class InventoryPage {
       await this.api.invoke(deleteVaultDocument, { id: d.id, entityId: d.entityId });
       this.documents.update((list) => list.filter((x) => x.id !== d.id));
       this.confirmingDelete.set(null);
+      if (this.detailsFor() === d.id) this.closeDetails();
     } catch (e) {
       this.rowError.set(problemText(e, 'Could not delete it. Try again.'));
     } finally {
@@ -199,6 +248,117 @@ export class InventoryPage {
     this.versionError.set(null);
     this.confirmingDelete.set(null);
     this.rowError.set(null);
+  }
+
+  // Share links and activity (#26).
+
+  protected toggleDetails(d: VaultDocumentResponse): void {
+    if (this.detailsFor() === d.id) {
+      this.closeDetails();
+      return;
+    }
+    this.closeDetails();
+    this.detailsFor.set(d.id);
+    void this.loadDetails(d, true);
+  }
+
+  protected closeDetails(): void {
+    this.detailsLoad.start();
+    this.detailsFor.set(null);
+    this.links.set([]);
+    this.audit.set([]);
+    this.detailsLoading.set(false);
+    this.detailsError.set(null);
+    this.linkVersion.set('');
+    this.linkDays.set(DEFAULT_LINK_DAYS);
+    this.newLinkUrl.set(null);
+    this.copied.set(false);
+    this.linkError.set(null);
+    this.confirmingRevoke.set(null);
+  }
+
+  /** Loads the document's links and activity. fresh: clear what is shown while it loads. */
+  protected async loadDetails(d: VaultDocumentResponse, fresh = false): Promise<void> {
+    const isCurrent = this.detailsLoad.start();
+    if (fresh) {
+      this.links.set([]);
+      this.audit.set([]);
+    }
+    this.detailsLoading.set(true);
+    this.detailsError.set(null);
+    try {
+      const [links, audit] = await Promise.all([
+        this.api.invoke(listVaultShareLinks, { id: d.id, entityId: d.entityId }),
+        this.api.invoke(listVaultAudit, { id: d.id, entityId: d.entityId }),
+      ]);
+      if (isCurrent()) {
+        this.links.set(links);
+        this.audit.set(audit);
+      }
+    } catch {
+      if (isCurrent()) this.detailsError.set('Could not load the links and activity.');
+    } finally {
+      if (isCurrent()) this.detailsLoading.set(false);
+    }
+  }
+
+  protected setLinkDays(value: string): void {
+    this.linkDays.set(value === '' ? null : Number(value));
+  }
+
+  /** Makes a share link and shows its address once. */
+  protected async createLink(d: VaultDocumentResponse): Promise<void> {
+    const problem = precheckLinkDays(this.linkDays());
+    if (problem) {
+      this.linkError.set(problem);
+      return;
+    }
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.linkError.set(null);
+    this.newLinkUrl.set(null);
+    this.copied.set(false);
+    try {
+      const version = this.linkVersion() ? Number(this.linkVersion()) : null;
+      const created = await this.api.invoke(createVaultShareLink, {
+        id: d.id,
+        entityId: d.entityId,
+        body: { version, days: this.linkDays() },
+      });
+      if (this.detailsFor() !== d.id) return;
+      this.newLinkUrl.set(shareUrl(window.location.origin, created.url));
+      void this.loadDetails(d);
+    } catch (e) {
+      if (this.detailsFor() === d.id) this.linkError.set(problemText(e, 'Could not make the link. Try again.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected async copyLink(): Promise<void> {
+    const url = this.newLinkUrl();
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      this.copied.set(true);
+    } catch {
+      this.linkError.set('Could not copy it: select the link and copy it yourself.');
+    }
+  }
+
+  protected async revoke(d: VaultDocumentResponse, link: VaultShareLinkResponse): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.linkError.set(null);
+    try {
+      await this.api.invoke(revokeVaultShareLink, { id: d.id, linkId: link.id, entityId: d.entityId });
+      this.confirmingRevoke.set(null);
+      if (this.detailsFor() === d.id) void this.loadDetails(d);
+    } catch (e) {
+      if (this.detailsFor() === d.id) this.linkError.set(problemText(e, 'Could not revoke it. Try again.'));
+    } finally {
+      this.busy.set(false);
+    }
   }
 }
 

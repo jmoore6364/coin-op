@@ -1,6 +1,8 @@
 /** Inventory (#25): helpers for the document vault page. The API checks every file by its content; these only save a wasted upload. */
 
+import type { VaultAuditAction } from '../../api/models/vault-audit-action';
 import type { VaultDocumentType } from '../../api/models/vault-document-type';
+import type { VaultShareLinkState } from '../../api/models/vault-share-link-state';
 
 /** Same limit as the API. */
 export const MAX_VAULT_BYTES = 25 * 1024 * 1024;
@@ -104,3 +106,53 @@ export const EXPIRY_LABEL: Record<ExpiryState, string> = {
   soon: 'expires soon',
   ok: 'current',
 };
+
+// Share links and the audit log (#26).
+
+/** Same limits as the API: 7 days unless the owner picks another, 30 at most. */
+export const DEFAULT_LINK_DAYS = 7;
+export const MAX_LINK_DAYS = 30;
+
+/** Why the lifetime cannot be used, or null when it can. */
+export function precheckLinkDays(days: number | null | undefined): string | null {
+  if (days == null || !Number.isInteger(days) || days < 1 || days > MAX_LINK_DAYS) return `A link can last 1 to ${MAX_LINK_DAYS} days.`;
+  return null;
+}
+
+/** The full address to hand out: the API gives the path, the app's own origin goes in front. */
+export function shareUrl(origin: string, path: string): string {
+  return origin.replace(/\/+$/, '') + path;
+}
+
+export const LINK_STATE_LABEL: Record<VaultShareLinkState, string> = {
+  Active: 'active',
+  Expired: 'expired',
+  Revoked: 'revoked',
+};
+
+export function linkStatePill(state: VaultShareLinkState): string {
+  if (state === 'Active') return 'pill-good';
+  if (state === 'Revoked') return 'pill-crit';
+  return 'pill-idle';
+}
+
+export const AUDIT_LABEL: Record<VaultAuditAction, string> = {
+  Uploaded: 'Uploaded',
+  NewVersion: 'New version',
+  Viewed: 'Downloaded',
+  LinkCreated: 'Link created',
+  LinkOpened: 'Opened through a link',
+  LinkRevoked: 'Link revoked',
+  Sent: 'Sent',
+  Deleted: 'Deleted',
+};
+
+/** Who did it: the owner's user id, or "link" for a download through a share link. */
+export function actorLabel(actor: string): string {
+  return actor === 'link' ? 'someone with the link' : actor;
+}
+
+/** Which version a link or entry is about: a pinned number, or the current one. */
+export function versionLabel(version: number | null | undefined): string {
+  return version == null ? 'current version' : `v${version}`;
+}

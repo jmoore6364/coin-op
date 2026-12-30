@@ -1,13 +1,33 @@
 import { TestBed } from '@angular/core/testing';
 import { Api } from '../../api/api';
+import { createVaultShareLink } from '../../api/fn/documents/create-vault-share-link';
 import { deleteVaultDocument } from '../../api/fn/documents/delete-vault-document';
+import { listVaultAudit } from '../../api/fn/documents/list-vault-audit';
+import { listVaultShareLinks } from '../../api/fn/documents/list-vault-share-links';
+import { revokeVaultShareLink } from '../../api/fn/documents/revoke-vault-share-link';
 import { listVaultDocuments } from '../../api/fn/documents/list-vault-documents';
 import { uploadVaultDocument } from '../../api/fn/documents/upload-vault-document';
 import { uploadVaultDocumentVersion } from '../../api/fn/documents/upload-vault-document-version';
+import { VaultAuditEntryResponse } from '../../api/models/vault-audit-entry-response';
 import { VaultDocumentResponse } from '../../api/models/vault-document-response';
+import { VaultShareLinkResponse } from '../../api/models/vault-share-link-response';
 import { SessionStore } from '../../core/session.store';
 import { deferred, Deferred, FakeApi, settle } from '../../testing/fake-api';
-import { expiryPill, expiryState, fileKind, MAX_VAULT_BYTES, precheckDocument, TYPE_LABEL, VAULT_TYPES } from './inventory';
+import {
+  actorLabel,
+  AUDIT_LABEL,
+  expiryPill,
+  expiryState,
+  fileKind,
+  linkStatePill,
+  MAX_VAULT_BYTES,
+  precheckDocument,
+  precheckLinkDays,
+  shareUrl,
+  TYPE_LABEL,
+  VAULT_TYPES,
+  versionLabel,
+} from './inventory';
 import { InventoryPage } from './inventory.page';
 
 describe('inventory helpers (#25)', () => {
@@ -40,6 +60,32 @@ describe('inventory helpers (#25)', () => {
     expect(expiryPill('expired')).toBe('pill-crit');
     expect(expiryPill('soon')).toBe('pill-warn');
     expect(expiryPill('ok')).toBe('pill-idle');
+  });
+});
+
+describe('share link and activity helpers (#26)', () => {
+  it('takes 1 to 30 whole days', () => {
+    expect(precheckLinkDays(7)).toBeNull();
+    expect(precheckLinkDays(1)).toBeNull();
+    expect(precheckLinkDays(30)).toBeNull();
+    for (const bad of [0, 31, -1, 2.5, null, undefined, Number.NaN]) expect(precheckLinkDays(bad)).toBe('A link can last 1 to 30 days.');
+  });
+
+  it('puts the app origin in front of the link path', () => {
+    expect(shareUrl('http://localhost:4310', '/api/documents/shared/abc')).toBe('http://localhost:4310/api/documents/shared/abc');
+    expect(shareUrl('http://localhost:4310/', '/api/documents/shared/abc')).toBe('http://localhost:4310/api/documents/shared/abc');
+  });
+
+  it('labels states, actions, actors and versions', () => {
+    expect(linkStatePill('Active')).toBe('pill-good');
+    expect(linkStatePill('Revoked')).toBe('pill-crit');
+    expect(linkStatePill('Expired')).toBe('pill-idle');
+    expect(AUDIT_LABEL.Viewed).toBe('Downloaded');
+    expect(AUDIT_LABEL.LinkOpened).toBe('Opened through a link');
+    expect(actorLabel('link')).toBe('someone with the link');
+    expect(actorLabel('owner')).toBe('owner');
+    expect(versionLabel(null)).toBe('current version');
+    expect(versionLabel(2)).toBe('v2');
   });
 });
 
@@ -228,5 +274,179 @@ describe('InventoryPage', () => {
 
     expect(deletes).toEqual([{ id: 'd1', entityId: 'b' }]);
     expect(titles(el)).toEqual([]);
+  });
+});
+
+function link(id: string, state: VaultShareLinkResponse['state'] = 'Active'): VaultShareLinkResponse {
+  return {
+    id,
+    version: null,
+    createdAt: '2026-12-20T10:00:00Z',
+    createdBy: 'owner',
+    expiresAt: '2026-12-27T10:00:00Z',
+    revokedAt: state === 'Revoked' ? '2026-12-21T10:00:00Z' : null,
+    state,
+    opens: 0,
+    lastOpenedAt: null,
+  };
+}
+
+function entry(id: string, action: VaultAuditEntryResponse['action'], actor = 'owner'): VaultAuditEntryResponse {
+  return { id, action, at: '2026-12-20T10:00:00Z', actor, version: 1, linkId: null };
+}
+
+describe('InventoryPage details (#26)', () => {
+  let api: FakeApi;
+  let session: SessionStore;
+  let linkLists: Map<string, Deferred<VaultShareLinkResponse[]>[]>;
+  let audits: Map<string, Deferred<VaultAuditEntryResponse[]>[]>;
+
+  beforeEach(async () => {
+    localStorage.clear();
+    linkLists = new Map();
+    audits = new Map();
+    api = new FakeApi()
+      .on(listVaultDocuments, () => [doc('b', 'd1', 'Acme W-9', 2), doc('b', 'd2', 'Acme COI')])
+      .on(listVaultShareLinks, (p) => {
+        const d = deferred<VaultShareLinkResponse[]>();
+        linkLists.set(p.id, [...(linkLists.get(p.id) ?? []), d]);
+        return d.promise;
+      })
+      .on(listVaultAudit, (p) => {
+        const d = deferred<VaultAuditEntryResponse[]>();
+        audits.set(p.id, [...(audits.get(p.id) ?? []), d]);
+        return d.promise;
+      });
+    await TestBed.configureTestingModule({
+      imports: [InventoryPage],
+      providers: [{ provide: Api, useValue: api }],
+    }).compileComponents();
+    session = TestBed.inject(SessionStore);
+    session.me.set({ displayName: 'Owner', tenantId: 't', entities: [BUSINESS, PERSONAL] });
+    session.selectPlayer(BUSINESS.id);
+  });
+
+  async function render() {
+    const fixture = TestBed.createComponent(InventoryPage);
+    fixture.detectChanges();
+    await settle();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  async function step(fixture: { detectChanges(): void }) {
+    await settle();
+    fixture.detectChanges();
+  }
+
+  const button = (el: HTMLElement, label: string) => el.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement;
+  const actions = (el: HTMLElement) => Array.from(el.querySelectorAll('[data-testid="vault-audit-action"]')).map((a) => a.textContent?.trim());
+
+  it('opens the panel with the links and activity of that document, and drops a late answer for another one', async () => {
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+
+    button(el, 'Details of Acme W-9').click();
+    await step(fixture);
+    expect(el.querySelector('section[aria-label="Details of Acme W-9"]')?.getAttribute('aria-busy')).toBe('true');
+
+    // Another document's panel opens before the first answers.
+    button(el, 'Details of Acme COI').click();
+    await step(fixture);
+    linkLists.get('d2')![0].resolve([link('l2')]);
+    audits.get('d2')![0].resolve([entry('a2', 'Uploaded')]);
+    await step(fixture);
+    linkLists.get('d1')![0].resolve([link('l1'), link('l0', 'Revoked')]);
+    audits.get('d1')![0].resolve([entry('a1', 'LinkOpened', 'link'), entry('a0', 'Viewed')]);
+    await step(fixture);
+
+    expect(el.querySelector('section[aria-label="Details of Acme W-9"]')).toBeNull();
+    const panel = el.querySelector('section[aria-label="Details of Acme COI"]')!;
+    expect(panel.getAttribute('aria-busy')).toBe('false');
+    expect(panel.querySelectorAll('[data-testid="vault-link"]').length).toBe(1);
+    expect(actions(el)).toEqual(['Uploaded']);
+  });
+
+  it('makes a link for the current version for 7 days and shows its full address once', async () => {
+    const creates: unknown[] = [];
+    api.on(createVaultShareLink, (p) => {
+      creates.push(p);
+      return { link: link('l9'), url: '/api/documents/shared/tok_en-123' };
+    });
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    button(el, 'Details of Acme W-9').click();
+    await step(fixture);
+    linkLists.get('d1')![0].resolve([]);
+    audits.get('d1')![0].resolve([entry('a0', 'Uploaded')]);
+    await step(fixture);
+
+    (el.querySelector('form[aria-label="Share Acme W-9"] button[type="submit"]') as HTMLButtonElement).click();
+    await step(fixture);
+
+    expect(creates).toEqual([{ id: 'd1', entityId: 'b', body: { version: null, days: 7 } }]);
+    const url = el.querySelector('[data-testid="vault-link-url"]') as HTMLInputElement;
+    expect(url.value).toBe(`${window.location.origin}/api/documents/shared/tok_en-123`);
+    // The panel reloads to show the new link and its log entry.
+    expect(linkLists.get('d1')!.length).toBe(2);
+
+    // A pinned version and a bad lifetime.
+    const days = el.querySelector('form[aria-label="Share Acme W-9"] input[type="number"]') as HTMLInputElement;
+    days.value = '45';
+    days.dispatchEvent(new Event('input'));
+    (el.querySelector('form[aria-label="Share Acme W-9"] button[type="submit"]') as HTMLButtonElement).click();
+    await step(fixture);
+    expect(el.querySelector('section[aria-label="Details of Acme W-9"] [role="alert"]')?.textContent?.trim()).toBe('A link can last 1 to 30 days.');
+    expect(creates.length).toBe(1);
+
+    const select = el.querySelector('form[aria-label="Share Acme W-9"] select') as HTMLSelectElement;
+    select.value = '1';
+    select.dispatchEvent(new Event('change'));
+    days.value = '3';
+    days.dispatchEvent(new Event('input'));
+    (el.querySelector('form[aria-label="Share Acme W-9"] button[type="submit"]') as HTMLButtonElement).click();
+    await step(fixture);
+    expect(creates[1]).toEqual({ id: 'd1', entityId: 'b', body: { version: 1, days: 3 } });
+  });
+
+  it('revokes a link only after the inline confirm', async () => {
+    const revokes: unknown[] = [];
+    api.on(revokeVaultShareLink, (p) => {
+      revokes.push(p);
+      return undefined;
+    });
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    button(el, 'Details of Acme W-9').click();
+    await step(fixture);
+    linkLists.get('d1')![0].resolve([link('l1')]);
+    audits.get('d1')![0].resolve([]);
+    await step(fixture);
+
+    button(el, 'Revoke link').click();
+    fixture.detectChanges();
+    expect(revokes.length).toBe(0);
+    Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Yes, revoke')!.click();
+    await step(fixture);
+
+    expect(revokes).toEqual([{ id: 'd1', linkId: 'l1', entityId: 'b' }]);
+    linkLists.get('d1')![1].resolve([link('l1', 'Revoked')]);
+    audits.get('d1')![1].resolve([entry('a3', 'LinkRevoked')]);
+    await step(fixture);
+    expect(el.querySelector('[data-testid="vault-link-state"]')?.textContent?.trim()).toBe('revoked');
+    expect(button(el, 'Revoke link')).toBeNull();
+    expect(actions(el)).toEqual(['Link revoked']);
+  });
+
+  it('closes the panel when the player changes', async () => {
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    button(el, 'Details of Acme W-9').click();
+    await step(fixture);
+    expect(el.querySelector('section[aria-label="Details of Acme W-9"]')).not.toBeNull();
+
+    session.selectPlayer(PERSONAL.id);
+    await step(fixture);
+    expect(el.querySelector('section[aria-label^="Details of"]')).toBeNull();
   });
 });

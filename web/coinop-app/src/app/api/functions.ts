@@ -115,6 +115,8 @@ export type { CancelSubscription$Params as CancelSubscription$Params } from './f
 export { cancelSubscription as cancelSubscription } from './fn/subscriptions/cancel-subscription';
 export type { GetDocumentsStatus$Params as GetDocumentsStatus$Params } from './fn/documents/get-documents-status';
 export { getDocumentsStatus as getDocumentsStatus } from './fn/documents/get-documents-status';
+export type { OpenVaultShareLink$Params as OpenVaultShareLink$Params } from './fn/documents/open-vault-share-link';
+export { openVaultShareLink as openVaultShareLink } from './fn/documents/open-vault-share-link';
 export type { PingIntake$Params as PingIntake$Params } from './fn/documents/ping-intake';
 export { pingIntake as pingIntake } from './fn/documents/ping-intake';
 export type { ListIntakeResults$Params as ListIntakeResults$Params } from './fn/documents/list-intake-results';
@@ -149,6 +151,14 @@ export type { UploadVaultDocumentVersion$Params as UploadVaultDocumentVersion$Pa
 export { uploadVaultDocumentVersion as uploadVaultDocumentVersion } from './fn/documents/upload-vault-document-version';
 export type { DownloadVaultDocument$Params as DownloadVaultDocument$Params } from './fn/documents/download-vault-document';
 export { downloadVaultDocument as downloadVaultDocument } from './fn/documents/download-vault-document';
+export type { ListVaultShareLinks$Params as ListVaultShareLinks$Params } from './fn/documents/list-vault-share-links';
+export { listVaultShareLinks as listVaultShareLinks } from './fn/documents/list-vault-share-links';
+export type { CreateVaultShareLink$Params as CreateVaultShareLink$Params } from './fn/documents/create-vault-share-link';
+export { createVaultShareLink as createVaultShareLink } from './fn/documents/create-vault-share-link';
+export type { RevokeVaultShareLink$Params as RevokeVaultShareLink$Params } from './fn/documents/revoke-vault-share-link';
+export { revokeVaultShareLink as revokeVaultShareLink } from './fn/documents/revoke-vault-share-link';
+export type { ListVaultAudit$Params as ListVaultAudit$Params } from './fn/documents/list-vault-audit';
+export { listVaultAudit as listVaultAudit } from './fn/documents/list-vault-audit';
 export type { GetDeadlinesStatus$Params as GetDeadlinesStatus$Params } from './fn/deadlines/get-deadlines-status';
 export { getDeadlinesStatus as getDeadlinesStatus } from './fn/deadlines/get-deadlines-status';
 export type { GetPayrollStatus$Params as GetPayrollStatus$Params } from './fn/payroll/get-payroll-status';

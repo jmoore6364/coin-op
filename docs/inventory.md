@@ -9,6 +9,39 @@ Inventory (plain label "Documents") holds each player's documents: W-9s, certifi
 
 API: `GET/POST /api/documents/vault`, `GET/DELETE /api/documents/vault/{id}`, `POST /api/documents/vault/{id}/versions`, `GET /api/documents/vault/{id}/file[?version=n]`. All of them take `?entityId=`. The file is always sent as a download (`Content-Disposition: attachment`) with the stored content type, `nosniff` and `no-store`.
 
+## Share links
+
+The owner can make a **share link** for a document from its **Details** panel. Whoever has the link can download the file without signing in, until the link runs out or is revoked.
+
+- A link gives the **current version** (it follows new uploads) or one **pinned version**.
+- It lasts **7 days** unless you pick another lifetime, **30 days** at most.
+- The link holds a random 32-byte token. Coin-Op stores only the token's SHA-256, so the full address is shown **once**, when you make the link. Copy it then. If it's lost, make a new link and revoke the old one.
+- The owner can list a document's links (active, expired or revoked, with how often each was opened) and revoke any of them. Revoking is permanent.
+- An expired, revoked or unknown link, or a link to a deleted document, all get the same bare 404. A link never tells anyone why it doesn't work.
+- The download is an attachment with `nosniff`, `no-store`, `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex`. The token is kept out of the request's trace.
+- **A link only works where the app can be reached.** Today Coin-Op runs on this computer only, so a link opens on this computer and nowhere else. Sending it to someone elsewhere won't work until the app is hosted.
+
+API: `POST /api/documents/vault/{id}/links` (body `{ "version": null, "days": 7 }`, both optional) returns the link and its `url`. `GET /api/documents/vault/{id}/links` lists them, and `DELETE /api/documents/vault/{id}/links/{linkId}` revokes one. All of these take `?entityId=`. The link itself is `GET /api/documents/shared/{token}`.
+
+## Audit log
+
+Each document keeps an append-only log: entries are added and never changed or removed. The Details panel shows it, newest first.
+
+| Action | When |
+| --- | --- |
+| `Uploaded` | The document's first file |
+| `NewVersion` | Each later file |
+| `Viewed` | The owner downloaded a version |
+| `LinkCreated` | A share link was made |
+| `LinkOpened` | Someone downloaded the file through a share link |
+| `LinkRevoked` | A share link was revoked |
+| `Sent` | The file went out in a packet (a later story) |
+| `Deleted` | The document was deleted |
+
+Each entry records when it happened, the version it was about, and the link for link actions. For the owner's actions it records who did it (the user's id). For a download through a link it records only `link` and the link's id. No IP address or browser details are kept. A deleted document's log stays in the database but is no longer served.
+
+API: `GET /api/documents/vault/{id}/audit?entityId=`.
+
 ## Encryption at rest
 
 The API encrypts every Inventory file **before** it goes to blob storage (`IFileStore`, Azurite locally), so storage only ever holds ciphertext:

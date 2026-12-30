@@ -65,14 +65,14 @@
     <p role="alert" class="pill pill-crit mb-2">{{ err }}</p>
   }
   <div class="overflow-x-auto">
-    <table class="w-full min-w-[72rem] table-fixed border-collapse text-sm">
+    <table class="w-full min-w-[78rem] table-fixed border-collapse text-sm">
       <thead>
         <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
           <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Title</th>
           <th class="w-52 px-2 py-1.5 border-b-2 border-line font-semibold">Type</th>
           <th class="w-52 px-2 py-1.5 border-b-2 border-line font-semibold">Expires</th>
           <th class="w-56 px-2 py-1.5 border-b-2 border-line font-semibold">Current version</th>
-          <th class="w-80 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+          <th class="w-[26rem] px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>
@@ -113,6 +113,15 @@
                     Versions
                   </button>
                 }
+                <button
+                  type="button"
+                  class="btn ml-1"
+                  (click)="toggleDetails(d)"
+                  [attr.aria-expanded]="detailsFor() === d.id"
+                  [attr.aria-label]="'Details of ' + d.title"
+                >
+                  Details
+                </button>
                 <button type="button" class="btn ml-1" (click)="closeRowForms(); confirmingDelete.set(d.id)" [attr.aria-label]="'Delete ' + d.title">
                   Delete
                 </button>
@@ -153,6 +162,93 @@
                     </li>
                   }
                 </ul>
+              </td>
+            </tr>
+          }
+          @if (detailsFor() === d.id) {
+            <tr>
+              <td colspan="5" class="px-2 py-3 border-b border-line bg-surface2">
+                <section class="grid gap-4 lg:grid-cols-2" [attr.aria-label]="'Details of ' + d.title" [attr.aria-busy]="detailsLoading()">
+                  <div class="min-w-0">
+                    <h4 class="m-0 mb-2 text-sm font-bold">{{ session.arcadeMode() ? 'Warp links' : 'Share links' }}</h4>
+                    <form class="flex flex-wrap items-end gap-3" (submit)="$event.preventDefault(); createLink(d)" novalidate [attr.aria-label]="'Share ' + d.title">
+                      <label class="field">
+                        <span>Version</span>
+                        <select [value]="linkVersion()" (change)="linkVersion.set($any($event.target).value)">
+                          <option value="">Current version (follows new uploads)</option>
+                          @for (v of d.versions; track v.version) {
+                            <option [value]="'' + v.version">v{{ v.version }} only</option>
+                          }
+                        </select>
+                      </label>
+                      <label class="field w-28">
+                        <span>Lasts (days)</span>
+                        <input type="number" min="1" [max]="maxLinkDays" step="1" [value]="linkDays() ?? ''" (input)="setLinkDays($any($event.target).value)" />
+                      </label>
+                      <button type="submit" class="btn btn-primary" [disabled]="busy()">CREATE LINK</button>
+                    </form>
+                    @if (newLinkUrl(); as url) {
+                      <div class="mt-3" role="status">
+                        <div class="flex items-center gap-2">
+                          <input class="flex-1 min-w-0 font-mono text-xs bg-surface border-2 border-line text-ink px-2 py-1.5" readonly [value]="url" aria-label="New share link" data-testid="vault-link-url" (focus)="$any($event.target).select()" />
+                          <button type="button" class="btn" (click)="copyLink()">{{ copied() ? 'Copied' : 'Copy' }}</button>
+                        </div>
+                        <p class="text-[12px] text-ink2 mt-1 mb-0">
+                          Copy it now: it is shown only once. Anyone with it can download the file until it runs out or is revoked.
+                          It only works where this app can be reached (today: this computer).
+                        </p>
+                      </div>
+                    }
+                    @if (linkError(); as err) {
+                      <p role="alert" class="pill pill-crit mt-3 mb-0">{{ err }}</p>
+                    }
+                    <ul class="list-none m-0 mt-3 p-0 grid gap-1.5" [attr.aria-label]="'Share links of ' + d.title">
+                      @for (l of links(); track l.id) {
+                        <li class="flex flex-wrap items-center gap-2 text-[13px]" data-testid="vault-link">
+                          <span class="pill" [class]="linkStatePill(l.state)" data-testid="vault-link-state">{{ linkStateLabel[l.state] }}</span>
+                          <span>{{ versionLabel(l.version) }}</span>
+                          <span class="text-ink3">until {{ formatUploaded(l.expiresAt) }} · opened {{ l.opens }}×</span>
+                          @if (l.state === 'Active') {
+                            @if (confirmingRevoke() === l.id) {
+                              <span class="ml-auto text-xs text-ink2">Revoke it?</span>
+                              <button type="button" class="btn !border-pink" [disabled]="busy()" (click)="revoke(d, l)">Yes, revoke</button>
+                              <button type="button" class="btn" (click)="confirmingRevoke.set(null)">No</button>
+                            } @else {
+                              <button type="button" class="btn ml-auto" (click)="confirmingRevoke.set(l.id)" aria-label="Revoke link">Revoke</button>
+                            }
+                          }
+                        </li>
+                      } @empty {
+                        <li class="text-[13px] text-ink3">@if (detailsLoading()) { Loading… } @else { No links yet. }</li>
+                      }
+                    </ul>
+                  </div>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2 mb-2">
+                      <h4 class="m-0 text-sm font-bold">{{ session.arcadeMode() ? 'Item log' : 'Activity' }}</h4>
+                      <button type="button" class="btn ml-auto" (click)="loadDetails(d)" [disabled]="detailsLoading()" [attr.aria-label]="'Refresh activity of ' + d.title">
+                        Refresh
+                      </button>
+                    </div>
+                    @if (detailsError(); as err) {
+                      <p role="alert" class="pill pill-crit mb-2">{{ err }}</p>
+                    }
+                    <ol class="list-none m-0 p-0 grid gap-1 max-h-72 overflow-y-auto" [attr.aria-label]="'Activity of ' + d.title">
+                      @for (e of audit(); track e.id) {
+                        <li class="flex flex-wrap items-baseline gap-2 text-[13px]" data-testid="vault-audit-item">
+                          <span class="w-40 shrink-0 text-ink3 tabular-nums">{{ formatUploaded(e.at) }}</span>
+                          <b data-testid="vault-audit-action">{{ auditLabel[e.action] }}</b>
+                          @if (e.version != null) {
+                            <span class="text-ink2">v{{ e.version }}</span>
+                          }
+                          <span class="text-ink3">by {{ actorLabel(e.actor) }}</span>
+                        </li>
+                      } @empty {
+                        <li class="text-[13px] text-ink3">@if (detailsLoading()) { Loading… } @else { Nothing yet. }</li>
+                      }
+                    </ol>
+                  </div>
+                </section>
               </td>
             </tr>
           }
