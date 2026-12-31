@@ -45,6 +45,7 @@ public sealed partial class ClientsModule
         MapContractRoutes(group);
         MapExpectedPaymentRoutes(group);
         MapMatchingRoutes(group);
+        MapProgressRoutes(group);
     }
 
     private static void MapClientRoutes(RouteGroupBuilder group)

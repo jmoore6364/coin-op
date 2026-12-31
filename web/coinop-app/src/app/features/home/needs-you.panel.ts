@@ -6,10 +6,14 @@ import { listReceipts } from '../../api/fn/documents/list-receipts';
 import { listVaultDocuments } from '../../api/fn/documents/list-vault-documents';
 import { getReceiptToDo } from '../../api/fn/ledger/get-receipt-to-do';
 import { getLivesAtRisk } from '../../api/fn/subscriptions/get-lives-at-risk';
+import { getRenewalCalendar } from '../../api/fn/clients/get-renewal-calendar';
+import { listClientProgress } from '../../api/fn/clients/list-client-progress';
 import { AtRiskLife } from '../../api/models/at-risk-life';
+import { ClientProgressResponse } from '../../api/models/client-progress-response';
 import { DeadlineResponse } from '../../api/models/deadline-response';
 import { ReceiptResponse } from '../../api/models/receipt-response';
 import { ReceiptToDoResponse } from '../../api/models/receipt-to-do-response';
+import { RenewalCalendarResponse } from '../../api/models/renewal-calendar-response';
 import { VaultDocumentResponse } from '../../api/models/vault-document-response';
 import { LatestRequest } from '../../core/latest';
 import { NAV } from '../../core/nav';
@@ -24,20 +28,23 @@ import {
   WEEK_DAYS,
   failureNotes,
   fromChargesWaiting,
+  fromContractsEnding,
   fromDeadlines,
   fromDocuments,
   fromLives,
+  fromOverduePayments,
   fromReceipts,
   sortItems,
 } from './needs-you';
 
 /**
- * What is asked of each player: one call per area, and for receipts also the ledger's to-do list (charges still waiting
- * for a receipt). Both receipt calls show under Receipts.
+ * What is asked of each player: one call per area, for receipts also the ledger's to-do list (charges still waiting for a
+ * receipt), and for Worlds also the renewal calendar (contracts ending). Both receipt calls show under Receipts, both
+ * Worlds calls under Worlds.
  */
-type Ask = NeedsYouSource | 'charges';
-const ASKS: readonly Ask[] = [...SOURCES, 'charges'];
-const sourceOf = (ask: Ask): NeedsYouSource => (ask === 'charges' ? 'receipts' : ask);
+type Ask = NeedsYouSource | 'charges' | 'renewals';
+const ASKS: readonly Ask[] = [...SOURCES, 'charges', 'renewals'];
+const sourceOf = (ask: Ask): NeedsYouSource => (ask === 'charges' ? 'receipts' : ask === 'renewals' ? 'worlds' : ask);
 
 /** One source's answer for one player, kept raw so labels follow the arcade switch. */
 type Loaded =
@@ -45,7 +52,9 @@ type Loaded =
   | { player: NeedsYouPlayer; source: 'inventory'; data: VaultDocumentResponse[] }
   | { player: NeedsYouPlayer; source: 'lives'; data: AtRiskLife[] }
   | { player: NeedsYouPlayer; source: 'receipts'; data: ReceiptResponse[] }
-  | { player: NeedsYouPlayer; source: 'charges'; data: ReceiptToDoResponse };
+  | { player: NeedsYouPlayer; source: 'charges'; data: ReceiptToDoResponse }
+  | { player: NeedsYouPlayer; source: 'worlds'; data: ClientProgressResponse[] }
+  | { player: NeedsYouPlayer; source: 'renewals'; data: RenewalCalendarResponse };
 
 /**
  * Home (#34): what needs the owner this week, across every player, each item labelled with its player. Each module is
@@ -84,6 +93,10 @@ export class NeedsYouPanel {
             return fromReceipts(l.player, l.data);
           case 'charges':
             return fromChargesWaiting(l.player, l.data);
+          case 'worlds':
+            return fromOverduePayments(l.player, l.data);
+          case 'renewals':
+            return fromContractsEnding(l.player, l.data);
         }
       }),
     );
@@ -122,6 +135,11 @@ export class NeedsYouPanel {
       case 'charges':
         // This month's charges, the same list the Receipts page opens on.
         return this.api.invoke(getReceiptToDo, { entityId }).then((data) => ({ player, source: 'charges' as const, data }));
+      case 'worlds':
+        // Every client's overdue expected payments (#41).
+        return this.api.invoke(listClientProgress, { entityId }).then((data) => ({ player, source: 'worlds' as const, data }));
+      case 'renewals':
+        return this.api.invoke(getRenewalCalendar, { entityId }).then((data) => ({ player, source: 'renewals' as const, data }));
     }
   }
 

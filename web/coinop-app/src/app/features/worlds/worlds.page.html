@@ -6,6 +6,9 @@
 <div class="flex flex-wrap items-center gap-6 mb-5 text-[13px] text-ink2" aria-label="Client counts">
   <span>Clients <b class="font-pixel text-xs text-ink ml-1.5" data-testid="client-count">{{ loadingClients() ? '…' : clients().length }}</b></span>
   <span class="flex-1"></span>
+  <button type="button" class="btn" (click)="calendarOpen.set(!calendarOpen())" [attr.aria-pressed]="calendarOpen()" [disabled]="!session.activeEntity()">
+    RENEWAL CALENDAR
+  </button>
   <button type="button" class="btn" (click)="matching.set(!matching())" [attr.aria-pressed]="matching()" [disabled]="!session.activeEntity()">
     MATCH PAYMENTS
   </button>
@@ -18,6 +21,10 @@
   <p role="alert" class="pill pill-crit mb-4">{{ err }}</p>
 }
 <p role="status" class="text-sm text-ink2 mb-4 min-h-5" data-testid="worlds-notice">{{ notice() ?? '' }}</p>
+
+@if (calendarOpen() && session.activeEntity(); as entity) {
+  <co-renewal-calendar [entityId]="entity.id" [version]="figuresVersion()" />
+}
 
 @if (matching() && session.activeEntity(); as entity) {
   <co-match-payments [entityId]="entity.id" (matched)="onMatched()" />
@@ -104,6 +111,8 @@
       <button type="button" class="btn" (click)="closeClient()" [attr.aria-label]="'Close ' + client.name">Close</button>
     </div>
     @if (client.contactNotes) { <p class="m-0 mb-3 text-sm text-ink2 whitespace-pre-line">{{ client.contactNotes }}</p> }
+
+    <co-client-progress [entityId]="client.entityId" [clientId]="client.id" [clientName]="client.name" [version]="figuresVersion()" />
 
     @if (drafting()) {
       <form class="border-2 border-line p-4 mb-4" [formGroup]="contractForm" (ngSubmit)="saveDraft()" aria-labelledby="contract-form-h" novalidate>
@@ -344,7 +353,7 @@
             </thead>
             <tbody>
               @for (p of payments(); track p.id) {
-                <tr data-testid="payment-row">
+                <tr data-testid="payment-row" [class.bg-crit-bg]="p.status === 'Overdue'">
                   <td class="px-2 py-2.5 border-b border-line text-ink2" data-testid="payment-due">{{ formatDay(p.dueDate) }}</td>
                   <td class="px-2 py-2.5 border-b border-line">
                     <span class="break-words" data-testid="payment-label">{{ p.label }}</span>

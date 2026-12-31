@@ -1,5 +1,16 @@
-import { charge, deadline, life, receipt, vaultDoc } from '../../testing/needs-you-fixtures';
-import { failureNotes, fromChargesWaiting, fromDeadlines, fromDocuments, fromLives, fromReceipts, sortItems, thisWeek } from './needs-you';
+import { calendar, calendarEntry, charge, clientProgress, deadline, life, overdue, receipt, vaultDoc } from '../../testing/needs-you-fixtures';
+import {
+  failureNotes,
+  fromChargesWaiting,
+  fromContractsEnding,
+  fromDeadlines,
+  fromDocuments,
+  fromLives,
+  fromOverduePayments,
+  fromReceipts,
+  sortItems,
+  thisWeek,
+} from './needs-you';
 
 const ACME = { id: 'b', name: 'Acme LLC' };
 const PERSONAL = { id: 'p', name: 'Personal' };
@@ -66,6 +77,34 @@ describe('needs you this week', () => {
       }),
     ]);
     expect(fromChargesWaiting(PERSONAL, { charges: [charge('1')] })[0].title).toBe('1 charge waiting for a receipt');
+  });
+
+  it('takes every overdue expected payment, named with its client, with what is still to come', () => {
+    const items = fromOverduePayments(ACME, [
+      clientProgress('Sample Client', [overdue('e1', 'Retainer for November 2026', 30, 250000), overdue('e2', 'Hours Dec 1 – Dec 14, 2026', 1, 0, true)]),
+      clientProgress('Sample Client Two', []),
+    ]);
+    expect(items.map((i) => [i.key, i.title, i.status, i.pill, i.days, i.amountCents])).toEqual([
+      ['worlds:e1', 'Sample Client: Retainer for November 2026', '30 days overdue', 'pill-crit', -30, 250000],
+      ['worlds:e2', 'Sample Client: Hours Dec 1 – Dec 14, 2026', '1 day overdue', 'pill-crit', -1, null],
+    ]);
+    expect(items[0]).toMatchObject({ entityId: 'b', entityName: 'Acme LLC', source: 'worlds', path: '/worlds' });
+  });
+
+  it('takes contracts ending in the next 7 days, not later, and not milestones', () => {
+    const items = fromContractsEnding(PERSONAL, calendar([
+      calendarEntry('k0', 0),
+      calendarEntry('k1', 1),
+      calendarEntry('k7', 7),
+      calendarEntry('k8', 8),
+      calendarEntry('m1', 2, { kind: 'MilestoneDue', label: 'Launch', amountCents: 5000 }),
+    ]));
+    expect(items.map((i) => [i.key, i.title, i.status, i.days])).toEqual([
+      ['worlds-ends:k0', 'Sample Client: Contract k0', 'ends today', 0],
+      ['worlds-ends:k1', 'Sample Client: Contract k1', 'ends tomorrow', 1],
+      ['worlds-ends:k7', 'Sample Client: Contract k7', 'ends in 7 days', 7],
+    ]);
+    expect(items[0]).toMatchObject({ entityName: 'Personal', source: 'worlds', pill: 'pill-warn', amountCents: null, path: '/worlds' });
   });
 
   it('sorts overdue first, then soonest, undated last, then by player', () => {

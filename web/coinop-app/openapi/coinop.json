@@ -2478,6 +2478,82 @@
         }
       }
     },
+    "/api/clients/progress": {
+      "get": {
+        "tags": [
+          "Clients"
+        ],
+        "operationId": "ListClientProgress",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "clientId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ClientProgressResponse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/clients/calendar": {
+      "get": {
+        "tags": [
+          "Clients"
+        ],
+        "operationId": "GetRenewalCalendar",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenewalCalendarResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/clients/contracts/{id}": {
       "get": {
         "tags": [
@@ -5784,6 +5860,67 @@
           }
         }
       },
+      "CalendarEntryKind": {
+        "enum": [
+          "ContractEnds",
+          "MilestoneDue"
+        ]
+      },
+      "CalendarEntryResponse": {
+        "required": [
+          "date",
+          "daysLeft",
+          "kind",
+          "contractId",
+          "clientId",
+          "clientName",
+          "contractTitle",
+          "label",
+          "amountCents",
+          "canRenew"
+        ],
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "daysLeft": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CalendarEntryKind"
+          },
+          "contractId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "contractTitle": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "amountCents": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "canRenew": {
+            "type": "boolean"
+          }
+        }
+      },
       "CategorizeRequest": {
         "required": [
           "lines"
@@ -5948,6 +6085,70 @@
           }
         }
       },
+      "ClientProgressResponse": {
+        "required": [
+          "clientId",
+          "entityId",
+          "clientName",
+          "expectedToDateCents",
+          "receivedToDateCents",
+          "toDateIsEstimate",
+          "receivedCents",
+          "overdueCount",
+          "overdueCents",
+          "contracts",
+          "overdue"
+        ],
+        "type": "object",
+        "properties": {
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "entityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "expectedToDateCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "receivedToDateCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "toDateIsEstimate": {
+            "type": "boolean"
+          },
+          "receivedCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "overdueCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "overdueCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "contracts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractProgressResponse"
+            }
+          },
+          "overdue": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverduePaymentResponse"
+            }
+          }
+        }
+      },
       "ClientResponse": {
         "required": [
           "id",
@@ -6075,6 +6276,102 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "ContractProgressResponse": {
+        "required": [
+          "contractId",
+          "clientId",
+          "entityId",
+          "title",
+          "status",
+          "startDate",
+          "termEnd",
+          "expectedToDateCents",
+          "receivedToDateCents",
+          "toDateIsEstimate",
+          "notEstimatedCount",
+          "receivedCents",
+          "termExpectedCents",
+          "termIsEstimate",
+          "overdueCount",
+          "overdueCents",
+          "overdue"
+        ],
+        "type": "object",
+        "properties": {
+          "contractId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "entityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ContractStatus"
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "termEnd": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "expectedToDateCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "receivedToDateCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "toDateIsEstimate": {
+            "type": "boolean"
+          },
+          "notEstimatedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "receivedCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "termExpectedCents": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "termIsEstimate": {
+            "type": "boolean"
+          },
+          "overdueCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "overdueCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "overdue": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverduePaymentResponse"
+            }
           }
         }
       },
@@ -7342,6 +7639,50 @@
           }
         }
       },
+      "OverduePaymentResponse": {
+        "required": [
+          "id",
+          "contractId",
+          "contractTitle",
+          "label",
+          "dueDate",
+          "remainingCents",
+          "isEstimate",
+          "daysOverdue"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contractId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contractTitle": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "remainingCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "isEstimate": {
+            "type": "boolean"
+          },
+          "daysOverdue": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "PaymentSuggestion": {
         "required": [
           "payment",
@@ -7878,6 +8219,30 @@
           "expectedPaymentId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "RenewalCalendarResponse": {
+        "required": [
+          "from",
+          "to",
+          "entries"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CalendarEntryResponse"
+            }
           }
         }
       },

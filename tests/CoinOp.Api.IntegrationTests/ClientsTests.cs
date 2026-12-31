@@ -321,7 +321,7 @@ public sealed class ClientsTests(ApiFactory factory)
     ];
 
     /// <summary>
-    /// Clients keeps to its own schema, like Deadlines (#33), expected payments (#39) and payment matching (#40) included: everything its store maps is in "clients", and every SQL
+    /// Clients keeps to its own schema, like Deadlines (#33), expected payments (#39), payment matching (#40) and progress (#41) included: everything its store maps is in "clients", and every SQL
     /// statement its sessions send while the routes run names no other schema. Its events and streams are there too.
     /// </summary>
     [Fact]
@@ -371,6 +371,10 @@ public sealed class ClientsTests(ApiFactory factory)
                 .EnsureSuccessStatusCode();
             await factory.Host.TrackActivity().Timeout(TimeSpan.FromSeconds(30)).ExecuteAndWaitAsync((IMessageContext context) => context.PublishAsync(
                 new TransactionMovedToEntity("local", deposit, Business, Personal, DateTimeOffset.UtcNow)).AsTask());
+            // Progress and the renewal calendar (#41).
+            (await _client.GetAsync($"/api/clients/progress?entityId={Business}", Ct)).EnsureSuccessStatusCode();
+            (await _client.GetAsync($"/api/clients/progress?entityId={Business}&clientId={client.Id}", Ct)).EnsureSuccessStatusCode();
+            (await _client.GetAsync($"/api/clients/calendar?entityId={Business}", Ct)).EnsureSuccessStatusCode();
             (await _client.GetAsync($"/api/clients?entityId={Business}", Ct)).EnsureSuccessStatusCode();
             (await _client.GetAsync($"/api/clients/{client.Id}/contracts?entityId={Business}", Ct)).EnsureSuccessStatusCode();
             (await _client.PutAsJsonAsync($"/api/clients/{client.Id}?entityId={Business}", new ClientDetails(client.Name, null, "x"), Ct))

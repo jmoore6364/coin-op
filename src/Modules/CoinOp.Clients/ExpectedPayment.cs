@@ -120,13 +120,16 @@ public static class ExpectedPaymentSchedule
 
     private static readonly CultureInfo En = CultureInfo.InvariantCulture;
 
-    /// <summary>Every payment <paramref name="c"/>'s terms say to expect, by due date.</summary>
-    public static List<ScheduledPayment> For(Contract c, DateOnly today)
+    /// <summary>
+    /// Every payment <paramref name="c"/>'s terms say to expect, by due date. Retainer and hourly ones go up to
+    /// <paramref name="until"/> when given (the progress bar's whole term, #41), otherwise up to the rolling horizon.
+    /// </summary>
+    public static List<ScheduledPayment> For(Contract c, DateOnly today, DateOnly? until = null)
     {
         // Only a signed contract has payments to expect: a draft, or one ended without ever being signed, has none.
         if (c.Status == ContractStatus.Draft || c.SignedOn is null || c.Rates.Count == 0) return [];
         var last = Earlier(c.EndDate, c.EndedOn);
-        var horizon = today.AddMonths(ExpectedPaymentRules.HorizonMonths);
+        var horizon = until ?? today.AddMonths(ExpectedPaymentRules.HorizonMonths);
         var list = new List<ScheduledPayment>();
 
         for (var i = 0; i < c.Rates.Count; i++)

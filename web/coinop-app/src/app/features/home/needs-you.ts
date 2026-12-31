@@ -5,21 +5,24 @@
  */
 
 import type { AtRiskLife } from '../../api/models/at-risk-life';
+import type { ClientProgressResponse } from '../../api/models/client-progress-response';
 import type { DeadlineResponse } from '../../api/models/deadline-response';
 import type { ReceiptResponse } from '../../api/models/receipt-response';
 import type { ReceiptToDoResponse } from '../../api/models/receipt-to-do-response';
+import type { RenewalCalendarResponse } from '../../api/models/renewal-calendar-response';
 import type { VaultDocumentResponse } from '../../api/models/vault-document-response';
 import { daysLeftLabel } from '../levels/levels';
 import { splitCharges } from '../receipts/matching';
 import { inReviewQueue } from '../receipts/receipts';
+import { daysOverdueLabel, endsWords } from '../worlds/progress';
 
 /** Due within this many days (or overdue) counts as this week. */
 export const WEEK_DAYS = 7;
 
 /** Where an item comes from: the area it links to. */
-export type NeedsYouSource = 'levels' | 'inventory' | 'lives' | 'receipts';
+export type NeedsYouSource = 'levels' | 'inventory' | 'lives' | 'receipts' | 'worlds';
 
-export const SOURCES: readonly NeedsYouSource[] = ['levels', 'inventory', 'lives', 'receipts'];
+export const SOURCES: readonly NeedsYouSource[] = ['levels', 'inventory', 'lives', 'receipts', 'worlds'];
 
 export interface NeedsYouPlayer {
   id: string;
@@ -176,6 +179,47 @@ export function fromChargesWaiting(player: NeedsYouPlayer, todo: Pick<ReceiptToD
       path: '/receipts',
     },
   ];
+}
+
+/**
+ * Worlds (#41): each overdue expected payment, named with its client, with what is still to come on it (its own amount;
+ * none when it is an hourly payment not estimated yet).
+ */
+export function fromOverduePayments(player: NeedsYouPlayer, clients: readonly Pick<ClientProgressResponse, 'clientName' | 'overdue'>[]): NeedsYouItem[] {
+  return clients.flatMap((c) =>
+    c.overdue.map((o) => ({
+      key: `worlds:${o.id}`,
+      entityId: player.id,
+      entityName: player.name,
+      source: 'worlds' as const,
+      title: `${c.clientName}: ${o.label}`,
+      status: daysOverdueLabel(o.daysOverdue),
+      pill: 'pill-crit',
+      days: -o.daysOverdue,
+      boss: false,
+      amountCents: o.isEstimate && o.remainingCents === 0 ? null : o.remainingCents,
+      path: '/worlds',
+    })),
+  );
+}
+
+/** Worlds (#41): contracts that end in the next 7 days (renew them or let them end), from the renewal calendar. */
+export function fromContractsEnding(player: NeedsYouPlayer, calendar: Pick<RenewalCalendarResponse, 'entries'>): NeedsYouItem[] {
+  return calendar.entries
+    .filter((e) => e.kind === 'ContractEnds' && e.daysLeft >= 0 && thisWeek(e.daysLeft))
+    .map((e) => ({
+      key: `worlds-ends:${e.contractId}`,
+      entityId: player.id,
+      entityName: player.name,
+      source: 'worlds' as const,
+      title: `${e.clientName}: ${e.contractTitle}`,
+      status: endsWords(e.daysLeft),
+      pill: 'pill-warn',
+      days: e.daysLeft,
+      boss: false,
+      amountCents: null,
+      path: '/worlds',
+    }));
 }
 
 /** Soonest first (overdue at the top), undated items after; then by player and title, so the order is stable. */

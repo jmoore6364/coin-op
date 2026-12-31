@@ -1,0 +1,45 @@
+<section class="card mb-5" aria-labelledby="renewal-calendar-h" [attr.aria-busy]="loading()" data-testid="renewal-calendar">
+  <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-3">
+    <h3 id="renewal-calendar-h" class="m-0 text-base font-bold">Renewal calendar</h3>
+    <span class="text-xs text-ink3">
+      Contract end dates and milestones still to come
+      @if (calendar(); as c) { from {{ formatDay(c.from) }} to {{ formatDay(c.to) }} }
+      @else { for the next 12 months }.
+    </span>
+  </div>
+
+  @if (error(); as err) {
+    <p role="alert" class="pill pill-crit mb-3">{{ err }}</p>
+  }
+
+  @for (m of months(); track m.key) {
+    <section class="mb-4 last:mb-0" [attr.aria-labelledby]="'cal-' + m.key">
+      <h4 [id]="'cal-' + m.key" class="m-0 mb-1 text-sm font-bold text-gold" data-testid="calendar-month">{{ m.label }}</h4>
+      <ul class="m-0 p-0 list-none text-sm" [attr.aria-label]="m.label">
+        @for (e of m.entries; track e.kind + e.contractId + e.label + e.date) {
+          <li class="flex flex-wrap items-center gap-2 py-2 border-b border-line last:border-b-0" data-testid="calendar-entry">
+            <span class="w-28 text-ink2 tabular-nums" data-testid="calendar-date">{{ formatDay(e.date) }}</span>
+            <span [class]="'pill ' + kindPill[e.kind]" data-testid="calendar-kind">{{ kindLabel[e.kind] }}</span>
+            <span class="font-semibold break-words" data-testid="calendar-label">{{ e.label }}</span>
+            <span class="text-xs text-ink2 break-words" data-testid="calendar-client">
+              {{ e.clientName }}@if (e.kind === 'MilestoneDue') { · {{ e.contractTitle }} }
+            </span>
+            @if (e.kind === 'ContractEnds' && e.canRenew) { <span class="text-xs text-ink3">renew it or let it end</span> }
+            <span class="ml-auto flex items-center gap-3">
+              @if (e.amountCents !== null && e.amountCents !== undefined) {
+                <span class="tabular-nums" data-testid="calendar-amount">{{ formatCents(e.amountCents) }}</span>
+              }
+              <span class="text-xs text-ink3 w-20 text-right" data-testid="calendar-when">{{ daysLeftWords(e.daysLeft) }}</span>
+            </span>
+          </li>
+        }
+      </ul>
+    </section>
+  } @empty {
+    @if (!loading() && !error()) {
+      <p class="m-0 text-sm text-ink3" data-testid="calendar-empty">Nothing ends or falls due in the next 12 months.</p>
+    } @else if (loading()) {
+      <p class="m-0 text-sm text-ink3">Loading…</p>
+    }
+  }
+</section>

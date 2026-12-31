@@ -119,6 +119,10 @@ export type { ListUnmatchedDeposits$Params as ListUnmatchedDeposits$Params } fro
 export { listUnmatchedDeposits as listUnmatchedDeposits } from './fn/clients/list-unmatched-deposits';
 export type { MatchExpectedPayment$Params as MatchExpectedPayment$Params } from './fn/clients/match-expected-payment';
 export { matchExpectedPayment as matchExpectedPayment } from './fn/clients/match-expected-payment';
+export type { ListClientProgress$Params as ListClientProgress$Params } from './fn/clients/list-client-progress';
+export { listClientProgress as listClientProgress } from './fn/clients/list-client-progress';
+export type { GetRenewalCalendar$Params as GetRenewalCalendar$Params } from './fn/clients/get-renewal-calendar';
+export { getRenewalCalendar as getRenewalCalendar } from './fn/clients/get-renewal-calendar';
 export type { GetContract$Params as GetContract$Params } from './fn/clients/get-contract';
 export { getContract as getContract } from './fn/clients/get-contract';
 export type { SignContract$Params as SignContract$Params } from './fn/clients/sign-contract';

@@ -27,7 +27,9 @@ import { LatestRequest } from '../../core/latest';
 import { NAV } from '../../core/nav';
 import { SessionStore } from '../../core/session.store';
 import { centsToInput, formatCents, formatDay, parseDollars, today } from '../lives/money';
+import { ClientProgress } from './client-progress';
 import { MatchPayments } from './match-payments';
+import { RenewalCalendar } from './renewal-calendar';
 import { TermsEditor, termsGroup, TermsGroup } from './terms-editor';
 import {
   buildTerms,
@@ -67,11 +69,12 @@ const ACTION_DATE: Record<ContractAction, string> = { sign: 'Signed on', rate: '
  * terms, renewed and ended; every step asks first in a panel on the page, and the history shows each one. A contract's
  * expected payments (#39) show on request, with their status; one not settled takes its invoiced amount or is waived.
  * Match payments (#40) shows the deposits that may be expected payments, to confirm or reject; a payment can also be
- * matched to a chosen deposit by hand, and a match undone.
+ * matched to a chosen deposit by hand, and a match undone. An open client shows its income received against expected
+ * (#41), and the renewal calendar shows the player's contract ends and milestones for the next 12 months.
  */
 @Component({
   selector: 'co-worlds-page',
-  imports: [ReactiveFormsModule, TermsEditor, MatchPayments],
+  imports: [ReactiveFormsModule, TermsEditor, MatchPayments, ClientProgress, RenewalCalendar],
   templateUrl: './worlds.page.html',
 })
 export class WorldsPage {
@@ -99,6 +102,10 @@ export class WorldsPage {
 
   /** Whether the match payments view is open. */
   protected readonly matching = signal(false);
+  /** Whether the renewal calendar (#41) is open. */
+  protected readonly calendarOpen = signal(false);
+  /** Bumped after anything that moves the income figures or the calendar, so they load again. */
+  protected readonly figuresVersion = signal(0);
 
   protected readonly clients = signal<ClientResponse[]>([]);
   protected readonly loadingClients = signal(true);
@@ -233,6 +240,7 @@ export class WorldsPage {
     if (!entity) return;
     const client = this.selectedId();
     const payments = this.paymentsId();
+    this.bumpFigures();
     await Promise.all([
       this.loadClients(entity.id),
       client ? this.loadContracts(entity.id, client) : Promise.resolve(),
@@ -534,8 +542,13 @@ export class WorldsPage {
     }
   }
 
-  /** A deposit was matched in the match payments view: the shown payments follow. */
+  private bumpFigures(): void {
+    this.figuresVersion.update((v) => v + 1);
+  }
+
+  /** A deposit was matched in the match payments view: the shown payments and the figures follow. */
   protected onMatched(): void {
+    this.bumpFigures();
     const entity = this.session.activeEntity();
     const payments = this.paymentsId();
     if (entity && payments) void this.loadPayments(entity.id, payments, true);
@@ -568,6 +581,7 @@ export class WorldsPage {
       if (!this.isActive(payment.entityId)) return;
       this.paymentAction.set(null);
       this.notice.set(kind === 'invoice' ? `Saved the invoiced amount for ${payment.label}.` : `Waived ${payment.label}.`);
+      this.bumpFigures();
       if (this.paymentsId() === payment.contractId) void this.loadPayments(payment.entityId, payment.contractId, true);
     } catch (e) {
       if (!this.isActive(payment.entityId)) return;
@@ -603,6 +617,7 @@ export class WorldsPage {
       if (!this.isActive(payment.entityId)) return;
       this.paymentAction.set(null);
       this.notice.set(notice);
+      this.bumpFigures();
       if (this.paymentsId() === payment.contractId) void this.loadPayments(payment.entityId, payment.contractId, true);
     } catch (e) {
       if (!this.isActive(payment.entityId)) return;

@@ -1,0 +1,74 @@
+<!-- Received against expected: one client's figures, all one player's. Nothing here is added up across players. -->
+<section class="border-2 border-line p-4 mb-4" [attr.aria-label]="'Income of ' + clientName()" [attr.aria-busy]="loading()" data-testid="client-progress">
+  <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-3">
+    <h4 class="m-0 text-sm font-bold">Received against expected</h4>
+    <span class="text-xs text-ink3">Payments due up to today, from the contract terms. Waived ones are left out.</span>
+  </div>
+
+  @if (error(); as err) {
+    <p role="alert" class="pill pill-crit mb-3">{{ err }}</p>
+  }
+
+  @if (progress(); as p) {
+    @if (!p.contracts.length) {
+      <p class="m-0 text-sm text-ink3" data-testid="progress-empty">No signed contracts yet, so nothing is expected.</p>
+    } @else {
+      <div class="mb-4" data-testid="client-total">
+        <co-progress-bar [name]="'All contracts to date'" [received]="p.receivedToDateCents" [expected]="p.expectedToDateCents" [estimate]="p.toDateIsEstimate" />
+        @if (p.overdueCount) {
+          <p class="m-0 mt-2"><span class="pill pill-crit" data-testid="client-overdue">{{ overdueLabel(p.overdueCount, p.overdueCents) }}</span></p>
+        }
+      </div>
+
+      <ul class="m-0 p-0 list-none" aria-label="Each contract">
+        @for (k of p.contracts; track k.contractId) {
+          <li class="py-3 border-t border-line" data-testid="contract-progress" [attr.aria-label]="k.title">
+            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-2">
+              <span class="font-semibold text-sm break-words" data-testid="contract-progress-title">{{ k.title }}</span>
+              <span [class]="'pill ' + statusPill[k.status]">{{ k.status }}</span>
+              @if (k.receivedCents > k.receivedToDateCents) {
+                <span class="text-xs text-ink3" data-testid="received-ahead">{{ formatCents(k.receivedCents - k.receivedToDateCents) }} received ahead of its due date</span>
+              }
+            </div>
+            <div class="grid gap-3 md:grid-cols-2">
+              <div data-testid="to-date">
+                <co-progress-bar [name]="'To date'" [received]="k.receivedToDateCents" [expected]="k.expectedToDateCents" [estimate]="k.toDateIsEstimate" />
+                @if (k.notEstimatedCount) {
+                  <p class="m-0 mt-1 text-xs text-ink3">{{ k.notEstimatedCount }} not estimated (no expected hours)</p>
+                }
+              </div>
+              <div data-testid="term">
+                @if (k.termExpectedCents !== null && k.termExpectedCents !== undefined) {
+                  <co-progress-bar
+                    [name]="k.termEnd ? 'Term to ' + formatDay(k.termEnd) : 'Whole contract'"
+                    [received]="k.receivedCents"
+                    [expected]="k.termExpectedCents"
+                    [estimate]="k.termIsEstimate"
+                  />
+                } @else {
+                  <p class="m-0 text-xs text-ink3" data-testid="term-unknown">
+                    {{ k.termEnd ? 'No total for the term yet: some hours are not estimated.' : 'Open-ended: no total for the term.' }}
+                  </p>
+                }
+              </div>
+            </div>
+            @if (k.overdue.length) {
+              <ul class="m-0 mt-2 p-0 list-none" [attr.aria-label]="'Overdue payments of ' + k.title">
+                @for (o of k.overdue; track o.id) {
+                  <li class="flex flex-wrap items-center gap-2 px-2 py-1.5 mt-1 bg-crit-bg text-sm" data-testid="overdue-payment">
+                    <span class="pill pill-crit" data-testid="overdue-days">{{ daysOverdueLabel(o.daysOverdue) }}</span>
+                    <span class="break-words" data-testid="overdue-label">{{ o.label }}</span>
+                    <span class="text-xs text-ink2">due {{ formatDay(o.dueDate) }}</span>
+                    <span class="ml-auto tabular-nums" data-testid="overdue-amount">{{ o.isEstimate ? 'est. ' : '' }}{{ formatCents(o.remainingCents) }}</span>
+                  </li>
+                }
+              </ul>
+            }
+          </li>
+        }
+      </ul>
+    }
+  } @else if (loading()) {
+    <p class="m-0 text-sm text-ink3">Loading…</p>
+  }
+</section>

@@ -122,6 +122,26 @@ Each deposit keeps its best three, highest score first. Nothing is ever matched 
 
 Matches are made one at a time per contract and per deposit (advisory locks), so two at once can't both use one deposit.
 
+## Progress and the renewal calendar (#41)
+
+Worked out when asked, from the contracts and their expected payments (`ContractProgress` in
+src/Modules/CoinOp.Clients/ContractProgress.cs); nothing is stored. Every figure is one player's: a client and its
+contracts belong to one entity, and nothing is added up across players.
+
+- Per signed contract (a draft expects nothing):
+  - To date: the payments due on or before today (waived ones left out, an invoiced amount where set) against what has
+    been received towards them. Marked as an estimate when an hourly estimate is in it; hourly payments without expected
+    hours are counted as not estimated.
+  - The term: every payment the terms say to expect up to the end date (or the day it ended), the saved ones as they
+    stand, against everything received on the contract. Unknown for an open-ended retainer or hourly contract, or when an
+    hourly payment has no amount to expect; an open-ended milestone contract has its milestones' total.
+  - Overdue payments (expected and past their due date), oldest first, with what is still to come and how many days late.
+- Per client: the same to-date figures, what has been received and the overdue payments, across its signed contracts.
+- The renewal calendar: from today to 12 months ahead, by date, each active contract's end date (renew it or let it end)
+  and each milestone payment due and not received yet, with its client.
+- Home's "Needs you this week" lists each overdue expected payment (with what is still to come) and each contract that
+  ends in the next 7 days, labelled with its player, from these two routes.
+
 ## The Worlds page
 
 The client list, add and edit a client, and a client's contracts: draft, sign, new terms, renew and end. Each step opens a
@@ -130,8 +150,10 @@ timeline. Payments opens a contract's expected payments: due date, what each is 
 status pill, and for one not settled, set the invoiced amount or waive it (both ask first). An open payment can be matched
 to a chosen deposit by hand (in full or as part), and each deposit received against a payment can be unmatched (both ask
 first). Match payments opens the suggestions: each deposit, the expected payments it may be with the score and why, and
-Confirm, Part and Reject (each asks first); Reload fetches deposits imported since. With arcade mode off the page is
-"Clients".
+Confirm, Part and Reject (each asks first); Reload fetches deposits imported since. An open client shows its income received against expected (#41): a bar
+for all its contracts to date, and for each signed contract one to date and one for the term, with its overdue payments
+highlighted (they are highlighted in the expected payments table too). Renewal calendar opens the player's contract ends
+and milestones for the next 12 months, by month. With arcade mode off the page is "Clients".
 
 ## API
 
@@ -160,6 +182,8 @@ or an unknown id is 404.
 | `POST /api/clients/expected-payments/{id}/match?entityId=` (transaction id, partial; 409 if the deposit is taken or the payment received or waived) | `MatchExpectedPayment` |
 | `DELETE /api/clients/payment-matches/{transactionId}?entityId=` | `UnmatchPayment` |
 | `POST /api/clients/payment-matches/reject?entityId=` (transaction id, expected payment id) | `RejectPaymentSuggestion` |
+| `GET /api/clients/progress?entityId=&clientId=` (each client's received against expected; client optional) | `ListClientProgress` |
+| `GET /api/clients/calendar?entityId=` (contract ends and open milestones, the next 12 months) | `GetRenewalCalendar` |
 
 The Clients module never reads another module's data: the architecture tests forbid references to other modules (and
 to Npgsql or Weasel directly), and an integration test captures every SQL statement the Clients store sends and checks
