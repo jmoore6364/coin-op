@@ -37,7 +37,7 @@
     [disabled]="!session.activeEntity() || checking()"
     [attr.aria-busy]="checking()"
     [attr.aria-label]="'Check ' + sourcesLabel(session.arcadeMode()) + ' now'"
-    [title]="'Expiring documents and renewals become deadlines. They are also checked every few hours.'"
+    [title]="'Expiring documents, renewals, contract ends and client requirements become deadlines. They are also checked every few hours.'"
   >
     {{ checking() ? 'CHECKING…' : 'CHECK NOW' }}
   </button>

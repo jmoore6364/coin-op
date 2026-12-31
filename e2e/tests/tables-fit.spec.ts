@@ -77,3 +77,28 @@ test('the match payments table fits the page at 1280 pixels', async ({ page }) =
   }).toPass({ timeout: 30_000 });
   expect(await overflows(page)).toEqual([]);
 });
+
+test('a client’s requirements table fits the page at 1280 pixels', async ({ page }) => {
+  // Worlds (#42): the table shows only for an open client, so this test makes one with a requirement.
+  const entityId = '0b9f6a52-3c1d-4b8e-9a51-0c0f1e7d2a01';
+  const name = `Sample Client ${Date.now()}`;
+  const created = await page.request.post(`/api/clients?entityId=${entityId}`, { data: { name, payerNames: [], contactNotes: null } });
+  expect(created.ok()).toBe(true);
+  const client = (await created.json()) as { id: string };
+  const added = await page.request.post(`/api/clients/${client.id}/requirements?entityId=${entityId}`, {
+    data: { type: 'WorkersCompForm', name: null, renewBy: '2099-06-30', recurrence: 'Yearly', documentId: null, notes: 'Sample note that is long enough to be cut short in its cell' },
+  });
+  expect(added.ok()).toBe(true);
+
+  await page.goto('/home');
+  await switchPlayer(page, 'Acme LLC');
+  await page.goto('/worlds');
+  await page.getByRole('button', { name: `Open ${name}` }).click();
+  const requirements = page.getByRole('region', { name: `Requirements of ${name}` });
+  await expect(requirements).toHaveAttribute('aria-busy', 'false');
+  await expect(requirements.getByTestId('requirement-row').first()).toBeVisible();
+  expect(await overflows(page)).toEqual([]);
+  await requirements.getByRole('button', { name: "Delete Workers' comp form" }).click();
+  await expect(requirements.getByRole('button', { name: 'Yes, delete' })).toBeVisible();
+  expect(await overflows(page)).toEqual([]);
+});

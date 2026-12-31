@@ -1,0 +1,139 @@
+<!-- What this client asks for, and by when. Each renew-by date becomes a deadline about 30 days ahead. -->
+<section class="border-2 border-line p-4 mb-4" [attr.aria-label]="'Requirements of ' + clientName()" [attr.aria-busy]="loading()" data-testid="client-requirements">
+  <div class="flex flex-wrap items-baseline gap-x-4 gap-y-2 mb-3">
+    <h4 class="m-0 text-sm font-bold">Requirements</h4>
+    <span class="text-xs text-ink3">Documents the client asks for. Each becomes a deadline on {{ session.arcadeMode() ? 'Levels' : 'Deadlines' }} 30 days before it is due.</span>
+    <span class="flex-1"></span>
+    <button type="button" class="btn" (click)="startAdd()" [disabled]="saving()">+ ADD REQUIREMENT</button>
+  </div>
+
+  @if (error(); as err) {
+    <p role="alert" class="pill pill-crit mb-3">{{ err }}</p>
+  }
+  <p role="status" class="text-sm text-ink2 mb-2 min-h-5" data-testid="requirements-notice">{{ notice() ?? '' }}</p>
+
+  @if (editing()) {
+    <form class="border-2 border-gold p-4 mb-3" [formGroup]="form" (ngSubmit)="save()" [attr.aria-label]="editing() === 'new' ? 'Add a requirement' : 'Edit requirement'" novalidate>
+      <h4 class="m-0 mb-3 text-sm font-bold">{{ editing() === 'new' ? 'Add a requirement' : 'Edit requirement' }}</h4>
+      <div class="grid gap-3 sm:grid-cols-3 mb-1">
+        <label class="field">
+          <span>Document</span>
+          <select formControlName="type">
+            @for (t of types; track t) { <option [value]="t">{{ typeLabel[t] }}</option> }
+          </select>
+        </label>
+        <label class="field">
+          <span>Name <small class="text-ink3">({{ form.controls.type.value === 'Other' ? 'required' : 'optional' }})</small></span>
+          <input formControlName="name" autocomplete="off" maxlength="80" />
+        </label>
+        <label class="field">
+          <span>Renew by</span>
+          <input type="date" formControlName="renewBy" />
+        </label>
+        <label class="field">
+          <span>Repeats</span>
+          <select formControlName="recurrence">
+            @for (r of recurrences; track r) { <option [value]="r">{{ recurrenceLabel[r] }}</option> }
+          </select>
+        </label>
+        <label class="field sm:col-span-2">
+          <span>Linked document <small class="text-ink3">(optional, from {{ session.arcadeMode() ? 'Inventory' : 'Documents' }})</small></span>
+          <select formControlName="documentId">
+            <option value="">None</option>
+            @for (d of documents(); track d.id) { <option [value]="d.id">{{ d.title }}</option> }
+          </select>
+        </label>
+        <label class="field sm:col-span-3">
+          <span>Notes <small class="text-ink3">(optional)</small></span>
+          <textarea formControlName="notes" rows="2" maxlength="2000"></textarea>
+        </label>
+      </div>
+      @if (formError(); as err) {
+        <p role="alert" class="pill pill-crit mt-3 mb-0">{{ err }}</p>
+      }
+      <div class="flex gap-2 mt-3">
+        <button type="submit" class="btn btn-primary" [disabled]="saving()">{{ saving() ? 'SAVING…' : 'SAVE' }}</button>
+        <button type="button" class="btn" (click)="editing.set(null)">Close</button>
+      </div>
+    </form>
+  }
+
+  @if (action(); as a) {
+    @if (a.kind === 'renew') {
+      <form class="border-2 border-gold p-4 mb-3" [formGroup]="renewForm" (ngSubmit)="confirm()" [attr.aria-label]="'Renewed ' + a.requirement.name" novalidate>
+        <h4 class="m-0 mb-3 text-sm font-bold">{{ a.requirement.name }} renewed?</h4>
+        <div class="grid gap-3 sm:grid-cols-3 mb-1">
+          <label class="field">
+            <span>Next renew by</span>
+            <input type="date" formControlName="nextRenewBy" />
+          </label>
+          <label class="field sm:col-span-2">
+            <span>New document <small class="text-ink3">(optional; leave as is to keep the link)</small></span>
+            <select formControlName="documentId">
+              <option value="">Keep {{ docLabel(a.requirement.documentId) || 'none' }}</option>
+              @for (d of documents(); track d.id) { <option [value]="d.id">{{ d.title }}</option> }
+            </select>
+          </label>
+        </div>
+        @if (actionError(); as err) {
+          <p role="alert" class="pill pill-crit mt-3 mb-0">{{ err }}</p>
+        }
+        <div class="flex gap-2 mt-3">
+          <button type="submit" class="btn btn-primary" [disabled]="saving()">Yes, renewed</button>
+          <button type="button" class="btn" (click)="action.set(null)">No</button>
+        </div>
+      </form>
+    } @else if (actionError(); as err) {
+      <p role="alert" class="pill pill-crit mb-3">{{ err }}</p>
+    }
+  }
+
+  <div class="overflow-x-auto">
+    <table class="w-full table-fixed min-w-[48rem] border-collapse text-sm" aria-label="Requirements">
+      <thead>
+        <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Requirement</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold">Renew by</th>
+          <th class="w-48 px-2 py-1.5 border-b-2 border-line font-semibold">Status</th>
+          <th class="w-24 px-2 py-1.5 border-b-2 border-line font-semibold">Repeats</th>
+          <th class="w-52 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (r of requirements(); track r.id) {
+          <tr data-testid="requirement-row">
+            <td class="px-2 py-2.5 border-b border-line">
+              <span class="font-semibold break-words" data-testid="requirement-name">{{ r.name }}</span>
+              @if (r.name !== typeLabel[r.type] && r.type !== 'Other') { <span class="block text-xs text-ink3">{{ typeLabel[r.type] }}</span> }
+              @if (r.documentId) { <span class="block text-xs text-ink2 truncate" data-testid="requirement-document">{{ docLabel(r.documentId) }}</span> }
+              @if (r.notes) { <span class="block text-xs text-ink3 truncate" [title]="r.notes">{{ r.notes }}</span> }
+            </td>
+            <td class="px-2 py-2.5 border-b border-line text-ink2" data-testid="requirement-renew-by">{{ formatDay(r.renewBy) }}</td>
+            <td class="px-2 py-2.5 border-b border-line">
+              <span [class]="'pill ' + statusPill[r.status]" data-testid="requirement-status" [title]="statusLabel[r.status]">{{ renewByLabel(r.daysLeft) }}</span>
+              @if (r.onLevels) { <span class="pill pill-idle ml-1" data-testid="requirement-on-levels">{{ onLevelsLabel(session.arcadeMode()) }}</span> }
+            </td>
+            <td class="px-2 py-2.5 border-b border-line text-ink2" data-testid="requirement-recurrence">{{ recurrenceLabel[r.recurrence] }}</td>
+            <td class="px-2 py-2 border-b border-line">
+              <div class="row-actions">
+                @if (isAsking(r) === 'delete') {
+                  <span class="text-xs text-ink2 mr-1">Delete it?</span>
+                  <button type="button" class="btn !border-pink" [disabled]="saving()" (click)="confirm()">Yes, delete</button>
+                  <button type="button" class="btn" (click)="action.set(null)">No</button>
+                } @else {
+                  <button type="button" class="btn" [disabled]="saving()" (click)="ask(r, 'renew')" [attr.aria-label]="'Renewed ' + r.name">Renewed</button>
+                  <button type="button" class="btn" [disabled]="saving()" (click)="startEdit(r)" [attr.aria-label]="'Edit ' + r.name">Edit</button>
+                  <button type="button" class="btn" [disabled]="saving()" (click)="ask(r, 'delete')" [attr.aria-label]="'Delete ' + r.name">Delete</button>
+                }
+              </div>
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="5" class="px-2 py-3 text-ink3">{{ loading() ? 'Loading…' : 'None yet. Add what this client asks for, such as a certificate of insurance.' }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>

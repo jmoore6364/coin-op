@@ -9,7 +9,7 @@ import { isoDay, clearOfMidnight } from './days';
 // packet, and a document that is about to expire becomes a Levels deadline that shows on Home this week.
 //
 // Made-up names and files only. Every run uses its own documents, packet and titles, so it can run again on the same data.
-// "Check Inventory and Lives now" on Levels runs the expiry sweep at once instead of waiting for the daily one.
+// "Check Inventory, Lives and Worlds now" on Levels runs the expiry sweep at once instead of waiting for the daily one.
 
 const ACME = '0b9f6a52-3c1d-4b8e-9a51-0c0f1e7d2a01';
 const PERSONAL = '0b9f6a52-3c1d-4b8e-9a51-0c0f1e7d2a02';
@@ -148,8 +148,8 @@ test('Phase 2 Done line: a vendor packet comes out of the vault in one click, an
   await expect(switcher(page)).toContainText('Acme LLC');
   const deadlines = page.getByRole('region', { name: 'Deadlines' });
   await expect(deadlines).toHaveAttribute('aria-busy', 'false');
-  await page.getByRole('button', { name: 'Check Inventory and Lives now' }).click();
-  await expect(page.getByTestId('levels-notice')).toHaveText(/from Inventory and Lives/);
+  await page.getByRole('button', { name: 'Check Inventory, Lives and Worlds now' }).click();
+  await expect(page.getByTestId('levels-notice')).toHaveText(/from Inventory, Lives and Worlds/);
   await expect(deadlines).toHaveAttribute('aria-busy', 'false');
   const level = deadlines.getByRole('row').filter({ hasText: `Renew ${goodStanding}` });
   await expect(level).toHaveCount(1);

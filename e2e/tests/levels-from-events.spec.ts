@@ -44,8 +44,8 @@ test('expiring documents and renewals become levels, once', async ({ page }) => 
   const table = page.getByRole('region', { name: 'Deadlines' });
   await expect(table).toHaveAttribute('aria-busy', 'false');
 
-  await page.getByRole('button', { name: 'Check Inventory and Lives now' }).click();
-  await expect(page.getByTestId('levels-notice')).toHaveText(/from Inventory and Lives/);
+  await page.getByRole('button', { name: 'Check Inventory, Lives and Worlds now' }).click();
+  await expect(page.getByTestId('levels-notice')).toHaveText(/from Inventory, Lives and Worlds/);
   await expect(table).toHaveAttribute('aria-busy', 'false');
 
   const coiRow = table.getByRole('row').filter({ hasText: `Renew ${coi}` });
@@ -60,8 +60,8 @@ test('expiring documents and renewals become levels, once', async ({ page }) => 
   await expect(lifeRow.getByTestId('days-left')).toHaveText('3 days left');
 
   // Again: nothing new, and still one of each.
-  await page.getByRole('button', { name: 'Check Inventory and Lives now' }).click();
-  await expect(page.getByTestId('levels-notice')).toHaveText('Nothing new from Inventory and Lives.');
+  await page.getByRole('button', { name: 'Check Inventory, Lives and Worlds now' }).click();
+  await expect(page.getByTestId('levels-notice')).toHaveText('Nothing new from Inventory, Lives and Worlds.');
   await expect(coiRow).toHaveCount(1);
   await expect(lifeRow).toHaveCount(1);
 
@@ -69,7 +69,7 @@ test('expiring documents and renewals become levels, once', async ({ page }) => 
   await page.getByLabel('Arcade mode').uncheck();
   await expect(coiRow.getByTestId('deadline-source')).toHaveText('from Documents');
   await expect(lifeRow.getByTestId('deadline-source')).toHaveText('from Subscriptions');
-  await expect(page.getByRole('button', { name: 'Check Documents and Subscriptions now' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check Documents, Subscriptions and Clients now' })).toBeVisible();
   await page.getByLabel('Arcade mode').check();
 
   // Done and deleted, they do not come back.
@@ -79,8 +79,8 @@ test('expiring documents and renewals become levels, once', async ({ page }) => 
   await lifeRow.getByRole('button', { name: `Delete ${vendor} renews` }).click();
   await table.getByRole('button', { name: 'Yes, delete' }).click();
   await expect(lifeRow).toHaveCount(0);
-  await page.getByRole('button', { name: 'Check Inventory and Lives now' }).click();
-  await expect(page.getByTestId('levels-notice')).toHaveText('Nothing new from Inventory and Lives.');
+  await page.getByRole('button', { name: 'Check Inventory, Lives and Worlds now' }).click();
+  await expect(page.getByTestId('levels-notice')).toHaveText('Nothing new from Inventory, Lives and Worlds.');
   await expect(coiRow).toHaveCount(0);
   await expect(lifeRow).toHaveCount(0);
 

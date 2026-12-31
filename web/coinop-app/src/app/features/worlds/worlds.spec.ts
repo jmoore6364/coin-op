@@ -290,7 +290,8 @@ describe('WorldsPage', () => {
       contract('b', 'c1', 'k1', 'Monthly retainer', { status: 'Active', signedOn: '2026-12-20' }),
       contract('b', 'c1', 'k2', 'Website build', { endDate: null }),
     ]);
-    expect(api.calls.at(-1)!.params).toEqual({ clientId: 'c1', entityId: 'b' });
+    // The open client also loads its progress and requirements (#41, #42): find the contracts call among them.
+    expect(api.calls.filter((c) => c.fn === listClientContracts).at(-1)!.params).toEqual({ clientId: 'c1', entityId: 'b' });
     expect(texts(el, 'contract-title')).toEqual(['Monthly retainer', 'Website build']);
     expect(texts(el, 'contract-status')).toEqual(['Active', 'Draft']);
     expect(texts(el, 'contract-terms')).toEqual(['$2,500.00 monthly, due on day 1', '$2,500.00 monthly, due on day 1']);

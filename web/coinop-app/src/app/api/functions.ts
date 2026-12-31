@@ -123,6 +123,10 @@ export type { ListClientProgress$Params as ListClientProgress$Params } from './f
 export { listClientProgress as listClientProgress } from './fn/clients/list-client-progress';
 export type { GetRenewalCalendar$Params as GetRenewalCalendar$Params } from './fn/clients/get-renewal-calendar';
 export { getRenewalCalendar as getRenewalCalendar } from './fn/clients/get-renewal-calendar';
+export type { ListClientRequirements$Params as ListClientRequirements$Params } from './fn/clients/list-client-requirements';
+export { listClientRequirements as listClientRequirements } from './fn/clients/list-client-requirements';
+export type { AddClientRequirement$Params as AddClientRequirement$Params } from './fn/clients/add-client-requirement';
+export { addClientRequirement as addClientRequirement } from './fn/clients/add-client-requirement';
 export type { GetContract$Params as GetContract$Params } from './fn/clients/get-contract';
 export { getContract as getContract } from './fn/clients/get-contract';
 export type { SignContract$Params as SignContract$Params } from './fn/clients/sign-contract';
@@ -145,6 +149,12 @@ export type { RejectPaymentSuggestion$Params as RejectPaymentSuggestion$Params }
 export { rejectPaymentSuggestion as rejectPaymentSuggestion } from './fn/clients/reject-payment-suggestion';
 export type { UnmatchPayment$Params as UnmatchPayment$Params } from './fn/clients/unmatch-payment';
 export { unmatchPayment as unmatchPayment } from './fn/clients/unmatch-payment';
+export type { UpdateClientRequirement$Params as UpdateClientRequirement$Params } from './fn/clients/update-client-requirement';
+export { updateClientRequirement as updateClientRequirement } from './fn/clients/update-client-requirement';
+export type { DeleteClientRequirement$Params as DeleteClientRequirement$Params } from './fn/clients/delete-client-requirement';
+export { deleteClientRequirement as deleteClientRequirement } from './fn/clients/delete-client-requirement';
+export type { RenewClientRequirement$Params as RenewClientRequirement$Params } from './fn/clients/renew-client-requirement';
+export { renewClientRequirement as renewClientRequirement } from './fn/clients/renew-client-requirement';
 export type { GetSubscriptionsStatus$Params as GetSubscriptionsStatus$Params } from './fn/subscriptions/get-subscriptions-status';
 export { getSubscriptionsStatus as getSubscriptionsStatus } from './fn/subscriptions/get-subscriptions-status';
 export type { GetLivesAtRisk$Params as GetLivesAtRisk$Params } from './fn/subscriptions/get-lives-at-risk';

@@ -90,10 +90,11 @@ export function countdown(dueDate: string, now: Date): Countdown {
   return { running: true, days, hours, label };
 }
 
-/** Levels (#33): the modules that make deadlines from their events, by the name the API gives them, with both labels. */
+/** Levels (#33, #42): the modules that make deadlines from their events, by the name the API gives them, with both labels. */
 const SOURCES: Record<string, { arcade: string; plain: string }> = {
   Documents: { arcade: 'Inventory', plain: 'Documents' },
   Subscriptions: { arcade: 'Lives', plain: 'Subscriptions' },
+  Clients: { arcade: 'Worlds', plain: 'Clients' },
 };
 
 /** "from Inventory" (or "from Documents" in plain mode) for a deadline another module made; empty for one added by hand. */
@@ -103,13 +104,16 @@ export function sourceLabel(module: string | null | undefined, arcade: boolean):
   return `from ${names ? (arcade ? names.arcade : names.plain) : module}`;
 }
 
-/** Where "check now" looks, by the areas' names in the current mode: "Inventory and Lives" or "Documents and Subscriptions". */
+/**
+ * Where "check now" looks, by the areas' names in the current mode: "Inventory, Lives and Worlds" or "Documents,
+ * Subscriptions and Clients".
+ */
 export function sourcesLabel(arcade: boolean): string {
   const names = (module: string) => (arcade ? SOURCES[module].arcade : SOURCES[module].plain);
-  return `${names('Documents')} and ${names('Subscriptions')}`;
+  return `${names('Documents')}, ${names('Subscriptions')} and ${names('Clients')}`;
 }
 
-/** What a "check now" found, e.g. "Added 2 levels from Inventory and Lives, and 1 for another player." */
+/** What a "check now" found, e.g. "Added 2 levels from Inventory, Lives and Worlds, and 1 for another player." */
 export function sourceCheckNotice(added: number, forOthers: number, arcade: boolean): string {
   const unit = arcade ? 'level' : 'deadline';
   const plural = (n: number) => `${n} ${unit}${n === 1 ? '' : 's'}`;

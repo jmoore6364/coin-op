@@ -24,6 +24,7 @@ public sealed partial class ClientsModule
         ConfigureContracts(opts);
         ConfigureExpectedPayments(opts);
         ConfigureMatching(opts);
+        ConfigureRequirements(opts);
     }
 
     private static void ConfigureContracts(StoreOptions opts)
@@ -46,6 +47,7 @@ public sealed partial class ClientsModule
         MapExpectedPaymentRoutes(group);
         MapMatchingRoutes(group);
         MapProgressRoutes(group);
+        MapRequirementRoutes(group);
     }
 
     private static void MapClientRoutes(RouteGroupBuilder group)
@@ -116,6 +118,8 @@ public sealed partial class ClientsModule
                 return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict,
                     title: "That client has contracts, so it can't be deleted. End its contracts instead.");
             session.Delete(client);
+            // Its requirements (#42) go with it.
+            session.DeleteWhere<ClientRequirement>(r => r.ClientId == client.Id && r.EntityId == entityId);
             if (await Save(session, ct) is { } conflict) return conflict;
             return TypedResults.NoContent();
         }).WithName("DeleteClient");

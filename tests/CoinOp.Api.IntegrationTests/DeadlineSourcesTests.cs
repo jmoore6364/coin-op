@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.RegularExpressions;
+using CoinOp.Contracts.Clients;
 using CoinOp.Contracts.Documents;
 using CoinOp.Contracts.Subscriptions;
 using CoinOp.Deadlines;
@@ -285,12 +286,18 @@ public sealed class DeadlineSourcesTests(ApiFactory factory)
         {
             var docId = Guid.NewGuid();
             var subId = Guid.NewGuid();
+            var contractId = Guid.NewGuid();
+            var requirementId = Guid.NewGuid();
             await Deliver(new DocumentExpiring(docId, tenant, Business, "Sample bond", "Other", today.AddDays(4), DateTimeOffset.UtcNow));
             await Deliver(new RenewalDue(subId, tenant, Business, "Sample Hosting", 900, "USD", today.AddDays(1), false, DateTimeOffset.UtcNow));
+            // Worlds (#42): a contract ending and a client requirement due.
+            await Deliver(new ContractRenewalDue(tenant, Business, Guid.NewGuid(), contractId, "Sample Client", "Retainer", today.AddDays(8), DateTimeOffset.UtcNow));
+            await Deliver(new ClientRequirementDue(tenant, Business, Guid.NewGuid(), requirementId, "Sample Client", "W9", "W-9", today.AddDays(9), null, DateTimeOffset.UtcNow));
             await Upload(Business, "Sample COI, schema check", today.AddDays(6));
             var checkedNow = await CheckNow(Business);
-            var made = (await FromSource(Business, docId)).Concat(await FromSource(Business, subId)).Concat(checkedNow.Added).ToList();
-            made.Count.ShouldBe(3);
+            var made = (await FromSource(Business, docId)).Concat(await FromSource(Business, subId))
+                .Concat(await FromSource(Business, contractId)).Concat(await FromSource(Business, requirementId)).Concat(checkedNow.Added).ToList();
+            made.Count.ShouldBe(5);
             (await _client.PostAsync($"/api/deadlines/{made[0].Id}/complete?entityId={Business}", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
             (await _client.GetAsync($"/api/deadlines/summary?entityId={Business}", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
             foreach (var d in made) await Delete(d);

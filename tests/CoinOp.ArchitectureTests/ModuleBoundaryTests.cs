@@ -81,15 +81,15 @@ public sealed class ModuleBoundaryTests
         var deadlines = ModuleCatalog.All.Single(m => m.Name == "Deadlines").GetType().Assembly;
 
         deadlines.GetReferencedAssemblies().Select(r => r.Name)
-            .ShouldNotContain(n => n == "CoinOp.Documents" || n == "CoinOp.Subscriptions");
+            .ShouldNotContain(n => n == "CoinOp.Documents" || n == "CoinOp.Subscriptions" || n == "CoinOp.Clients");
         var result = Types.InAssembly(deadlines)
-            .ShouldNot().HaveDependencyOnAny("CoinOp.Documents", "CoinOp.Subscriptions", "Npgsql", "Weasel")
+            .ShouldNot().HaveDependencyOnAny("CoinOp.Documents", "CoinOp.Subscriptions", "CoinOp.Clients", "Npgsql", "Weasel")
             .GetResult();
         result.IsSuccessful.ShouldBeTrue(Describe(result));
 
         // The events it turns into deadlines are Contracts types.
         Types.InAssembly(deadlines).That().HaveNameEndingWith("SourceHandler").Should()
-            .HaveDependencyOnAll("CoinOp.Contracts.Documents", "CoinOp.Contracts.Subscriptions").GetResult()
+            .HaveDependencyOnAll("CoinOp.Contracts.Documents", "CoinOp.Contracts.Subscriptions", "CoinOp.Contracts.Clients").GetResult()
             .IsSuccessful.ShouldBeTrue();
     }
 
@@ -104,6 +104,26 @@ public sealed class ModuleBoundaryTests
 
         var result = Types.InAssembly(clients).ShouldNot().HaveDependencyOnAny("Npgsql", "Weasel").GetResult();
         result.IsSuccessful.ShouldBeTrue(Describe(result));
+    }
+
+    /// <summary>
+    /// Worlds (#42): contract renewals and client requirements become Levels deadlines through events Clients publishes
+    /// (CoinOp.Contracts.Clients). Clients does not know who listens: it references neither the Deadlines module nor the
+    /// Deadlines contracts. DeadlineSourcesTests and ClientsTests check at run time that each store keeps to its own schema.
+    /// </summary>
+    [Fact]
+    public void Clients_publishes_its_deadline_dates_without_knowing_Deadlines()
+    {
+        var clients = ModuleCatalog.All.Single(m => m.Name == "Clients").GetType().Assembly;
+
+        clients.GetReferencedAssemblies().Select(r => r.Name).ShouldNotContain("CoinOp.Deadlines");
+        var result = Types.InAssembly(clients).ShouldNot().HaveDependencyOnAny("CoinOp.Deadlines", "CoinOp.Contracts.Deadlines").GetResult();
+        result.IsSuccessful.ShouldBeTrue(Describe(result));
+
+        // The events are Contracts types, which Clients publishes from its deadline check.
+        Types.InAssembly(clients).That().HaveName("CheckClientDeadlinesHandler").Should()
+            .HaveDependencyOn("CoinOp.Contracts.Clients").GetResult().IsSuccessful.ShouldBeTrue();
+        typeof(CoinOp.Contracts.Clients.ContractRenewalDue).Assembly.GetName().Name.ShouldBe("CoinOp.Contracts");
     }
 
     [Fact]

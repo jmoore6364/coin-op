@@ -114,6 +114,8 @@
 
     <co-client-progress [entityId]="client.entityId" [clientId]="client.id" [clientName]="client.name" [version]="figuresVersion()" />
 
+    <co-client-requirements [entityId]="client.entityId" [clientId]="client.id" [clientName]="client.name" />
+
     @if (drafting()) {
       <form class="border-2 border-line p-4 mb-4" [formGroup]="contractForm" (ngSubmit)="saveDraft()" aria-labelledby="contract-form-h" novalidate>
         <h4 id="contract-form-h" class="m-0 mb-3 text-sm font-bold">Draft a contract</h4>

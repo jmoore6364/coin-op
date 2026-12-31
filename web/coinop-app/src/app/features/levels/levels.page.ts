@@ -97,7 +97,7 @@ export class LevelsPage {
   protected readonly confirming = signal<{ id: string; action: Action } | null>(null);
   protected readonly busy = signal<string | null>(null);
   protected readonly saving = signal(false);
-  /** True while "check now" asks Inventory and Lives for new deadlines (#33). */
+  /** True while "check now" asks Inventory, Lives and Worlds for new deadlines (#33, #42). */
   protected readonly checking = signal(false);
   protected readonly formError = signal<string | null>(null);
 
@@ -212,8 +212,8 @@ export class LevelsPage {
   }
 
   /**
-   * Levels (#33): asks Inventory and Lives now for expiring documents and renewals (they also check on their own every few
-   * hours) and shows the deadlines they make.
+   * Levels (#33, #42): asks Inventory, Lives and Worlds now for expiring documents, renewals, contract ends and client
+   * requirements (they also check on their own every few hours) and shows the deadlines they make.
    */
   protected async checkSources(): Promise<void> {
     const entity = this.session.activeEntity();

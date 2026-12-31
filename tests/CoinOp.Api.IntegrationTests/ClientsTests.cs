@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using CoinOp.Clients;
+using CoinOp.Contracts.Clients;
+using CoinOp.Deadlines;
 using CoinOp.Contracts.Ledger;
 using Marten;
 using Microsoft.AspNetCore.Mvc;
@@ -321,7 +323,8 @@ public sealed class ClientsTests(ApiFactory factory)
     ];
 
     /// <summary>
-    /// Clients keeps to its own schema, like Deadlines (#33), expected payments (#39), payment matching (#40) and progress (#41) included: everything its store maps is in "clients", and every SQL
+    /// Clients keeps to its own schema, like Deadlines (#33), expected payments (#39), payment matching (#40), progress (#41) and
+    /// requirements and the deadline check (#42) included: everything its store maps is in "clients", and every SQL
     /// statement its sessions send while the routes run names no other schema. Its events and streams are there too.
     /// </summary>
     [Fact]
@@ -375,6 +378,31 @@ public sealed class ClientsTests(ApiFactory factory)
             (await _client.GetAsync($"/api/clients/progress?entityId={Business}", Ct)).EnsureSuccessStatusCode();
             (await _client.GetAsync($"/api/clients/progress?entityId={Business}&clientId={client.Id}", Ct)).EnsureSuccessStatusCode();
             (await _client.GetAsync($"/api/clients/calendar?entityId={Business}", Ct)).EnsureSuccessStatusCode();
+            // Requirements and the deadline check (#42): added, listed, edited, renewed, deleted; the sweep and Levels' check.
+            var req = await _client.PostAsJsonAsync($"/api/clients/{client.Id}/requirements?entityId={Business}",
+                new RequirementDetails(RequirementType.CertificateOfInsurance, null, new DateOnly(2198, 1, 31), RequirementRecurrence.Yearly, null, null), Ct);
+            req.EnsureSuccessStatusCode();
+            var requirement = (await req.Content.ReadFromJsonAsync<ClientRequirementResponse>(Ct))!;
+            (await _client.GetAsync($"/api/clients/{client.Id}/requirements?entityId={Business}", Ct)).EnsureSuccessStatusCode();
+            (await _client.PutAsJsonAsync($"/api/clients/requirements/{requirement.Id}?entityId={Business}",
+                new RequirementDetails(RequirementType.W9, null, new DateOnly(2198, 1, 31), RequirementRecurrence.Yearly, null, null), Ct)).EnsureSuccessStatusCode();
+            (await _client.PostAsJsonAsync($"/api/clients/requirements/{requirement.Id}/renew?entityId={Business}", new RenewRequirementRequest(null, null), Ct))
+                .EnsureSuccessStatusCode();
+            var today = factory.Clock.Today;
+            var ending = await Draft(client, "Schema check ending", today.AddDays(-10), today.AddDays(10), Retainer);
+            await Ok(ending, "sign", new SignContractRequest(today.AddDays(-10)));
+            await factory.Host.TrackActivity().Timeout(TimeSpan.FromSeconds(30)).ExecuteAndWaitAsync(async Task (IMessageContext _) =>
+            {
+                await using var scope = factory.Services.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<ClientDeadlineSweep>().RunAsync(Ct);
+            });
+            var tenant = (await _client.GetFromJsonAsync<MeResponse>("/api/me", Ct))!.TenantId;
+            await factory.Host.TrackActivity().Timeout(TimeSpan.FromSeconds(30)).ExecuteAndWaitAsync((IMessageContext context) =>
+                context.InvokeForTenantAsync<ClientDeadlinesChecked>(tenant, new CheckClientDeadlines(tenant), Ct));
+            (await _client.DeleteAsync($"/api/clients/requirements/{requirement.Id}?entityId={Business}", Ct)).EnsureSuccessStatusCode();
+            await Ok(ending, "end", new EndContractRequest(today.AddDays(-10), "Schema check done"));
+            foreach (var d in (await _client.GetFromJsonAsync<List<DeadlineResponse>>($"/api/deadlines?entityId={Business}", Ct))!.Where(d => d.SourceId == ending.Id.ToString()))
+                (await _client.DeleteAsync($"/api/deadlines/{d.Id}?entityId={Business}", Ct)).EnsureSuccessStatusCode();
             (await _client.GetAsync($"/api/clients?entityId={Business}", Ct)).EnsureSuccessStatusCode();
             (await _client.GetAsync($"/api/clients/{client.Id}/contracts?entityId={Business}", Ct)).EnsureSuccessStatusCode();
             (await _client.PutAsJsonAsync($"/api/clients/{client.Id}?entityId={Business}", new ClientDetails(client.Name, null, "x"), Ct))
@@ -390,6 +418,8 @@ public sealed class ClientsTests(ApiFactory factory)
         statements.ShouldContain(s => s.Contains("clients.mt_doc_expectedpayment"));
         statements.ShouldContain(s => s.Contains("clients.mt_doc_deposit"));
         statements.ShouldContain(s => s.Contains("clients.mt_doc_paymentmatch"));
+        statements.ShouldContain(s => s.Contains("clients.mt_doc_clientrequirement"));
+        statements.ShouldContain(s => s.Contains("clients.mt_doc_contractrenewalnotice") || s.Contains("clients.mt_upsert_contractrenewalnotice"));
         statements.ShouldContain(s => s.Contains("clients.mt_events") || s.Contains("clients.mt_quick_append_events") || s.Contains("clients.mt_streams"));
         var schemas = statements.SelectMany(s => MartenObject.Matches(s).Select(m => m.Groups["schema"].Value.ToLowerInvariant()))
             .Distinct().ToList();

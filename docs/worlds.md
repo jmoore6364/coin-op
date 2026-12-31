@@ -153,7 +153,36 @@ first). Match payments opens the suggestions: each deposit, the expected payment
 Confirm, Part and Reject (each asks first); Reload fetches deposits imported since. An open client shows its income received against expected (#41): a bar
 for all its contracts to date, and for each signed contract one to date and one for the term, with its overdue payments
 highlighted (they are highlighted in the expected payments table too). Renewal calendar opens the player's contract ends
-and milestones for the next 12 months, by month. With arcade mode off the page is "Clients".
+and milestones for the next 12 months, by month. An open client also lists its requirements (#42), with Add, Edit, Renewed
+and Delete (delete asks first), each showing how long is left and "On Levels" once its date was sent as a deadline. With
+arcade mode off the page is "Clients".
+
+## Requirements and Levels (#42)
+
+A client's requirements are the documents it asks the owner for, each with a type (`CertificateOfInsurance`, `BankProof`,
+`WorkersCompForm`, `W9` or `Other`), a name (the type's name unless given; required for `Other`, up to 80 characters), a
+renew-by date, how often it repeats (`None`, `Monthly`, `Quarterly`, `Yearly`) and optional notes. It may name the Inventory
+document that answers it, by id only: Clients never reads the documents schema, and the page fills the choice from the
+Inventory list (ID documents left out). A client keeps up to 50; they are deleted with the client.
+
+Renewed moves a recurring requirement one period on (the same day of the month, or the last day of a shorter month), or to
+the date given, which must be after the current one; a one-off needs the date. It can link the new document at the same
+time. Its status is `Current`, `DueSoon` (within 30 days, today included) or `Overdue`, worked out, never stored.
+
+The deadline sweep (every 6 hours; `CoinOp:Clients:DeadlineCheck` set to `false` turns the timer off, as the tests do)
+publishes through the outbox:
+
+- `ContractRenewalDue` (CoinOp.Contracts/Clients: tenant, entity, client, contract, client name, contract title, end date)
+  once per end date, for an active contract ending within 30 days (`ClientDeadlineRules.NoticeDays`). A renewal's new end
+  date is a new notice when that one comes near. A `ContractRenewalNotice` in the `clients` schema remembers each one sent.
+- `ClientRequirementDue` (tenant, entity, client, requirement, client name, type, name, due date, linked document id) once
+  per renew-by date, from 30 days before it, and also when the date has already passed (a requirement added late is still
+  owed). A new date (renewed, or edited) is a new notice.
+
+Levels' **Check now** runs the same check at once (`CheckClientDeadlines`, request/reply) and the Deadlines module turns
+each notice into a deadline, once per source and date (see docs/levels.md). Clients does not know who listens: the
+architecture tests forbid any reference to the Deadlines module or its contracts. A deadline already made stays on Levels
+when the requirement is renewed, edited or deleted: the owner closes it there.
 
 ## API
 
@@ -184,6 +213,11 @@ or an unknown id is 404.
 | `POST /api/clients/payment-matches/reject?entityId=` (transaction id, expected payment id) | `RejectPaymentSuggestion` |
 | `GET /api/clients/progress?entityId=&clientId=` (each client's received against expected; client optional) | `ListClientProgress` |
 | `GET /api/clients/calendar?entityId=` (contract ends and open milestones, the next 12 months) | `GetRenewalCalendar` |
+| `GET /api/clients/{clientId}/requirements?entityId=` (by renew-by date) | `ListClientRequirements` |
+| `POST /api/clients/{clientId}/requirements?entityId=` | `AddClientRequirement` |
+| `PUT /api/clients/requirements/{id}?entityId=` | `UpdateClientRequirement` |
+| `POST /api/clients/requirements/{id}/renew?entityId=` (next renew-by date optional for a recurring one; document optional) | `RenewClientRequirement` |
+| `DELETE /api/clients/requirements/{id}?entityId=` | `DeleteClientRequirement` |
 
 The Clients module never reads another module's data: the architecture tests forbid references to other modules (and
 to Npgsql or Weasel directly), and an integration test captures every SQL statement the Clients store sends and checks

@@ -28,6 +28,7 @@ import { NAV } from '../../core/nav';
 import { SessionStore } from '../../core/session.store';
 import { centsToInput, formatCents, formatDay, parseDollars, today } from '../lives/money';
 import { ClientProgress } from './client-progress';
+import { ClientRequirements } from './client-requirements';
 import { MatchPayments } from './match-payments';
 import { RenewalCalendar } from './renewal-calendar';
 import { TermsEditor, termsGroup, TermsGroup } from './terms-editor';
@@ -70,11 +71,12 @@ const ACTION_DATE: Record<ContractAction, string> = { sign: 'Signed on', rate: '
  * expected payments (#39) show on request, with their status; one not settled takes its invoiced amount or is waived.
  * Match payments (#40) shows the deposits that may be expected payments, to confirm or reject; a payment can also be
  * matched to a chosen deposit by hand, and a match undone. An open client shows its income received against expected
- * (#41), and the renewal calendar shows the player's contract ends and milestones for the next 12 months.
+ * (#41), and the renewal calendar shows the player's contract ends and milestones for the next 12 months. An open client
+ * also lists its requirements (#42), the documents it asks for, whose dates become Levels deadlines.
  */
 @Component({
   selector: 'co-worlds-page',
-  imports: [ReactiveFormsModule, TermsEditor, MatchPayments, ClientProgress, RenewalCalendar],
+  imports: [ReactiveFormsModule, TermsEditor, MatchPayments, ClientProgress, ClientRequirements, RenewalCalendar],
   templateUrl: './worlds.page.html',
 })
 export class WorldsPage {

@@ -1,3 +1,4 @@
+using CoinOp.Contracts.Clients;
 using CoinOp.Contracts.Documents;
 using CoinOp.Contracts.Subscriptions;
 using CoinOp.SharedKernel.Tenancy;
@@ -13,8 +14,9 @@ namespace CoinOp.Deadlines;
 
 // Levels (#33): deadlines made from other modules' events. Inventory's DocumentExpiring becomes "Renew <title>" due on the
 // expiry date; Lives' RenewalDue becomes "<vendor> renews" due on the bill date. Both are Renewal deadlines of the entity the
-// event names, with the source module and record set. Deadlines only reads the events (CoinOp.Contracts), never the other
-// modules' data or schemas.
+// event names, with the source module and record set. Worlds (#42) adds two: ContractRenewalDue becomes a Renewal
+// "Renew <client>: <contract>" due on the end date, and ClientRequirementDue a ClientRequirement "<document> for <client>"
+// due on its renew-by date. Deadlines only reads the events (CoinOp.Contracts), never the other modules' data or schemas.
 //
 // Once per source and date: a DeadlineSourceNotice, keyed by module, record and date, is saved with the deadline. A
 // redelivered event finds it and adds nothing, even after the deadline was done, skipped or deleted. A new date (a renewed
@@ -28,8 +30,8 @@ public sealed partial class DeadlinesModule
 
     private static void MapSourceRoutes(RouteGroupBuilder group)
     {
-        // "Check now": runs Inventory's expiry check and Lives' renewal check for the account at once (they also run on their
-        // own timers) and adds the deadlines they call for. Answers with the ones added for this player, and how many for others.
+        // "Check now": runs Inventory's expiry check, Lives' renewal check and Worlds' contract and requirement check for the
+        // account at once (they also run on their own timers) and adds the deadlines they call for. Answers with the ones added for this player, and how many for others.
         group.MapPost("/sources/check", async Task<Results<Ok<DeadlineSourcesCheckedResponse>, ProblemHttpResult>> (
             Guid entityId, ICurrentUser user, IDeadlinesStore store, IMessageBus bus, TimeProvider clock, CancellationToken ct) =>
         {
@@ -38,11 +40,16 @@ public sealed partial class DeadlinesModule
             var tenant = user.TenantId.Value;
             var expiries = await bus.InvokeForTenantAsync<DocumentExpiriesChecked>(tenant, new CheckDocumentExpiries(tenant), ct);
             var renewals = await bus.InvokeForTenantAsync<RenewalsChecked>(tenant, new CheckRenewals(tenant), ct);
+            var clients = await bus.InvokeForTenantAsync<ClientDeadlinesChecked>(tenant, new CheckClientDeadlines(tenant), ct);
 
             // The same notices are published as events too: whichever gets here first adds the deadline, and both find it.
             // The checks only answer with notices they had not sent before, so every one of these is new.
             var added = new List<Deadline>();
-            foreach (var source in expiries.Notices.Select(DeadlineSources.From).Concat(renewals.Notices.Select(DeadlineSources.From)))
+            var sources = expiries.Notices.Select(DeadlineSources.From)
+                .Concat(renewals.Notices.Select(DeadlineSources.From))
+                .Concat(clients.Renewals.Select(DeadlineSources.From))
+                .Concat(clients.Requirements.Select(DeadlineSources.From));
+            foreach (var source in sources)
             {
                 if (await DeadlineSources.Add(store, source, clock, ct) is { } deadline && added.All(d => d.Id != deadline.Id)) added.Add(deadline);
             }
@@ -84,17 +91,19 @@ public sealed record SourcedDeadline(
     Guid SourceId,
     DateOnly DueDate,
     string Title,
-    string? Notes)
+    string? Notes,
+    DeadlineKind Kind = DeadlineKind.Renewal)
 {
     public string Key => DeadlineSources.Key(SourceModule, SourceId, DueDate);
 }
 
-/// <summary>Turns other modules' events into Renewal deadlines, once per source and date.</summary>
+/// <summary>Turns other modules' events into deadlines (Renewal, or ClientRequirement), once per source and date.</summary>
 public static class DeadlineSources
 {
     /// <summary>The source module names, as <see cref="Deadline.SourceModule"/> has them.</summary>
     public const string Documents = "Documents";
     public const string Subscriptions = "Subscriptions";
+    public const string Clients = "Clients";
 
     public static string Key(string module, Guid sourceId, DateOnly date) => $"{module}:{sourceId:N}:{date:yyyy-MM-dd}";
 
@@ -104,6 +113,18 @@ public static class DeadlineSources
     public static SourcedDeadline From(RenewalDue e) =>
         new(e.TenantId, e.EntityId, Subscriptions, e.SubscriptionId, e.BillsOn, Title("", e.Vendor, " renews"),
             e.Drained ? $"Unused for {SubscriptionRules.DrainedAfterDays} days or more: keep it or cancel it before it bills." : null);
+
+    /// <summary>A contract ending soon (#42): "Renew Sample Client: Retainer", due on the end date.</summary>
+    public static SourcedDeadline From(ContractRenewalDue e) =>
+        new(e.TenantId, e.EntityId, Clients, e.ContractId, e.EndsOn, Title("Renew ", Join(e.ClientName, e.ContractTitle), ""), null);
+
+    /// <summary>A client requirement due (#42): "Certificate of insurance for Sample Client", due on its renew-by date.</summary>
+    public static SourcedDeadline From(ClientRequirementDue e) =>
+        new(e.TenantId, e.EntityId, Clients, e.RequirementId, e.DueOn,
+            Title("", string.IsNullOrWhiteSpace(e.ClientName) ? e.Name : $"{e.Name} for {e.ClientName}", ""), null, DeadlineKind.ClientRequirement);
+
+    private static string Join(string? client, string? contract) =>
+        string.IsNullOrWhiteSpace(client) ? contract ?? "" : string.IsNullOrWhiteSpace(contract) ? client : $"{client}: {contract}";
 
     /// <summary>
     /// <paramref name="prefix"/> + <paramref name="name"/> + <paramref name="suffix"/>, with the name shortened (ending in "…")
@@ -136,7 +157,7 @@ public static class DeadlineSources
             SourceId = source.SourceId.ToString(),
             CreatedAt = now,
         };
-        deadline.Apply(new DeadlineDetails(source.Title, DeadlineKind.Renewal, source.DueDate, source.Notes, DeadlineRecurrence.None), now);
+        deadline.Apply(new DeadlineDetails(source.Title, source.Kind, source.DueDate, source.Notes, DeadlineRecurrence.None), now);
 
         // Insert, not store: two at once both find no notice, and the second insert fails instead of adding a second deadline.
         session.Insert(new DeadlineSourceNotice
@@ -164,12 +185,18 @@ public static class DeadlineSources
     }
 }
 
-/// <summary>Turns Inventory's and Lives' notices into deadlines. Returns nothing: a deadline is not a message.</summary>
+/// <summary>Turns Inventory's, Lives' and Worlds' notices into deadlines. Returns nothing: a deadline is not a message.</summary>
 public static class DeadlineSourceHandler
 {
     public static async Task Handle(DocumentExpiring message, IDeadlinesStore store, TimeProvider clock, CancellationToken ct) =>
         await DeadlineSources.Add(store, DeadlineSources.From(message), clock, ct);
 
     public static async Task Handle(RenewalDue message, IDeadlinesStore store, TimeProvider clock, CancellationToken ct) =>
+        await DeadlineSources.Add(store, DeadlineSources.From(message), clock, ct);
+
+    public static async Task Handle(ContractRenewalDue message, IDeadlinesStore store, TimeProvider clock, CancellationToken ct) =>
+        await DeadlineSources.Add(store, DeadlineSources.From(message), clock, ct);
+
+    public static async Task Handle(ClientRequirementDue message, IDeadlinesStore store, TimeProvider clock, CancellationToken ct) =>
         await DeadlineSources.Add(store, DeadlineSources.From(message), clock, ct);
 }
