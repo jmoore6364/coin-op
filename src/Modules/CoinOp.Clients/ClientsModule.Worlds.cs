@@ -23,6 +23,7 @@ public sealed partial class ClientsModule
             .UseOptimisticConcurrency(true);
         ConfigureContracts(opts);
         ConfigureExpectedPayments(opts);
+        ConfigureMatching(opts);
     }
 
     private static void ConfigureContracts(StoreOptions opts)
@@ -43,6 +44,7 @@ public sealed partial class ClientsModule
         MapClientRoutes(group);
         MapContractRoutes(group);
         MapExpectedPaymentRoutes(group);
+        MapMatchingRoutes(group);
     }
 
     private static void MapClientRoutes(RouteGroupBuilder group)

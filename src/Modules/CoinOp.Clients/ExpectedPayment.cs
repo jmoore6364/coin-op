@@ -9,7 +9,7 @@ namespace CoinOp.Clients;
 
 // Worlds (#39): the payments a contract's terms say to expect. They are made from an active contract's terms (see
 // ExpectedPaymentSchedule), again whenever the contract changes and by a daily sweep, and each new one is published as
-// PaymentExpected. Matching them against the bank is #40.
+// PaymentExpected. Matching them against the bank is #40 (PaymentMatching.cs).
 
 /// <summary>
 /// Where an expected payment stands. <see cref="Overdue"/> is never stored: it is an <see cref="Expected"/> one whose due
@@ -54,6 +54,10 @@ public sealed class ExpectedPayment : ITenanted
     /// <summary>Expected, Received or Waived (Overdue is worked out, see <see cref="StatusOn"/>).</summary>
     public ExpectedPaymentStatus Status { get; set; }
     public DateTimeOffset? WaivedAt { get; set; }
+    /// <summary>What confirmed deposits have paid towards it so far (#40): a full match, or partial ones.</summary>
+    public long ReceivedCents { get; set; }
+    /// <summary>The day the deposit that paid it in full posted, once it is received.</summary>
+    public DateOnly? ReceivedOn { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 
@@ -63,9 +67,19 @@ public sealed class ExpectedPayment : ITenanted
     [JsonIgnore]
     public bool IsEstimate => InvoicedCents is null && ScheduledIsEstimate;
 
-    /// <summary>Received, waived or invoiced: the user's (or the bank's) word, which new terms never change or remove.</summary>
+    /// <summary>
+    /// Received (even in part), waived or invoiced: the user's (or the bank's) word, which new terms never change or remove.
+    /// </summary>
     [JsonIgnore]
-    public bool Settled => Status != ExpectedPaymentStatus.Expected || InvoicedCents is not null;
+    public bool Settled => Status != ExpectedPaymentStatus.Expected || InvoicedCents is not null || ReceivedCents > 0;
+
+    /// <summary>What is still to come: the amount less what has been received, never below zero.</summary>
+    [JsonIgnore]
+    public long RemainingCents => Math.Max(0, AmountCents - ReceivedCents);
+
+    /// <summary>An hourly payment with no expected hours and no invoiced amount: nothing to compare a deposit's amount with.</summary>
+    [JsonIgnore]
+    public bool AmountUnknown => IsEstimate && AmountCents == 0;
 
     public ExpectedPaymentStatus StatusOn(DateOnly today) =>
         Status == ExpectedPaymentStatus.Expected && DueDate < today ? ExpectedPaymentStatus.Overdue : Status;
@@ -295,6 +309,9 @@ public sealed record SetInvoiceRequest(long AmountCents, string? InvoiceNumber);
 /// <param name="IsEstimate">An hourly estimate (rate times expected hours, zero without them) until the invoiced amount is set.</param>
 /// <param name="ScheduledCents">What the terms say, invoiced or not.</param>
 /// <param name="Status">Expected, Received, Overdue (expected and past its due date) or Waived.</param>
+/// <param name="ReceivedCents">What confirmed deposits have paid towards it (#40).</param>
+/// <param name="RemainingCents">The amount less what has been received.</param>
+/// <param name="Matches">The deposits confirmed against it, oldest first.</param>
 public sealed record ExpectedPaymentResponse(
     Guid Id,
     Guid EntityId,
@@ -311,9 +328,14 @@ public sealed record ExpectedPaymentResponse(
     bool Invoiced,
     string? InvoiceNumber,
     ExpectedPaymentStatus Status,
-    DateTimeOffset? WaivedAt)
+    DateTimeOffset? WaivedAt,
+    long ReceivedCents,
+    long RemainingCents,
+    DateOnly? ReceivedOn,
+    List<ReceivedDepositResponse> Matches)
 {
-    public static ExpectedPaymentResponse From(ExpectedPayment p, DateOnly today) => new(
+    public static ExpectedPaymentResponse From(ExpectedPayment p, DateOnly today, IEnumerable<ReceivedDepositResponse>? matches = null) => new(
         p.Id, p.EntityId, p.ClientId, p.ContractId, p.Kind, p.Label, p.PeriodStart, p.PeriodEnd, p.DueDate, p.AmountCents,
-        p.IsEstimate, p.ScheduledCents, p.InvoicedCents is not null, p.InvoiceNumber, p.StatusOn(today), p.WaivedAt);
+        p.IsEstimate, p.ScheduledCents, p.InvoicedCents is not null, p.InvoiceNumber, p.StatusOn(today), p.WaivedAt,
+        p.ReceivedCents, p.RemainingCents, p.ReceivedOn, [.. (matches ?? []).OrderBy(m => m.ReceivedOn).ThenBy(m => m.TransactionId)]);
 }

@@ -348,6 +348,7 @@ public static class ApprovePdfStatementHandler
         pdf.SkippedCount = skipped;
         session.Store(pdf);
         messages.Add(new StatementPdfFinished(session.TenantId, pdf.Id));
+        messages.AddRange(appended.Recorded);
         return (new(PdfStatementOutcome.Done, new StatementImportResult(appended.Imported, skipped, 0, appended.Periods)), messages);
     }
 }

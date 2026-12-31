@@ -4,6 +4,7 @@ import type { BillingKind } from '../../api/models/billing-kind';
 import type { BillingTerms } from '../../api/models/billing-terms';
 import type { ContractHistoryEntry } from '../../api/models/contract-history-entry';
 import type { ContractStatus } from '../../api/models/contract-status';
+import type { DepositResponse } from '../../api/models/deposit-response';
 import type { ExpectedPaymentResponse } from '../../api/models/expected-payment-response';
 import type { ExpectedPaymentStatus } from '../../api/models/expected-payment-status';
 import type { InvoiceCadence as ApiInvoiceCadence } from '../../api/models/invoice-cadence';
@@ -42,6 +43,21 @@ export function paymentAmountLabel(p: ExpectedPaymentResponse): string {
 /** Whether the invoiced amount can still be set or the payment waived: not once it is received or waived. */
 export function paymentOpen(p: ExpectedPaymentResponse): boolean {
   return p.status === 'Expected' || p.status === 'Overdue';
+}
+
+/** Payment matching (#40): a deposit in a line, "Mar 2, 2027 · ACH SAMPLE CLIENT · $2,500.00". */
+export function depositLabel(d: DepositResponse): string {
+  return `${formatDay(d.postedOn)} · ${d.description || 'Deposit'} · ${formatCents(d.amountCents)}`;
+}
+
+/** What a payment has received so far: "" when nothing, "Part received $1,000.00, $1,500.00 to go", or "Received $2,500.00 on Mar 2, 2027". */
+export function receivedLabel(p: ExpectedPaymentResponse): string {
+  if (p.status === 'Received') return `Received ${formatCents(p.receivedCents)}${p.receivedOn ? ` on ${formatDay(p.receivedOn)}` : ''}`;
+  if (p.receivedCents > 0) {
+    const rest = p.isEstimate && p.amountCents === 0 ? '' : `, ${formatCents(p.remainingCents)} to go`;
+    return `Part received ${formatCents(p.receivedCents)}${rest}`;
+  }
+  return '';
 }
 
 /** Hourly rate times expected hours, in cents; null without expected hours. Retainers bring their amount. */

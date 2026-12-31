@@ -115,6 +115,10 @@ export type { ListClientContracts$Params as ListClientContracts$Params } from '.
 export { listClientContracts as listClientContracts } from './fn/clients/list-client-contracts';
 export type { DraftContract$Params as DraftContract$Params } from './fn/clients/draft-contract';
 export { draftContract as draftContract } from './fn/clients/draft-contract';
+export type { ListUnmatchedDeposits$Params as ListUnmatchedDeposits$Params } from './fn/clients/list-unmatched-deposits';
+export { listUnmatchedDeposits as listUnmatchedDeposits } from './fn/clients/list-unmatched-deposits';
+export type { MatchExpectedPayment$Params as MatchExpectedPayment$Params } from './fn/clients/match-expected-payment';
+export { matchExpectedPayment as matchExpectedPayment } from './fn/clients/match-expected-payment';
 export type { GetContract$Params as GetContract$Params } from './fn/clients/get-contract';
 export { getContract as getContract } from './fn/clients/get-contract';
 export type { SignContract$Params as SignContract$Params } from './fn/clients/sign-contract';
@@ -131,6 +135,12 @@ export type { SetExpectedPaymentInvoice$Params as SetExpectedPaymentInvoice$Para
 export { setExpectedPaymentInvoice as setExpectedPaymentInvoice } from './fn/clients/set-expected-payment-invoice';
 export type { WaiveExpectedPayment$Params as WaiveExpectedPayment$Params } from './fn/clients/waive-expected-payment';
 export { waiveExpectedPayment as waiveExpectedPayment } from './fn/clients/waive-expected-payment';
+export type { ListPaymentSuggestions$Params as ListPaymentSuggestions$Params } from './fn/clients/list-payment-suggestions';
+export { listPaymentSuggestions as listPaymentSuggestions } from './fn/clients/list-payment-suggestions';
+export type { RejectPaymentSuggestion$Params as RejectPaymentSuggestion$Params } from './fn/clients/reject-payment-suggestion';
+export { rejectPaymentSuggestion as rejectPaymentSuggestion } from './fn/clients/reject-payment-suggestion';
+export type { UnmatchPayment$Params as UnmatchPayment$Params } from './fn/clients/unmatch-payment';
+export { unmatchPayment as unmatchPayment } from './fn/clients/unmatch-payment';
 export type { GetSubscriptionsStatus$Params as GetSubscriptionsStatus$Params } from './fn/subscriptions/get-subscriptions-status';
 export { getSubscriptionsStatus as getSubscriptionsStatus } from './fn/subscriptions/get-subscriptions-status';
 export type { GetLivesAtRisk$Params as GetLivesAtRisk$Params } from './fn/subscriptions/get-lives-at-risk';

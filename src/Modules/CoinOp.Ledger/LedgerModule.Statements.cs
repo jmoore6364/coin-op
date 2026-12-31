@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
+using CoinOp.Contracts.Ledger;
 using CoinOp.Ledger.Statements;
+using CoinOp.Ledger.Transactions;
 using CoinOp.SharedKernel.Tenancy;
 using JasperFx.Events.Projections;
 using Marten;
@@ -11,6 +13,9 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
+using Wolverine;
+using Wolverine.Attributes;
+using Wolverine.Marten;
 
 namespace CoinOp.Ledger;
 
@@ -64,43 +69,53 @@ public sealed partial class LedgerModule
         }).WithName("PreviewStatement");
 
         accounts.MapPost("/{id:guid}/statements", async Task<Results<Ok<StatementImportResult>, NotFound, ValidationProblem, ProblemHttpResult>> (
-            Guid id, StatementFileRequest request, ICurrentUser user, ILedgerStore store, TimeProvider clock, CancellationToken ct) =>
+            Guid id, StatementFileRequest request, ICurrentUser user, ILedgerStore store, IMessageBus bus, CancellationToken ct) =>
         {
-            await using var session = store.LightweightSession(user.TenantId.Value);
-            var account = await session.LoadAsync<Account>(id, ct);
-            if (account is null || !user.CanAccess(new EntityId(account.EntityId))) return TypedResults.NotFound();
-            if (account.Status == AccountStatus.Closed)
-                return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "Reopen the account before importing into it.");
-            if (Read(request, account.Id) is not { } read) return TypedResults.ValidationProblem(ValidateStatement(request));
+            var tenant = user.TenantId.Value;
+            await using (var session = store.QuerySession(tenant))
+            {
+                var account = await session.LoadAsync<Account>(id, ct);
+                if (account is null || !user.CanAccess(new EntityId(account.EntityId))) return TypedResults.NotFound();
+                if (account.Status == AccountStatus.Closed) return AccountClosed();
+            }
+            if (Read(request, id) is not { } read) return TypedResults.ValidationProblem(ValidateStatement(request));
             if (read.Rows.Count == 0)
                 return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["content"] = ["No rows could be read from the file. Check the column mapping."] });
 
-            var now = clock.GetUtcNow();
-            var appended = await AppendStatementRows(session, account, read.Rows, read.Format, now, ct);
-            // Nothing is saved: the whole file is refused, so it can be imported again once the month is reopened.
-            if (appended.ClosedMonth is { } month) return MonthClosed(month);
-
-            // The mapping that worked is remembered for this account's next CSV.
-            if (read.Format == StatementFormat.Csv && request.Csv is not null)
-                session.Store(new ImportSettings { Id = account.Id, EntityId = account.EntityId, Csv = request.Csv, UpdatedAt = now });
-
+            // The rows are appended by a handler, so each new transaction's TransactionRecorded goes out through the outbox
+            // in the same transaction (#40).
+            ImportStatementRowsResult result;
             try
             {
-                await session.SaveChangesAsync(ct);
+                result = await bus.InvokeForTenantAsync<ImportStatementRowsResult>(tenant,
+                    new ImportStatementRows(id, read.Rows, read.Format, read.Format == StatementFormat.Csv ? request.Csv : null), ct);
             }
-            catch (Exception e) when (e is ConcurrencyException or ExistingStreamIdCollisionException)
+            catch (Exception e) when (IsImportCollision(e) || IsImportCollision(e.InnerException))
             {
                 return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "Another import into this account finished first. Try again.");
             }
 
-            return TypedResults.Ok(new StatementImportResult(appended.Imported, read.Rows.Count - appended.Imported, read.Problems.Count, appended.Periods));
+            return result.Outcome switch
+            {
+                ImportStatementRowsOutcome.NotFound => TypedResults.NotFound(),
+                ImportStatementRowsOutcome.AccountClosed => AccountClosed(),
+                // Nothing is saved: the whole file is refused, so it can be imported again once the month is reopened.
+                ImportStatementRowsOutcome.MonthClosed => MonthClosed(result.ClosedMonth!),
+                _ => TypedResults.Ok(new StatementImportResult(result.Imported, read.Rows.Count - result.Imported, read.Problems.Count, result.Periods ?? [])),
+            };
         }).WithName("ImportStatement");
 
         MapPdfStatementRoutes(group, accounts);
     }
 
     /// <summary>What <see cref="AppendStatementRows"/> did. <see cref="ClosedMonth"/> is set when nothing was appended because of it.</summary>
-    internal sealed record StatementAppend(int Imported, List<string> Periods, string? ClosedMonth);
+    /// <see cref="Recorded"/> holds one <see cref="TransactionRecorded"/> for each new transaction, for the caller to publish.
+    internal sealed record StatementAppend(int Imported, List<string> Periods, string? ClosedMonth, List<TransactionRecorded> Recorded);
+
+    private static ProblemHttpResult AccountClosed() =>
+        TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "Reopen the account before importing into it.");
+
+    private static bool IsImportCollision(Exception? e) => e is ConcurrencyException or ExistingStreamIdCollisionException;
 
     /// <summary>
     /// The one way statement rows enter the ledger (#11; PDF statements too, #21): rows not already in their
@@ -119,13 +134,15 @@ public sealed partial class LedgerModule
                 .Select(r => new StatementRow(r.PostedOn, r.Description, r.AmountCents, r.Hash, r.IdHash))
                 .ToList();
             if (fresh.Count == 0) continue;
-            if (stream.Aggregate?.Closed == true) return new StatementAppend(0, [], group.Key);
+            if (stream.Aggregate?.Closed == true) return new StatementAppend(0, [], group.Key, []);
             plan.Add((stream, group.Key, fresh));
         }
 
         foreach (var (stream, period, fresh) in plan)
             stream.AppendOne(new StatementImported(account.Id, account.EntityId, period, format, now, fresh));
-        return new StatementAppend(plan.Sum(p => p.Fresh.Count), plan.Select(p => p.Period).ToList(), null);
+        var recorded = plan.SelectMany(p => p.Fresh).Select(r => new TransactionRecorded(session.TenantId, account.EntityId, account.Id,
+            TransactionIds.For(account.Id, r.Hash), r.PostedOn, r.AmountCents, r.Description, now)).ToList();
+        return new StatementAppend(plan.Sum(p => p.Fresh.Count), plan.Select(p => p.Period).ToList(), null, recorded);
     }
 
     private sealed record ReadStatement(StatementFormat Format, List<PreparedRow> Rows, List<RowProblem> Problems);
@@ -291,4 +308,46 @@ public sealed class ImportSettings : ITenanted
     public Guid EntityId { get; set; }
     public CsvMapping? Csv { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>Append statement rows to an account (a CSV or OFX import). Run for the account's tenant.</summary>
+/// <param name="Csv">The CSV mapping that read the file, remembered for the account's next CSV.</param>
+public sealed record ImportStatementRows(Guid AccountId, List<PreparedRow> Rows, StatementFormat Format, CsvMapping? Csv);
+
+public enum ImportStatementRowsOutcome
+{
+    Done,
+    NotFound,
+    AccountClosed,
+    MonthClosed,
+}
+
+public sealed record ImportStatementRowsResult(ImportStatementRowsOutcome Outcome, int Imported = 0, List<string>? Periods = null, string? ClosedMonth = null);
+
+[MartenStore(typeof(ILedgerStore))]
+public static class ImportStatementRowsHandler
+{
+    /// <summary>
+    /// Appends the rows not already there (see <see cref="LedgerModule.AppendStatementRows"/>) and returns a
+    /// <see cref="TransactionRecorded"/> for each new transaction, sent through the outbox when the rows are saved.
+    /// </summary>
+    [Transactional]
+    public static async Task<(ImportStatementRowsResult, OutgoingMessages)> Handle(
+        ImportStatementRows command, IDocumentSession session, TimeProvider clock, CancellationToken ct)
+    {
+        var messages = new OutgoingMessages();
+        var account = await session.LoadAsync<Account>(command.AccountId, ct);
+        if (account is null) return (new(ImportStatementRowsOutcome.NotFound), messages);
+        if (account.Status == AccountStatus.Closed) return (new(ImportStatementRowsOutcome.AccountClosed), messages);
+
+        var now = clock.GetUtcNow();
+        var appended = await LedgerModule.AppendStatementRows(session, account, command.Rows, command.Format, now, ct);
+        if (appended.ClosedMonth is { } month) return (new(ImportStatementRowsOutcome.MonthClosed, ClosedMonth: month), messages);
+
+        // The mapping that worked is remembered for this account's next CSV.
+        if (command.Csv is not null)
+            session.Store(new ImportSettings { Id = account.Id, EntityId = account.EntityId, Csv = command.Csv, UpdatedAt = now });
+        messages.AddRange(appended.Recorded);
+        return (new(ImportStatementRowsOutcome.Done, appended.Imported, appended.Periods), messages);
+    }
 }

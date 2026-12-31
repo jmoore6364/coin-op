@@ -6,6 +6,9 @@
 <div class="flex flex-wrap items-center gap-6 mb-5 text-[13px] text-ink2" aria-label="Client counts">
   <span>Clients <b class="font-pixel text-xs text-ink ml-1.5" data-testid="client-count">{{ loadingClients() ? '…' : clients().length }}</b></span>
   <span class="flex-1"></span>
+  <button type="button" class="btn" (click)="matching.set(!matching())" [attr.aria-pressed]="matching()" [disabled]="!session.activeEntity()">
+    MATCH PAYMENTS
+  </button>
   <button type="button" class="btn btn-primary" (click)="startAddClient()" [disabled]="!session.activeEntity()">
     {{ session.arcadeMode() ? '+ NEW WORLD' : '+ ADD CLIENT' }}
   </button>
@@ -15,6 +18,10 @@
   <p role="alert" class="pill pill-crit mb-4">{{ err }}</p>
 }
 <p role="status" class="text-sm text-ink2 mb-4 min-h-5" data-testid="worlds-notice">{{ notice() ?? '' }}</p>
+
+@if (matching() && session.activeEntity(); as entity) {
+  <co-match-payments [entityId]="entity.id" (matched)="onMatched()" />
+}
 
 @if (editingClient()) {
   <form class="card mb-4 max-w-3xl" [formGroup]="clientForm" (ngSubmit)="saveClient()" aria-labelledby="client-form-h" novalidate>
@@ -271,10 +278,32 @@
             [class.border-pink]="pa.kind === 'waive'"
             [formGroup]="paymentForm"
             (ngSubmit)="confirmPayment()"
-            [attr.aria-label]="(pa.kind === 'invoice' ? 'Invoiced amount for ' : 'Waive ') + pa.payment.label"
+            [class.border-line]="pa.kind === 'match'"
+            [attr.aria-label]="paymentActionTitle(pa)"
             novalidate
           >
-            @if (pa.kind === 'invoice') {
+            @if (pa.kind === 'match') {
+              <h4 class="m-0 mb-3 text-sm font-bold">Match a deposit to {{ pa.payment.label }}?</h4>
+              <div class="grid gap-3 sm:grid-cols-3 mb-1">
+                <label class="field sm:col-span-2">
+                  <span>Deposit</span>
+                  <select formControlName="deposit" [attr.aria-busy]="loadingDeposits()">
+                    <option value="">{{ loadingDeposits() ? 'Loading…' : deposits().length ? 'Pick a deposit' : 'No unmatched deposits' }}</option>
+                    @for (d of deposits(); track d.transactionId) {
+                      <option [value]="d.transactionId">{{ depositLabel(d) }}</option>
+                    }
+                  </select>
+                </label>
+                <label class="flex items-center gap-2 text-xs font-semibold text-ink2 self-end pb-2">
+                  <input type="checkbox" formControlName="partial" />
+                  Part payment (the rest stays expected)
+                </label>
+              </div>
+              <p class="m-0 text-xs text-ink3">Still expected: {{ formatCents(pa.payment.remainingCents) }}</p>
+            } @else if (pa.kind === 'unmatch') {
+              <h4 class="m-0 mb-1 text-sm font-bold">Unmatch {{ pa.match.description || 'the deposit' }} from {{ pa.payment.label }}?</h4>
+              <p class="m-0 text-xs text-ink2">The payment is expected again, and the deposit can be matched again.</p>
+            } @else if (pa.kind === 'invoice') {
               <h4 class="m-0 mb-3 text-sm font-bold">Set the invoiced amount for {{ pa.payment.label }}?</h4>
               <div class="grid gap-3 sm:grid-cols-3 mb-1">
                 <label class="field">
@@ -291,8 +320,8 @@
               <p class="m-0 text-xs text-ink2">It is no longer expected. This can't be undone.</p>
             }
             <div class="flex gap-2 mt-3">
-              <button type="submit" [class]="pa.kind === 'waive' ? 'btn !border-pink' : 'btn btn-primary'" [disabled]="saving()">
-                {{ pa.kind === 'waive' ? 'Yes, waive' : 'Yes, save' }}
+              <button type="submit" [class]="pa.kind === 'waive' || pa.kind === 'unmatch' ? 'btn !border-pink' : 'btn btn-primary'" [disabled]="saving()">
+                {{ paymentActionYes[pa.kind] }}
               </button>
               <button type="button" class="btn" (click)="paymentAction.set(null)">No</button>
             </div>
@@ -320,6 +349,10 @@
                   <td class="px-2 py-2.5 border-b border-line">
                     <span class="break-words" data-testid="payment-label">{{ p.label }}</span>
                     @if (p.invoiceNumber) { <span class="block text-xs text-ink3 truncate" data-testid="payment-invoice">Invoice {{ p.invoiceNumber }}</span> }
+                    @if (receivedLabel(p); as got) { <span class="block text-xs text-ink2" data-testid="payment-received">{{ got }}</span> }
+                    @for (m of p.matches; track m.transactionId) {
+                      <span class="block text-xs text-ink3 break-words" data-testid="payment-match">{{ matchLabel(m) }}</span>
+                    }
                   </td>
                   <td class="px-2 py-2.5 border-b border-line text-right tabular-nums" data-testid="payment-amount">{{ paymentAmountLabel(p) }}</td>
                   <td class="px-2 py-2.5 border-b border-line"><span [class]="'pill ' + paymentPill[p.status]" data-testid="payment-status">{{ p.status }}</span></td>
@@ -328,6 +361,18 @@
                       @if (paymentOpen(p)) {
                         <button type="button" class="btn" [disabled]="saving()" (click)="askPayment(p, 'invoice')" [attr.aria-label]="'Set invoiced amount for ' + p.label">Invoiced</button>
                         <button type="button" class="btn" [disabled]="saving()" (click)="askPayment(p, 'waive')" [attr.aria-label]="'Waive ' + p.label">Waive</button>
+                        <button type="button" class="btn" [disabled]="saving()" (click)="askPayment(p, 'match')" [attr.aria-label]="'Match a deposit to ' + p.label">Match</button>
+                      }
+                      @for (m of p.matches; track m.transactionId) {
+                        <button
+                          type="button"
+                          class="btn"
+                          [disabled]="saving()"
+                          (click)="askUnmatch(p, m)"
+                          [attr.aria-label]="'Unmatch ' + (m.description || 'deposit') + ' from ' + p.label"
+                        >
+                          Unmatch
+                        </button>
                       }
                     </div>
                   </td>

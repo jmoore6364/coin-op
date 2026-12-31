@@ -2381,6 +2381,103 @@
         }
       }
     },
+    "/api/clients/deposits": {
+      "get": {
+        "tags": [
+          "Clients"
+        ],
+        "operationId": "ListUnmatchedDeposits",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DepositResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/clients/expected-payments/{id}/match": {
+      "post": {
+        "tags": [
+          "Clients"
+        ],
+        "operationId": "MatchExpectedPayment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchPaymentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpectedPaymentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
     "/api/clients/contracts/{id}": {
       "get": {
         "tags": [
@@ -2834,6 +2931,120 @@
               "application/problem\u002Bjson": {
                 "schema": {
                   "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/clients/payment-matches/suggestions": {
+      "get": {
+        "tags": [
+          "Clients"
+        ],
+        "operationId": "ListPaymentSuggestions",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DepositSuggestions"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/clients/payment-matches/reject": {
+      "post": {
+        "tags": [
+          "Clients"
+        ],
+        "operationId": "RejectPaymentSuggestion",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectSuggestionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/clients/payment-matches/{transactionId}": {
+      "delete": {
+        "tags": [
+          "Clients"
+        ],
+        "operationId": "UnmatchPayment",
+        "parameters": [
+          {
+            "name": "transactionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpectedPaymentResponse"
                 }
               }
             }
@@ -6370,6 +6581,60 @@
           "Skipped"
         ]
       },
+      "DepositResponse": {
+        "required": [
+          "transactionId",
+          "entityId",
+          "accountId",
+          "postedOn",
+          "amountCents",
+          "description"
+        ],
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "entityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "postedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "amountCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      },
+      "DepositSuggestions": {
+        "required": [
+          "deposit",
+          "suggestions"
+        ],
+        "type": "object",
+        "properties": {
+          "deposit": {
+            "$ref": "#/components/schemas/DepositResponse"
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentSuggestion"
+            }
+          }
+        }
+      },
       "DraftContractRequest": {
         "required": [
           "title",
@@ -6455,7 +6720,11 @@
           "invoiced",
           "invoiceNumber",
           "status",
-          "waivedAt"
+          "waivedAt",
+          "receivedCents",
+          "remainingCents",
+          "receivedOn",
+          "matches"
         ],
         "type": "object",
         "properties": {
@@ -6528,6 +6797,27 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "receivedCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "remainingCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "receivedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceivedDepositResponse"
+            }
           }
         }
       },
@@ -6857,6 +7147,22 @@
           }
         }
       },
+      "MatchPaymentRequest": {
+        "required": [
+          "transactionId"
+        ],
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partial": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
       "MatchReceiptRequest": {
         "required": [
           "receiptId"
@@ -7033,6 +7339,50 @@
           "entityId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "PaymentSuggestion": {
+        "required": [
+          "payment",
+          "clientName",
+          "contractTitle",
+          "score",
+          "reasons",
+          "closeToEstimate",
+          "daysFromDue",
+          "canBePartial"
+        ],
+        "type": "object",
+        "properties": {
+          "payment": {
+            "$ref": "#/components/schemas/ExpectedPaymentResponse"
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "contractTitle": {
+            "type": "string"
+          },
+          "score": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "closeToEstimate": {
+            "type": "boolean"
+          },
+          "daysFromDue": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "canBePartial": {
+            "type": "boolean"
           }
         }
       },
@@ -7481,6 +7831,53 @@
             "items": {
               "$ref": "#/components/schemas/ReceiptSuggestion"
             }
+          }
+        }
+      },
+      "ReceivedDepositResponse": {
+        "required": [
+          "transactionId",
+          "amountCents",
+          "receivedOn",
+          "description",
+          "partial"
+        ],
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amountCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "receivedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "description": {
+            "type": "string"
+          },
+          "partial": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RejectSuggestionRequest": {
+        "required": [
+          "transactionId",
+          "expectedPaymentId"
+        ],
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedPaymentId": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },

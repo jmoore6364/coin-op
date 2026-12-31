@@ -42,6 +42,37 @@ public sealed record PaymentExpectationWithdrawn(
     Guid ContractId,
     Guid ExpectedPaymentId);
 
+/// <summary>
+/// Recorded by the Clients module (Worlds, #40) on the contract's stream when the owner confirms that a deposit (a ledger
+/// transaction, money in, under the same entity) pays an expected payment, and published through the outbox in the same
+/// transaction. A deposit pays one expected payment at most. <paramref name="Partial"/>: it pays only part, and the rest is
+/// still expected; otherwise the expected payment is received. <paramref name="AmountCents"/> is the deposit's, whole cents.
+/// </summary>
+public sealed record PaymentReceived(
+    string TenantId,
+    Guid EntityId,
+    Guid ClientId,
+    Guid ContractId,
+    Guid ExpectedPaymentId,
+    Guid TransactionId,
+    long AmountCents,
+    DateOnly ReceivedOn,
+    bool Partial);
+
+/// <summary>
+/// Recorded by the Clients module on the contract's stream, and published, when a deposit confirmed as
+/// <see cref="PaymentReceived"/> is taken off its expected payment again (the owner unmatched it, or the ledger moved the
+/// deposit to another entity). The expected payment is expected again, less any other part already received.
+/// </summary>
+public sealed record PaymentUnmatched(
+    string TenantId,
+    Guid EntityId,
+    Guid ClientId,
+    Guid ContractId,
+    Guid ExpectedPaymentId,
+    Guid TransactionId,
+    long AmountCents);
+
 /// <summary>The numbers behind expected payments, so consumers and the UI agree on them.</summary>
 public static class ExpectedPaymentRules
 {

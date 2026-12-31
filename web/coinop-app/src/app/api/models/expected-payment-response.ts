@@ -3,6 +3,7 @@
 
 import { BillingKind } from '../models/billing-kind';
 import { ExpectedPaymentStatus } from '../models/expected-payment-status';
+import { ReceivedDepositResponse } from '../models/received-deposit-response';
 export interface ExpectedPaymentResponse {
   amountCents: number;
   clientId: string;
@@ -15,8 +16,12 @@ export interface ExpectedPaymentResponse {
   isEstimate: boolean;
   kind: BillingKind;
   label: string;
+  matches: Array<ReceivedDepositResponse>;
   periodEnd: (string | null);
   periodStart: (string | null);
+  receivedCents: number;
+  receivedOn: (string | null);
+  remainingCents: number;
   scheduledCents: number;
   status: ExpectedPaymentStatus;
   waivedAt: (string | null);

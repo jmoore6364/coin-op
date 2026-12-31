@@ -46,7 +46,7 @@ public sealed partial class ClientsModule
             }
             var today = Today(clock);
             // Status is filtered here, not in SQL: it is stored as a string, and Overdue is worked out from the due date.
-            var list = (await query.ToListAsync(ct)).Select(p => ExpectedPaymentResponse.From(p, today))
+            var list = (await PaymentResponses(session, await query.ToListAsync(ct), today, ct))
                 .Where(p => status is null || p.Status == status)
                 .OrderBy(p => p.DueDate).ThenBy(p => p.Label, StringComparer.OrdinalIgnoreCase).ToList();
             return TypedResults.Ok(list);
@@ -92,7 +92,7 @@ public sealed partial class ClientsModule
         change(payment, clock.GetUtcNow());
         session.Store(payment);
         await session.SaveChangesAsync(ct);
-        return TypedResults.Ok(ExpectedPaymentResponse.From(payment, Today(clock)));
+        return TypedResults.Ok((await PaymentResponses(session, [payment], Today(clock), ct))[0]);
     }
 
     /// <summary>

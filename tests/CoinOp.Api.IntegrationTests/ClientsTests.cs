@@ -2,9 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using CoinOp.Clients;
+using CoinOp.Contracts.Ledger;
 using Marten;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Wolverine;
+using Wolverine.Tracking;
 
 namespace CoinOp.Api.IntegrationTests;
 
@@ -318,7 +321,7 @@ public sealed class ClientsTests(ApiFactory factory)
     ];
 
     /// <summary>
-    /// Clients keeps to its own schema, like Deadlines (#33), expected payments (#39) included: everything its store maps is in "clients", and every SQL
+    /// Clients keeps to its own schema, like Deadlines (#33), expected payments (#39) and payment matching (#40) included: everything its store maps is in "clients", and every SQL
     /// statement its sessions send while the routes run names no other schema. Its events and streams are there too.
     /// </summary>
     [Fact]
@@ -351,6 +354,23 @@ public sealed class ClientsTests(ApiFactory factory)
                 new SetInvoiceRequest(1_000, null), Ct)).EnsureSuccessStatusCode();
             (await _client.PostAsync($"/api/clients/expected-payments/{payments[1].Id}/waive?entityId={Business}", null, Ct))
                 .EnsureSuccessStatusCode();
+            // Payment matching (#40): a deposit from the ledger's event, suggested, rejected, matched, unmatched, moved.
+            var open = payments[2];
+            var deposit = Guid.NewGuid();
+            await factory.Host.TrackActivity().Timeout(TimeSpan.FromSeconds(30)).ExecuteAndWaitAsync((IMessageContext context) => context.PublishAsync(
+                new TransactionRecorded("local", Business, Guid.NewGuid(), deposit, open.DueDate, open.AmountCents, "Schema check", DateTimeOffset.UtcNow)).AsTask());
+            (await _client.GetAsync($"/api/clients/payment-matches/suggestions?entityId={Business}", Ct)).EnsureSuccessStatusCode();
+            (await _client.GetAsync($"/api/clients/deposits?entityId={Business}", Ct)).EnsureSuccessStatusCode();
+            (await _client.PostAsJsonAsync($"/api/clients/payment-matches/reject?entityId={Business}", new RejectSuggestionRequest(deposit, open.Id), Ct))
+                .EnsureSuccessStatusCode();
+            (await _client.PostAsJsonAsync($"/api/clients/expected-payments/{open.Id}/match?entityId={Business}", new MatchPaymentRequest(deposit), Ct))
+                .EnsureSuccessStatusCode();
+            (await _client.GetAsync($"/api/clients/expected-payments?entityId={Business}&contractId={other.Id}", Ct)).EnsureSuccessStatusCode();
+            (await _client.DeleteAsync($"/api/clients/payment-matches/{deposit}?entityId={Business}", Ct)).EnsureSuccessStatusCode();
+            (await _client.PostAsJsonAsync($"/api/clients/expected-payments/{open.Id}/match?entityId={Business}", new MatchPaymentRequest(deposit), Ct))
+                .EnsureSuccessStatusCode();
+            await factory.Host.TrackActivity().Timeout(TimeSpan.FromSeconds(30)).ExecuteAndWaitAsync((IMessageContext context) => context.PublishAsync(
+                new TransactionMovedToEntity("local", deposit, Business, Personal, DateTimeOffset.UtcNow)).AsTask());
             (await _client.GetAsync($"/api/clients?entityId={Business}", Ct)).EnsureSuccessStatusCode();
             (await _client.GetAsync($"/api/clients/{client.Id}/contracts?entityId={Business}", Ct)).EnsureSuccessStatusCode();
             (await _client.PutAsJsonAsync($"/api/clients/{client.Id}?entityId={Business}", new ClientDetails(client.Name, null, "x"), Ct))
@@ -364,6 +384,8 @@ public sealed class ClientsTests(ApiFactory factory)
         var statements = capture.Statements;
         statements.ShouldContain(s => s.Contains("clients.mt_doc_contract"));
         statements.ShouldContain(s => s.Contains("clients.mt_doc_expectedpayment"));
+        statements.ShouldContain(s => s.Contains("clients.mt_doc_deposit"));
+        statements.ShouldContain(s => s.Contains("clients.mt_doc_paymentmatch"));
         statements.ShouldContain(s => s.Contains("clients.mt_events") || s.Contains("clients.mt_quick_append_events") || s.Contains("clients.mt_streams"));
         var schemas = statements.SelectMany(s => MartenObject.Matches(s).Select(m => m.Groups["schema"].Value.ToLowerInvariant()))
             .Distinct().ToList();

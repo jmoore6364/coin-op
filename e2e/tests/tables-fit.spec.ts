@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { startInArcadeMode } from './arcade-mode';
+import { setUpDepositToMatch } from './matching';
 import { overflows } from './tables';
 
 // The pages' tables fit a normal 1280-pixel window (Playwright's Desktop Chrome): no sideways scrollbar, and no row button
@@ -58,5 +59,21 @@ test('a contract’s expected payments table fits the page at 1280 pixels', asyn
   const payments = page.getByRole('region', { name: 'Expected payments of Fits the page' });
   await expect(payments).toHaveAttribute('aria-busy', 'false');
   await expect(payments.getByTestId('payment-row').first()).toBeVisible();
+  expect(await overflows(page)).toEqual([]);
+});
+
+test('the match payments table fits the page at 1280 pixels', async ({ page }) => {
+  // Worlds (#40): suggestions show only after a click, and only with a deposit to match, so this test makes one.
+  const s = await setUpDepositToMatch(page.request);
+  await page.goto('/home');
+  await switchPlayer(page, 'Acme LLC');
+  await page.goto('/worlds');
+  await page.getByRole('button', { name: 'MATCH PAYMENTS' }).click();
+  const matching = page.getByRole('region', { name: 'Match payments' });
+  await expect(async () => {
+    await matching.getByRole('button', { name: 'Reload suggested matches' }).click();
+    await expect(matching).toHaveAttribute('aria-busy', 'false');
+    await expect(matching.getByTestId('suggestion-row').filter({ hasText: s.clientName }).first()).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
   expect(await overflows(page)).toEqual([]);
 });

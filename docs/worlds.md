@@ -7,7 +7,7 @@ real client names belong only in your own data.
 ## A client
 
 - Name (up to 120 characters), optional contact notes (up to 2,000 characters).
-- Payer names: the names the bank shows on this client's deposits (up to 20), used to match payments (#40). They are
+- Payer names: the names the bank shows on this client's deposits (up to 20), used to match payments (#40, below). They are
   trimmed and kept once each, ignoring case. A payer name belongs to one client of the player, so a deposit can never match
   two; another player may use the same one.
 - The list shows how many of its contracts are active and how many are drafts.
@@ -83,13 +83,55 @@ amount, `PaymentExpectationChanged` (the same fields and id) is published; when 
 it, or the contract ended), `PaymentExpectationWithdrawn` (tenant, entity, client, contract, expected payment id). Its status is `Expected`, `Overdue` (expected and past its
 due date, worked out, never stored), `Waived` or `Received` (matching, #40).
 
+## Payment matching (#40)
+
+The ledger publishes `TransactionRecorded` (CoinOp.Contracts/Ledger: tenant, entity, account, transaction id, date, amount
+in cents, the masked description) through the outbox for every transaction it records: each new row of a CSV or OFX import,
+and each row approved from a PDF statement. A row already imported is not recorded or published again. When a transaction is
+moved to another entity, it publishes `TransactionMovedToEntity` (tenant, transaction, from and to entity). Both go to one
+sequential local queue (`client-deposits`).
+
+Clients keeps its own copy of each deposit (money in only; money out is ignored) in its own schema, and never reads the
+ledger. A redelivered `TransactionRecorded` finds the copy and changes nothing. A moved deposit follows its new entity, its
+rejections are cleared, and a match made for the old entity is undone (money never pays across entities).
+
+Suggestions are worked out when the list is asked for (`PaymentMatching` in src/Modules/CoinOp.Clients/PaymentMatching.cs),
+so they follow new contracts, terms and payer names. A deposit is suggested for an open expected payment (expected or
+overdue) only under the same entity, posted from 10 days before its due date to 30 days after, not rejected for it, and with
+at least one of:
+
+| Sign | Points |
+| --- | --- |
+| The exact amount still expected | 50 |
+| An hourly estimate within 10% (flagged "check amount") | 25 |
+| One of the client's payer names in the description (ignoring case and spacing) | 30 |
+| The payment's invoice number in the description (also as the ledger masks a long number) | 40 |
+| The date: on the due date 20, within 3 days 15, otherwise 5 | |
+
+Each deposit keeps its best three, highest score first. Nothing is ever matched without the owner.
+
+- Confirm: the deposit pays the payment in full. It becomes `Received` (with the day the deposit posted), and
+  `PaymentReceived` (CoinOp.Contracts/Clients: tenant, entity, client, contract, expected payment, transaction, amount in
+  cents, received-on, partial) goes on the contract's stream and out through the outbox in the same transaction.
+- Part: the deposit pays part of it (it must be less than what is still expected); the rest stays expected, and another
+  deposit can pay it. A deposit pays one expected payment at most; a received or waived one takes no more.
+- Unmatch: the payment is expected again (less any other part received), the deposit can be matched again, and
+  `PaymentUnmatched` is recorded on the contract's stream and published.
+- Reject: the deposit is never suggested for that payment again (it can still be matched by hand).
+- A payment that has received anything is settled: new terms never change or remove it.
+
+Matches are made one at a time per contract and per deposit (advisory locks), so two at once can't both use one deposit.
+
 ## The Worlds page
 
 The client list, add and edit a client, and a client's contracts: draft, sign, new terms, renew and end. Each step opens a
 panel that asks first (Yes or No), with its date and, where it applies, the terms. A contract's history shows as a
 timeline. Payments opens a contract's expected payments: due date, what each is for, amount (an estimate is marked),
-status pill, and for one not settled, set the invoiced amount or waive it (both ask first). With arcade mode off the page
-is "Clients".
+status pill, and for one not settled, set the invoiced amount or waive it (both ask first). An open payment can be matched
+to a chosen deposit by hand (in full or as part), and each deposit received against a payment can be unmatched (both ask
+first). Match payments opens the suggestions: each deposit, the expected payments it may be with the score and why, and
+Confirm, Part and Reject (each asks first); Reload fetches deposits imported since. With arcade mode off the page is
+"Clients".
 
 ## API
 
@@ -113,6 +155,11 @@ or an unknown id is 404.
 | `GET /api/clients/expected-payments?entityId=&contractId=&status=` (by due date; contract and status optional) | `ListExpectedPayments` |
 | `POST /api/clients/expected-payments/{id}/invoice?entityId=` (amount in cents, optional invoice number; 409 if received or waived) | `SetExpectedPaymentInvoice` |
 | `POST /api/clients/expected-payments/{id}/waive?entityId=` (409 if received or waived) | `WaiveExpectedPayment` |
+| `GET /api/clients/payment-matches/suggestions?entityId=` (unmatched deposits with their best suggestions) | `ListPaymentSuggestions` |
+| `GET /api/clients/deposits?entityId=` (unmatched deposits, newest first) | `ListUnmatchedDeposits` |
+| `POST /api/clients/expected-payments/{id}/match?entityId=` (transaction id, partial; 409 if the deposit is taken or the payment received or waived) | `MatchExpectedPayment` |
+| `DELETE /api/clients/payment-matches/{transactionId}?entityId=` | `UnmatchPayment` |
+| `POST /api/clients/payment-matches/reject?entityId=` (transaction id, expected payment id) | `RejectPaymentSuggestion` |
 
 The Clients module never reads another module's data: the architecture tests forbid references to other modules (and
 to Npgsql or Weasel directly), and an integration test captures every SQL statement the Clients store sends and checks

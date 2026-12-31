@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using System.Globalization;
+using CoinOp.Contracts.Ledger;
 using CoinOp.Ledger.Transactions;
 using CoinOp.Ledger.Transfers;
 using CoinOp.SharedKernel.Tenancy;
@@ -14,6 +15,9 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
+using Wolverine;
+using Wolverine.Attributes;
+using Wolverine.Marten;
 
 namespace CoinOp.Ledger;
 
@@ -132,7 +136,7 @@ public sealed partial class LedgerModule
         // Moves it to another entity on the same account (a personal charge on the business card, say).
         // The category is cleared: categories belong to an entity.
         transactions.MapPost("/{id:guid}/move", async Task<Results<Ok<TransactionResponse>, NotFound, ProblemHttpResult>> (
-            Guid id, MoveTransactionRequest request, ICurrentUser user, ILedgerStore store, TimeProvider clock, CancellationToken ct) =>
+            Guid id, MoveTransactionRequest request, ICurrentUser user, ILedgerStore store, IMessageBus bus, CancellationToken ct) =>
         {
             await using var session = store.LightweightSession(user.TenantId.Value);
             if (await LoadForWriting(session, id, user, ct) is not { } loaded) return TypedResults.NotFound();
@@ -151,8 +155,19 @@ public sealed partial class LedgerModule
             if (t.ReceiptId is not null)
                 return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "That charge is matched to a receipt. Unmatch it first.");
 
-            stream.AppendOne(new TransactionEntityChanged(t.Id, t.AccountId, t.Period, t.AmountCents, t.EntityId, request.EntityId, t.Lines, clock.GetUtcNow()));
-            return await SaveAndRead(session, id, ct) is { } saved ? TypedResults.Ok(saved) : JustChanged();
+            // A handler appends the move, so TransactionMovedToEntity goes out through the outbox with it (#40).
+            bool moved;
+            try
+            {
+                moved = await bus.InvokeForTenantAsync<bool>(user.TenantId.Value, new MoveTransactionToEntity(t.Id, t.EntityId, request.EntityId), ct);
+            }
+            catch (Exception e) when (e is ConcurrencyException || e.InnerException is ConcurrencyException)
+            {
+                return JustChanged();
+            }
+            if (!moved) return JustChanged();
+            await using var read = store.QuerySession(user.TenantId.Value);
+            return await read.LoadAsync<LedgerTransaction>(id, ct) is { } saved ? TypedResults.Ok((await Responses(read, [saved], ct))[0]) : TypedResults.NotFound();
         }).WithName("MoveTransaction");
 
         group.MapGet("/category-totals", async Task<Results<Ok<CategoryTotalsResponse>, ValidationProblem, ProblemHttpResult>> (
@@ -332,6 +347,37 @@ public sealed record TransactionEntityChanged(
     Guid ToEntityId,
     List<CategoryLine> Before,
     DateTimeOffset At);
+
+/// <summary>Move a transaction from one entity to another on its account. The route has checked it may move. Run for the tenant.</summary>
+public sealed record MoveTransactionToEntity(Guid TransactionId, Guid FromEntityId, Guid ToEntityId);
+
+[MartenStore(typeof(ILedgerStore))]
+public static class MoveTransactionToEntityHandler
+{
+    /// <summary>
+    /// Appends <see cref="TransactionEntityChanged"/> and returns <see cref="TransactionMovedToEntity"/>, sent through the outbox
+    /// when it is saved. False (nothing appended) when the transaction is gone, is no longer under the entity it was moved from,
+    /// or was linked or matched meanwhile.
+    /// </summary>
+    [Transactional]
+    public static async Task<(bool, OutgoingMessages)> Handle(
+        MoveTransactionToEntity command, IDocumentSession session, TimeProvider clock, CancellationToken ct)
+    {
+        var messages = new OutgoingMessages();
+        var peek = await session.LoadAsync<LedgerTransaction>(command.TransactionId, ct);
+        if (peek is null) return (false, messages);
+        // The stream first, then the transaction again: if anything is appended in between, saving fails.
+        var stream = await session.Events.FetchForWriting<AccountPeriod>(AccountPeriod.StreamId(peek.AccountId, peek.Period), ct);
+        var t = await session.LoadAsync<LedgerTransaction>(command.TransactionId, ct);
+        if (t is null || t.EntityId != command.FromEntityId || t.SubscriptionId is not null || t.ReceiptId is not null
+            || stream.Aggregate?.Closed == true) return (false, messages);
+
+        var now = clock.GetUtcNow();
+        stream.AppendOne(new TransactionEntityChanged(t.Id, t.AccountId, t.Period, t.AmountCents, t.EntityId, command.ToEntityId, t.Lines, now));
+        messages.Add(new TransactionMovedToEntity(session.TenantId, t.Id, t.EntityId, command.ToEntityId, now));
+        return (true, messages);
+    }
+}
 
 // Not stored: what the projections fan the stored events out into.
 public sealed record TransactionImported(Guid TransactionId, Guid AccountId, Guid EntityId, string Period, StatementRow Row, DateTimeOffset ImportedAt);

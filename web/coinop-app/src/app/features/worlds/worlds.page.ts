@@ -9,6 +9,9 @@ import { endContract } from '../../api/fn/clients/end-contract';
 import { listClientContracts } from '../../api/fn/clients/list-client-contracts';
 import { listClients } from '../../api/fn/clients/list-clients';
 import { listExpectedPayments } from '../../api/fn/clients/list-expected-payments';
+import { listUnmatchedDeposits } from '../../api/fn/clients/list-unmatched-deposits';
+import { matchExpectedPayment } from '../../api/fn/clients/match-expected-payment';
+import { unmatchPayment } from '../../api/fn/clients/unmatch-payment';
 import { setExpectedPaymentInvoice } from '../../api/fn/clients/set-expected-payment-invoice';
 import { waiveExpectedPayment } from '../../api/fn/clients/waive-expected-payment';
 import { renewContract } from '../../api/fn/clients/renew-contract';
@@ -16,16 +19,20 @@ import { signContract } from '../../api/fn/clients/sign-contract';
 import { updateClient } from '../../api/fn/clients/update-client';
 import { ClientResponse } from '../../api/models/client-response';
 import { ContractResponse } from '../../api/models/contract-response';
+import { DepositResponse } from '../../api/models/deposit-response';
 import { ExpectedPaymentResponse } from '../../api/models/expected-payment-response';
 import { ExpectedPaymentStatus } from '../../api/models/expected-payment-status';
+import { ReceivedDepositResponse } from '../../api/models/received-deposit-response';
 import { LatestRequest } from '../../core/latest';
 import { NAV } from '../../core/nav';
 import { SessionStore } from '../../core/session.store';
 import { centsToInput, formatCents, formatDay, parseDollars, today } from '../lives/money';
+import { MatchPayments } from './match-payments';
 import { TermsEditor, termsGroup, TermsGroup } from './terms-editor';
 import {
   buildTerms,
   dayAfter,
+  depositLabel,
   emptyTerms,
   historyLabel,
   parsePayerNames,
@@ -34,6 +41,7 @@ import {
   paymentAmountLabel,
   paymentOpen,
   problemText,
+  receivedLabel,
   STATUS_PILL,
   termLabel,
   termsLabel,
@@ -43,6 +51,13 @@ import {
 
 export type ContractAction = 'sign' | 'rate' | 'renew' | 'end';
 
+/** What is being asked about one expected payment. */
+export type PaymentAction =
+  | { payment: ExpectedPaymentResponse; kind: 'invoice' }
+  | { payment: ExpectedPaymentResponse; kind: 'waive' }
+  | { payment: ExpectedPaymentResponse; kind: 'match' }
+  | { payment: ExpectedPaymentResponse; kind: 'unmatch'; match: ReceivedDepositResponse };
+
 const ACTION_TITLE: Record<ContractAction, string> = { sign: 'Sign', rate: 'New terms for', renew: 'Renew', end: 'End' };
 const ACTION_YES: Record<ContractAction, string> = { sign: 'Yes, sign', rate: 'Yes, change terms', renew: 'Yes, renew', end: 'Yes, end' };
 const ACTION_DATE: Record<ContractAction, string> = { sign: 'Signed on', rate: 'New terms from', renew: 'New end date', end: 'Ended on' };
@@ -51,10 +66,12 @@ const ACTION_DATE: Record<ContractAction, string> = { sign: 'Signed on', rate: '
  * Worlds (Clients, #38): the selected player's clients, and each client's contracts. A contract is drafted, signed, given new
  * terms, renewed and ended; every step asks first in a panel on the page, and the history shows each one. A contract's
  * expected payments (#39) show on request, with their status; one not settled takes its invoiced amount or is waived.
+ * Match payments (#40) shows the deposits that may be expected payments, to confirm or reject; a payment can also be
+ * matched to a chosen deposit by hand, and a match undone.
  */
 @Component({
   selector: 'co-worlds-page',
-  imports: [ReactiveFormsModule, TermsEditor],
+  imports: [ReactiveFormsModule, TermsEditor, MatchPayments],
   templateUrl: './worlds.page.html',
 })
 export class WorldsPage {
@@ -77,6 +94,11 @@ export class WorldsPage {
   protected readonly paymentStatuses = PAYMENT_STATUSES;
   protected readonly paymentAmountLabel = paymentAmountLabel;
   protected readonly paymentOpen = paymentOpen;
+  protected readonly receivedLabel = receivedLabel;
+  protected readonly depositLabel = depositLabel;
+
+  /** Whether the match payments view is open. */
+  protected readonly matching = signal(false);
 
   protected readonly clients = signal<ClientResponse[]>([]);
   protected readonly loadingClients = signal(true);
@@ -126,13 +148,22 @@ export class WorldsPage {
   protected readonly payments = signal<ExpectedPaymentResponse[]>([]);
   protected readonly loadingPayments = signal(false);
   protected readonly paymentsError = signal<string | null>(null);
-  /** The payment being asked about: set its invoiced amount, or waive it. */
-  protected readonly paymentAction = signal<{ payment: ExpectedPaymentResponse; kind: 'invoice' | 'waive' } | null>(null);
-  protected readonly paymentForm = this.fb.nonNullable.group({ amount: [''], invoiceNumber: ['', Validators.maxLength(40)] });
+  /** The payment being asked about: set its invoiced amount, waive it, match a deposit to it, or undo one match. */
+  protected readonly paymentAction = signal<PaymentAction | null>(null);
+  protected readonly paymentForm = this.fb.nonNullable.group({
+    amount: [''],
+    invoiceNumber: ['', Validators.maxLength(40)],
+    deposit: [''],
+    partial: [false],
+  });
+  /** The player's deposits not matched yet, offered when matching by hand. */
+  protected readonly deposits = signal<DepositResponse[]>([]);
+  protected readonly loadingDeposits = signal(false);
 
   private readonly clientsLoad = new LatestRequest();
   private readonly paymentsLoad = new LatestRequest();
   private readonly contractsLoad = new LatestRequest();
+  private readonly depositsLoad = new LatestRequest();
   private lastEntity = '';
 
   constructor() {
@@ -152,6 +183,7 @@ export class WorldsPage {
       this.editingClient.set(null);
       this.confirmingDelete.set(null);
       this.notice.set(null);
+      this.deposits.set([]);
     }
     this.loadingClients.set(true);
     this.error.set(null);
@@ -444,15 +476,78 @@ export class WorldsPage {
     if (c) void this.loadPayments(c.entityId, c.id);
   }
 
-  protected askPayment(payment: ExpectedPaymentResponse, kind: 'invoice' | 'waive'): void {
-    this.paymentForm.reset({ amount: payment.amountCents > 0 ? centsToInput(payment.amountCents) : '', invoiceNumber: payment.invoiceNumber ?? '' });
+  protected askPayment(payment: ExpectedPaymentResponse, kind: 'invoice' | 'waive' | 'match'): void {
+    this.paymentForm.reset({
+      amount: payment.amountCents > 0 ? centsToInput(payment.amountCents) : '',
+      invoiceNumber: payment.invoiceNumber ?? '',
+      deposit: '',
+      partial: false,
+    });
     this.paymentsError.set(null);
-    this.paymentAction.set({ payment, kind });
+    this.paymentAction.set({ payment, kind } as PaymentAction);
+    if (kind === 'match') void this.loadDeposits(payment.entityId);
+  }
+
+  protected askUnmatch(payment: ExpectedPaymentResponse, match: ReceivedDepositResponse): void {
+    this.paymentsError.set(null);
+    this.paymentAction.set({ payment, kind: 'unmatch', match });
+  }
+
+  /** The player's unmatched deposits, newest first; another player's never stay up. */
+  private async loadDeposits(entityId: string): Promise<void> {
+    const isCurrent = this.depositsLoad.start();
+    this.deposits.set([]);
+    this.loadingDeposits.set(true);
+    try {
+      const list = await this.api.invoke(listUnmatchedDeposits, { entityId });
+      if (isCurrent() && this.isActive(entityId)) this.deposits.set(list);
+    } catch {
+      if (isCurrent()) this.paymentsError.set('Could not load the deposits.');
+    } finally {
+      if (isCurrent()) this.loadingDeposits.set(false);
+    }
+  }
+
+  /** "Received 1 deposit…" lines under a payment: what it received and from which deposit. */
+  protected matchLabel(m: ReceivedDepositResponse): string {
+    return `${m.partial ? 'Part' : 'Paid'}: ${m.description || 'Deposit'}, ${formatCents(m.amountCents)} on ${formatDay(m.receivedOn)}`;
+  }
+
+  protected readonly paymentActionYes: Record<'invoice' | 'waive' | 'match' | 'unmatch', string> = {
+    invoice: 'Yes, save',
+    waive: 'Yes, waive',
+    match: 'Yes, match',
+    unmatch: 'Yes, unmatch',
+  };
+
+  /** The panel's name: "Invoiced amount for …", "Waive …", "Match a deposit to …", "Unmatch … from …". */
+  protected paymentActionTitle(pa: PaymentAction): string {
+    switch (pa.kind) {
+      case 'invoice':
+        return `Invoiced amount for ${pa.payment.label}`;
+      case 'waive':
+        return `Waive ${pa.payment.label}`;
+      case 'match':
+        return `Match a deposit to ${pa.payment.label}`;
+      default:
+        return `Unmatch ${pa.match.description || 'deposit'} from ${pa.payment.label}`;
+    }
+  }
+
+  /** A deposit was matched in the match payments view: the shown payments follow. */
+  protected onMatched(): void {
+    const entity = this.session.activeEntity();
+    const payments = this.paymentsId();
+    if (entity && payments) void this.loadPayments(entity.id, payments, true);
   }
 
   protected async confirmPayment(): Promise<void> {
     const a = this.paymentAction();
     if (!a) return;
+    if (a.kind === 'match' || a.kind === 'unmatch') {
+      await this.confirmMatch(a);
+      return;
+    }
     const { payment, kind } = a;
     const params = { id: payment.id, entityId: payment.entityId };
     let body = null;
@@ -473,6 +568,41 @@ export class WorldsPage {
       if (!this.isActive(payment.entityId)) return;
       this.paymentAction.set(null);
       this.notice.set(kind === 'invoice' ? `Saved the invoiced amount for ${payment.label}.` : `Waived ${payment.label}.`);
+      if (this.paymentsId() === payment.contractId) void this.loadPayments(payment.entityId, payment.contractId, true);
+    } catch (e) {
+      if (!this.isActive(payment.entityId)) return;
+      this.paymentsError.set(problemText(e, `Could not update ${payment.label}.`));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  private async confirmMatch(a: Extract<PaymentAction, { kind: 'match' | 'unmatch' }>): Promise<void> {
+    const { payment } = a;
+    const v = this.paymentForm.getRawValue();
+    const deposit = this.deposits().find((d) => d.transactionId === v.deposit);
+    if (a.kind === 'match' && !deposit) {
+      this.paymentsError.set('Pick the deposit that paid it.');
+      return;
+    }
+    this.saving.set(true);
+    this.paymentsError.set(null);
+    try {
+      let notice: string;
+      if (a.kind === 'match') {
+        await this.api.invoke(matchExpectedPayment, {
+          id: payment.id,
+          entityId: payment.entityId,
+          body: { transactionId: deposit!.transactionId, partial: v.partial },
+        });
+        notice = `Matched ${deposit!.description || 'the deposit'} (${formatCents(deposit!.amountCents)}) to ${payment.label}${v.partial ? ' as part of it' : ''}.`;
+      } else {
+        await this.api.invoke(unmatchPayment, { transactionId: a.match.transactionId, entityId: payment.entityId });
+        notice = `Unmatched ${a.match.description || 'the deposit'} from ${payment.label}.`;
+      }
+      if (!this.isActive(payment.entityId)) return;
+      this.paymentAction.set(null);
+      this.notice.set(notice);
       if (this.paymentsId() === payment.contractId) void this.loadPayments(payment.entityId, payment.contractId, true);
     } catch (e) {
       if (!this.isActive(payment.entityId)) return;

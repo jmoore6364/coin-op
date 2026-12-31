@@ -6,6 +6,9 @@ import { endContract } from '../../api/fn/clients/end-contract';
 import { listClientContracts } from '../../api/fn/clients/list-client-contracts';
 import { listClients } from '../../api/fn/clients/list-clients';
 import { listExpectedPayments } from '../../api/fn/clients/list-expected-payments';
+import { listUnmatchedDeposits } from '../../api/fn/clients/list-unmatched-deposits';
+import { matchExpectedPayment } from '../../api/fn/clients/match-expected-payment';
+import { unmatchPayment } from '../../api/fn/clients/unmatch-payment';
 import { setExpectedPaymentInvoice } from '../../api/fn/clients/set-expected-payment-invoice';
 import { waiveExpectedPayment } from '../../api/fn/clients/waive-expected-payment';
 import { renewContract } from '../../api/fn/clients/renew-contract';
@@ -18,6 +21,7 @@ import { deferred, Deferred, FakeApi, settle } from '../../testing/fake-api';
 import {
   buildTerms,
   dayAfter,
+  depositLabel,
   emptyTerms,
   historyLabel,
   parsePayerNames,
@@ -25,6 +29,7 @@ import {
   paymentOpen,
   periodEstimate,
   problemText,
+  receivedLabel,
   termLabel,
   termsLabel,
   termsToInput,
@@ -79,6 +84,10 @@ function payment(id: string, label: string, over: Partial<ExpectedPaymentRespons
     invoiceNumber: null,
     status: 'Expected',
     waivedAt: null,
+    receivedCents: 0,
+    remainingCents: 250000,
+    receivedOn: null,
+    matches: [],
     ...over,
   };
 }
@@ -92,6 +101,20 @@ describe('expected payment helpers (#39)', () => {
     expect(paymentOpen(payment('e1', 'x', { status: 'Overdue' }))).toBe(true);
     expect(paymentOpen(payment('e1', 'x', { status: 'Waived' }))).toBe(false);
     expect(paymentOpen(payment('e1', 'x', { status: 'Received' }))).toBe(false);
+  });
+});
+
+describe('payment matching helpers (#40)', () => {
+  it('labels a deposit and what a payment has received', () => {
+    expect(depositLabel({ transactionId: 't', entityId: 'b', accountId: 'a', postedOn: '2027-03-02', amountCents: 250000, description: 'ACH SAMPLE' })).toBe(
+      'Mar 2, 2027 · ACH SAMPLE · $2,500.00',
+    );
+    expect(receivedLabel(payment('e1', 'x'))).toBe('');
+    expect(receivedLabel(payment('e1', 'x', { receivedCents: 100000, remainingCents: 150000 }))).toBe('Part received $1,000.00, $1,500.00 to go');
+    expect(receivedLabel(payment('e1', 'x', { isEstimate: true, amountCents: 0, receivedCents: 100000, remainingCents: 0 }))).toBe('Part received $1,000.00');
+    expect(receivedLabel(payment('e1', 'x', { status: 'Received', receivedCents: 250000, remainingCents: 0, receivedOn: '2027-03-02' }))).toBe(
+      'Received $2,500.00 on Mar 2, 2027',
+    );
   });
 });
 
@@ -615,6 +638,73 @@ describe('WorldsPage', () => {
       await update(fixture);
       expect(waivers).toEqual([{ id: 'e1', entityId: 'b' }]);
       expect(el.querySelector('[data-testid="worlds-notice"]')?.textContent).toContain('Waived Retainer for January 2027.');
+    });
+
+    it('matches a chosen deposit by hand, in part, and unmatches after asking (#40)', async () => {
+      const matches: unknown[] = [];
+      const unmatches: unknown[] = [];
+      api
+        .on(listUnmatchedDeposits, () => [
+          { transactionId: 't1', entityId: 'b', accountId: 'a', postedOn: '2027-01-03', amountCents: 100000, description: 'ACH SAMPLE CLIENT' },
+        ])
+        .on(matchExpectedPayment, (p) => {
+          matches.push(p);
+          return payment('e1', 'Retainer for January 2027');
+        })
+        .on(unmatchPayment, (p) => {
+          unmatches.push(p);
+          return payment('e2', 'Retainer for February 2027');
+        });
+      const fixture = await render();
+      const el = await openAcmeClient(fixture, [active()]);
+      button(el, 'Expected payments of Monthly retainer').click();
+      await update(fixture);
+      paymentLists[0].resolve([
+        payment('e1', 'Retainer for January 2027', { status: 'Overdue' }),
+        payment('e2', 'Retainer for February 2027', {
+          status: 'Received',
+          receivedCents: 250000,
+          remainingCents: 0,
+          receivedOn: '2027-02-02',
+          matches: [{ transactionId: 't0', amountCents: 250000, receivedOn: '2027-02-02', description: 'WIRE SAMPLE', partial: false }],
+        }),
+      ]);
+      await update(fixture);
+      expect(texts(el, 'payment-received')).toEqual(['Received $2,500.00 on Feb 2, 2027']);
+      expect(texts(el, 'payment-match')).toEqual(['Paid: WIRE SAMPLE, $2,500.00 on Feb 2, 2027']);
+      expect(button(el, 'Match a deposit to Retainer for February 2027')).toBeUndefined();
+
+      button(el, 'Match a deposit to Retainer for January 2027').click();
+      await update(fixture);
+      const form = el.querySelector('form[aria-label="Match a deposit to Retainer for January 2027"]') as HTMLElement;
+      expect(Array.from(form.querySelectorAll('option')).map((o) => o.textContent?.trim())).toEqual([
+        'Pick a deposit',
+        'Jan 3, 2027 · ACH SAMPLE CLIENT · $1,000.00',
+      ]);
+      button(el, 'Yes, match').click();
+      await update(fixture);
+      expect(matches).toEqual([]);
+      expect(el.textContent).toContain('Pick the deposit that paid it.');
+      type(form, 'Deposit', 't1');
+      (form.querySelector('input[type="checkbox"]') as HTMLInputElement).click();
+      button(el, 'Yes, match').click();
+      await update(fixture);
+      expect(matches).toEqual([{ id: 'e1', entityId: 'b', body: { transactionId: 't1', partial: true } }]);
+      expect(el.querySelector('[data-testid="worlds-notice"]')?.textContent).toContain(
+        'Matched ACH SAMPLE CLIENT ($1,000.00) to Retainer for January 2027 as part of it.',
+      );
+
+      button(el, 'Unmatch WIRE SAMPLE from Retainer for February 2027').click();
+      fixture.detectChanges();
+      button(el, 'No').click();
+      fixture.detectChanges();
+      expect(unmatches).toEqual([]);
+      button(el, 'Unmatch WIRE SAMPLE from Retainer for February 2027').click();
+      fixture.detectChanges();
+      button(el, 'Yes, unmatch').click();
+      await update(fixture);
+      expect(unmatches).toEqual([{ transactionId: 't0', entityId: 'b' }]);
+      expect(el.querySelector('[data-testid="worlds-notice"]')?.textContent).toContain('Unmatched WIRE SAMPLE from Retainer for February 2027.');
     });
   });
 });

@@ -1,0 +1,108 @@
+<section class="card mb-5" aria-label="Match payments" [attr.aria-busy]="loading()">
+  <div class="flex flex-wrap items-baseline gap-x-4 gap-y-2 mb-2">
+    <h3 class="m-0 text-base font-bold">Match payments</h3>
+    <span class="text-xs text-ink3">Deposits from imported statements that may be expected payments. Nothing is matched until you confirm it.</span>
+    <span class="flex-1"></span>
+    <button type="button" class="btn" (click)="refresh()" [disabled]="loading()" aria-label="Reload suggested matches">Reload</button>
+  </div>
+
+  @if (error(); as err) {
+    <p role="alert" class="pill pill-crit mb-3">{{ err }}</p>
+  }
+  <p role="status" class="text-sm text-ink2 mb-2 min-h-5" data-testid="match-notice">{{ notice() ?? '' }}</p>
+
+  <div class="overflow-x-auto">
+    <table class="w-full table-fixed min-w-[48rem] border-collapse text-sm" aria-label="Suggested matches">
+      <thead>
+        <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Deposit</th>
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Expected payment</th>
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Why</th>
+          <th class="w-52 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (r of rows(); track r.key) {
+          <tr data-testid="suggestion-row" [class.border-t-2]="r.first">
+            <td class="px-2 py-2.5 border-b border-line align-top">
+              @if (r.first) {
+                <span class="block break-words font-semibold" data-testid="suggestion-deposit">{{ r.deposit.description || 'Deposit' }}</span>
+                <span class="block text-xs text-ink3">{{ formatDay(r.deposit.postedOn) }}</span>
+                <span class="block tabular-nums" data-testid="deposit-amount">{{ formatCents(r.deposit.amountCents) }}</span>
+              } @else {
+                <span class="text-xs text-ink3">or</span>
+              }
+            </td>
+            <td class="px-2 py-2.5 border-b border-line align-top">
+              <span class="block break-words" data-testid="suggestion-expected">{{ r.suggestion.payment.label }}</span>
+              <span class="block text-xs text-ink3 break-words">{{ r.suggestion.clientName }} · {{ r.suggestion.contractTitle }}</span>
+              <span class="block text-xs text-ink2">
+                due {{ formatDay(r.suggestion.payment.dueDate) }} ·
+                <span class="tabular-nums" data-testid="suggestion-amount">{{ paymentAmountLabel(r.suggestion.payment) }}</span>
+              </span>
+              @if (receivedLabel(r.suggestion.payment); as got) {
+                <span class="block text-xs text-ink3">{{ got }}</span>
+              }
+            </td>
+            <td class="px-2 py-2.5 border-b border-line align-top">
+              <span class="font-pixel text-xs" data-testid="suggestion-score">Score {{ r.suggestion.score }}</span>
+              @if (r.suggestion.closeToEstimate) {
+                <span class="pill pill-warn ml-1" data-testid="suggestion-estimate">check amount</span>
+              }
+              <ul class="m-0 mt-1 pl-4 text-xs text-ink2 list-disc">
+                @for (why of r.suggestion.reasons; track $index) {
+                  <li data-testid="suggestion-reason">{{ why }}</li>
+                }
+              </ul>
+            </td>
+            <td class="px-2 py-2 border-b border-line align-top">
+              <div class="row-actions">
+                @if (asking()?.key === r.key) {
+                  <span class="text-xs text-ink2 mr-1">{{ askText[asking()!.kind] }}</span>
+                  <button type="button" [class]="asking()!.kind === 'reject' ? 'btn !border-pink' : 'btn btn-primary'" [disabled]="saving()" (click)="answer(r)">
+                    {{ askYes[asking()!.kind] }}
+                  </button>
+                  <button type="button" class="btn" (click)="asking.set(null)">No</button>
+                } @else {
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="saving()"
+                    (click)="ask(r, 'confirm')"
+                    [attr.aria-label]="'Confirm ' + (r.deposit.description || 'deposit') + ' as ' + r.suggestion.payment.label"
+                  >
+                    Confirm
+                  </button>
+                  @if (r.suggestion.canBePartial) {
+                    <button
+                      type="button"
+                      class="btn"
+                      [disabled]="saving()"
+                      (click)="ask(r, 'partial')"
+                      [attr.aria-label]="'Confirm ' + (r.deposit.description || 'deposit') + ' as part of ' + r.suggestion.payment.label"
+                    >
+                      Part
+                    </button>
+                  }
+                  <button
+                    type="button"
+                    class="btn"
+                    [disabled]="saving()"
+                    (click)="ask(r, 'reject')"
+                    [attr.aria-label]="'Reject ' + (r.deposit.description || 'deposit') + ' as ' + r.suggestion.payment.label"
+                  >
+                    Reject
+                  </button>
+                }
+              </div>
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="4" class="px-2 py-3 text-ink3">{{ loading() ? 'Loading…' : 'No deposits to match right now.' }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>

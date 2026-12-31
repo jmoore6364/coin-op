@@ -74,6 +74,10 @@ builder.UseWolverine(opts =>
     opts.PublishMessage<ReceiptMatchedToTransaction>().ToLocalQueue("receipt-matches");
     opts.PublishMessage<ReceiptUnmatchedFromTransaction>().ToLocalQueue("receipt-matches");
     opts.LocalQueue("receipt-matches").Sequential();
+    // The ledger's new and moved transactions, which Worlds keeps its own copy of to match deposits (#40), the same way.
+    opts.PublishMessage<TransactionRecorded>().ToLocalQueue("client-deposits");
+    opts.PublishMessage<TransactionMovedToEntity>().ToLocalQueue("client-deposits");
+    opts.LocalQueue("client-deposits").Sequential();
 
     // The one extracted service: AI intake runs as its own process behind RabbitMQ.
     var rabbit = builder.Configuration.GetConnectionString("messaging")
