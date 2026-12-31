@@ -201,6 +201,17 @@
                   @if (k.status !== 'Ended') {
                     <button type="button" class="btn" [disabled]="saving()" (click)="ask(k, 'end')" [attr.aria-label]="'End ' + k.title">End</button>
                   }
+                  @if (k.signedOn) {
+                    <button
+                      type="button"
+                      class="btn"
+                      (click)="togglePayments(k)"
+                      [attr.aria-pressed]="paymentsId() === k.id"
+                      [attr.aria-label]="'Expected payments of ' + k.title"
+                    >
+                      Payments
+                    </button>
+                  }
                   <button
                     type="button"
                     class="btn"
@@ -234,6 +245,102 @@
           }
         </ol>
       </div>
+    }
+
+    @if (paymentsOf(); as pc) {
+      <section class="mt-5" [attr.aria-label]="'Expected payments of ' + pc.title" [attr.aria-busy]="loadingPayments()">
+        <div class="flex flex-wrap items-end gap-x-4 gap-y-2 mb-2">
+          <h4 class="m-0 text-sm font-bold">Expected payments of {{ pc.title }}</h4>
+          <span class="text-xs text-ink3">From the terms, up to three months ahead.</span>
+          <span class="flex-1"></span>
+          <label class="field w-40">
+            <span>Status</span>
+            <select (change)="filterPayments($any($event.target).value)">
+              <option value="" [selected]="paymentStatus() === ''">All</option>
+              @for (st of paymentStatuses; track st) {
+                <option [value]="st" [selected]="paymentStatus() === st">{{ st }}</option>
+              }
+            </select>
+          </label>
+        </div>
+
+        @if (paymentAction(); as pa) {
+          <form
+            class="border-2 p-4 mb-3"
+            [class.border-gold]="pa.kind === 'invoice'"
+            [class.border-pink]="pa.kind === 'waive'"
+            [formGroup]="paymentForm"
+            (ngSubmit)="confirmPayment()"
+            [attr.aria-label]="(pa.kind === 'invoice' ? 'Invoiced amount for ' : 'Waive ') + pa.payment.label"
+            novalidate
+          >
+            @if (pa.kind === 'invoice') {
+              <h4 class="m-0 mb-3 text-sm font-bold">Set the invoiced amount for {{ pa.payment.label }}?</h4>
+              <div class="grid gap-3 sm:grid-cols-3 mb-1">
+                <label class="field">
+                  <span>Invoiced ($)</span>
+                  <input formControlName="amount" inputmode="decimal" autocomplete="off" />
+                </label>
+                <label class="field">
+                  <span>Invoice number <small class="text-ink3">(optional)</small></span>
+                  <input formControlName="invoiceNumber" autocomplete="off" maxlength="40" />
+                </label>
+              </div>
+            } @else {
+              <h4 class="m-0 mb-1 text-sm font-bold">Waive {{ pa.payment.label }}?</h4>
+              <p class="m-0 text-xs text-ink2">It is no longer expected. This can't be undone.</p>
+            }
+            <div class="flex gap-2 mt-3">
+              <button type="submit" [class]="pa.kind === 'waive' ? 'btn !border-pink' : 'btn btn-primary'" [disabled]="saving()">
+                {{ pa.kind === 'waive' ? 'Yes, waive' : 'Yes, save' }}
+              </button>
+              <button type="button" class="btn" (click)="paymentAction.set(null)">No</button>
+            </div>
+          </form>
+        }
+        @if (paymentsError(); as err) {
+          <p role="alert" class="pill pill-crit mb-3">{{ err }}</p>
+        }
+
+        <div class="overflow-x-auto">
+          <table class="w-full table-fixed min-w-[48rem] border-collapse text-sm" aria-label="Expected payments">
+            <thead>
+              <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
+                <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Due</th>
+                <th class="px-2 py-1.5 border-b-2 border-line font-semibold">For</th>
+                <th class="w-36 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Amount</th>
+                <th class="w-24 px-2 py-1.5 border-b-2 border-line font-semibold">Status</th>
+                <th class="w-52 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (p of payments(); track p.id) {
+                <tr data-testid="payment-row">
+                  <td class="px-2 py-2.5 border-b border-line text-ink2" data-testid="payment-due">{{ formatDay(p.dueDate) }}</td>
+                  <td class="px-2 py-2.5 border-b border-line">
+                    <span class="break-words" data-testid="payment-label">{{ p.label }}</span>
+                    @if (p.invoiceNumber) { <span class="block text-xs text-ink3 truncate" data-testid="payment-invoice">Invoice {{ p.invoiceNumber }}</span> }
+                  </td>
+                  <td class="px-2 py-2.5 border-b border-line text-right tabular-nums" data-testid="payment-amount">{{ paymentAmountLabel(p) }}</td>
+                  <td class="px-2 py-2.5 border-b border-line"><span [class]="'pill ' + paymentPill[p.status]" data-testid="payment-status">{{ p.status }}</span></td>
+                  <td class="px-2 py-2 border-b border-line">
+                    <div class="row-actions">
+                      @if (paymentOpen(p)) {
+                        <button type="button" class="btn" [disabled]="saving()" (click)="askPayment(p, 'invoice')" [attr.aria-label]="'Set invoiced amount for ' + p.label">Invoiced</button>
+                        <button type="button" class="btn" [disabled]="saving()" (click)="askPayment(p, 'waive')" [attr.aria-label]="'Waive ' + p.label">Waive</button>
+                      }
+                    </div>
+                  </td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="5" class="px-2 py-3 text-ink3">{{ loadingPayments() ? 'Loading…' : paymentStatus() ? 'None with that status.' : 'No payments expected yet.' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
     }
   </section>
 }

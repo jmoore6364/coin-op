@@ -5,10 +5,14 @@ import { draftContract } from '../../api/fn/clients/draft-contract';
 import { endContract } from '../../api/fn/clients/end-contract';
 import { listClientContracts } from '../../api/fn/clients/list-client-contracts';
 import { listClients } from '../../api/fn/clients/list-clients';
+import { listExpectedPayments } from '../../api/fn/clients/list-expected-payments';
+import { setExpectedPaymentInvoice } from '../../api/fn/clients/set-expected-payment-invoice';
+import { waiveExpectedPayment } from '../../api/fn/clients/waive-expected-payment';
 import { renewContract } from '../../api/fn/clients/renew-contract';
 import { signContract } from '../../api/fn/clients/sign-contract';
 import { ClientResponse } from '../../api/models/client-response';
 import { ContractResponse } from '../../api/models/contract-response';
+import { ExpectedPaymentResponse } from '../../api/models/expected-payment-response';
 import { SessionStore } from '../../core/session.store';
 import { deferred, Deferred, FakeApi, settle } from '../../testing/fake-api';
 import {
@@ -17,6 +21,8 @@ import {
   emptyTerms,
   historyLabel,
   parsePayerNames,
+  paymentAmountLabel,
+  paymentOpen,
   periodEstimate,
   problemText,
   termLabel,
@@ -54,6 +60,40 @@ function contract(entityId: string, clientId: string, id: string, title: string,
     ...over,
   };
 }
+
+function payment(id: string, label: string, over: Partial<ExpectedPaymentResponse> = {}): ExpectedPaymentResponse {
+  return {
+    id,
+    entityId: 'b',
+    clientId: 'c1',
+    contractId: 'k1',
+    kind: 'Retainer',
+    label,
+    periodStart: null,
+    periodEnd: null,
+    dueDate: '2027-01-01',
+    amountCents: 250000,
+    isEstimate: false,
+    scheduledCents: 250000,
+    invoiced: false,
+    invoiceNumber: null,
+    status: 'Expected',
+    waivedAt: null,
+    ...over,
+  };
+}
+
+describe('expected payment helpers (#39)', () => {
+  it('labels the amount, marking an estimate, and says which can still change', () => {
+    expect(paymentAmountLabel(payment('e1', 'Retainer for January 2027'))).toBe('$2,500.00');
+    expect(paymentAmountLabel(payment('e2', 'Hours', { isEstimate: true, amountCents: 300000 }))).toBe('est. $3,000.00');
+    expect(paymentAmountLabel(payment('e3', 'Hours', { isEstimate: true, amountCents: 0 }))).toBe('Not estimated');
+    expect(paymentOpen(payment('e1', 'x'))).toBe(true);
+    expect(paymentOpen(payment('e1', 'x', { status: 'Overdue' }))).toBe(true);
+    expect(paymentOpen(payment('e1', 'x', { status: 'Waived' }))).toBe(false);
+    expect(paymentOpen(payment('e1', 'x', { status: 'Received' }))).toBe(false);
+  });
+});
 
 describe('worlds helpers (#38)', () => {
   it('labels each kind of terms in a line', () => {
@@ -461,5 +501,120 @@ describe('WorldsPage', () => {
     button(el, 'History of Monthly retainer').click();
     fixture.detectChanges();
     expect(texts(el, 'history-item')).toEqual([]);
+  });
+
+  describe('expected payments (#39)', () => {
+    let paymentLists: Deferred<ExpectedPaymentResponse[]>[];
+
+    beforeEach(() => {
+      paymentLists = [];
+      api.on(listExpectedPayments, () => {
+        const d = deferred<ExpectedPaymentResponse[]>();
+        paymentLists.push(d);
+        return d.promise;
+      });
+    });
+
+    const active = () => contract('b', 'c1', 'k1', 'Monthly retainer', { status: 'Active', signedOn: '2027-01-01' });
+
+    it('shows a contract’s expected payments with status pills, only for a signed one', async () => {
+      const fixture = await render();
+      const el = await openAcmeClient(fixture, [
+        active(),
+        contract('b', 'c1', 'k2', 'Website build'),
+        contract('b', 'c1', 'k3', 'Never signed', { status: 'Ended', endedOn: '2027-06-30', endReason: 'Dropped' }),
+      ]);
+      expect(button(el, 'Expected payments of Website build')).toBeUndefined();
+      expect(button(el, 'Expected payments of Never signed')).toBeUndefined();
+
+      button(el, 'Expected payments of Monthly retainer').click();
+      await update(fixture);
+      const region = el.querySelector('section[aria-label="Expected payments of Monthly retainer"]')!;
+      expect(region.getAttribute('aria-busy')).toBe('true');
+      expect(api.calls.at(-1)!.params).toEqual({ entityId: 'b', contractId: 'k1', status: undefined });
+      paymentLists[0].resolve([
+        payment('e1', 'Retainer for January 2027', { status: 'Overdue' }),
+        payment('e2', 'Hours Feb 1 – Feb 28, 2027', { kind: 'Hourly', isEstimate: true, amountCents: 300000, dueDate: '2027-02-28' }),
+        payment('e3', 'Retainer for March 2027', { status: 'Waived', dueDate: '2027-03-01', invoiceNumber: 'INV-7' }),
+      ]);
+      await update(fixture);
+      expect(region.getAttribute('aria-busy')).toBe('false');
+      expect(texts(el, 'payment-due')).toEqual(['Jan 1, 2027', 'Feb 28, 2027', 'Mar 1, 2027']);
+      expect(texts(el, 'payment-amount')).toEqual(['$2,500.00', 'est. $3,000.00', '$2,500.00']);
+      expect(texts(el, 'payment-status')).toEqual(['Overdue', 'Expected', 'Waived']);
+      expect(el.querySelector('[data-testid="payment-status"]')!.className).toContain('pill-crit');
+      expect(texts(el, 'payment-invoice')).toEqual(['Invoice INV-7']);
+      expect(button(el, 'Waive Retainer for March 2027')).toBeUndefined();
+      expect(button(el, 'Waive Retainer for January 2027')).toBeTruthy();
+
+      button(el, 'Expected payments of Monthly retainer').click();
+      fixture.detectChanges();
+      expect(el.querySelector('section[aria-label="Expected payments of Monthly retainer"]')).toBeNull();
+    });
+
+    it('filters by status and drops an older answer that comes late', async () => {
+      const fixture = await render();
+      const el = await openAcmeClient(fixture, [active()]);
+      button(el, 'Expected payments of Monthly retainer').click();
+      await update(fixture);
+      type(el, 'Status', 'Overdue');
+      await update(fixture);
+      expect(api.calls.at(-1)!.params).toEqual({ entityId: 'b', contractId: 'k1', status: 'Overdue' });
+      paymentLists[1].resolve([payment('e1', 'Retainer for January 2027', { status: 'Overdue' })]);
+      await settle();
+      paymentLists[0].resolve([payment('e1', 'Retainer for January 2027', { status: 'Overdue' }), payment('e2', 'Retainer for February 2027')]);
+      await update(fixture);
+      expect(texts(el, 'payment-label')).toEqual(['Retainer for January 2027']);
+    });
+
+    it('sets the invoiced amount after asking, and waives only on yes', async () => {
+      const invoices: unknown[] = [];
+      const waivers: unknown[] = [];
+      api
+        .on(setExpectedPaymentInvoice, (p) => {
+          invoices.push(p);
+          return payment('e2', 'Hours', { amountCents: 287500, invoiced: true });
+        })
+        .on(waiveExpectedPayment, (p) => {
+          waivers.push(p);
+          return payment('e1', 'Retainer for January 2027', { status: 'Waived' });
+        });
+      const fixture = await render();
+      const el = await openAcmeClient(fixture, [active()]);
+      button(el, 'Expected payments of Monthly retainer').click();
+      await update(fixture);
+      paymentLists[0].resolve([
+        payment('e1', 'Retainer for January 2027', { status: 'Overdue' }),
+        payment('e2', 'Hours', { kind: 'Hourly', isEstimate: true, amountCents: 0 }),
+      ]);
+      await update(fixture);
+
+      button(el, 'Set invoiced amount for Hours').click();
+      fixture.detectChanges();
+      expect(el.querySelector('form[aria-label="Invoiced amount for Hours"]')).toBeTruthy();
+      button(el, 'Yes, save').click();
+      await update(fixture);
+      expect(invoices).toEqual([]);
+      expect(el.textContent).toContain('Enter the invoiced amount.');
+      type(el, 'Invoiced ($)', '2,875');
+      type(el, 'Invoice number', ' INV-0001 ');
+      button(el, 'Yes, save').click();
+      await update(fixture);
+      expect(invoices).toEqual([{ id: 'e2', entityId: 'b', body: { amountCents: 287500, invoiceNumber: 'INV-0001' } }]);
+      expect(el.querySelector('[data-testid="worlds-notice"]')?.textContent).toContain('Saved the invoiced amount for Hours.');
+      expect(paymentLists.length).toBe(2);
+
+      button(el, 'Waive Retainer for January 2027').click();
+      fixture.detectChanges();
+      button(el, 'No').click();
+      fixture.detectChanges();
+      expect(waivers).toEqual([]);
+      button(el, 'Waive Retainer for January 2027').click();
+      fixture.detectChanges();
+      button(el, 'Yes, waive').click();
+      await update(fixture);
+      expect(waivers).toEqual([{ id: 'e1', entityId: 'b' }]);
+      expect(el.querySelector('[data-testid="worlds-notice"]')?.textContent).toContain('Waived Retainer for January 2027.');
+    });
   });
 });

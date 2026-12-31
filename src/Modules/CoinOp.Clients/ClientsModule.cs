@@ -27,6 +27,7 @@ public sealed partial class ClientsModule : IModule
             ModuleStore.ApplyDefaults(opts, configuration, Schema);
             Configure(opts);
         }).IntegrateWithWolverine();
+        AddExpectedPaymentServices(services, configuration);
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)

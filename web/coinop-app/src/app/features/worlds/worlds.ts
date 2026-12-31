@@ -4,6 +4,8 @@ import type { BillingKind } from '../../api/models/billing-kind';
 import type { BillingTerms } from '../../api/models/billing-terms';
 import type { ContractHistoryEntry } from '../../api/models/contract-history-entry';
 import type { ContractStatus } from '../../api/models/contract-status';
+import type { ExpectedPaymentResponse } from '../../api/models/expected-payment-response';
+import type { ExpectedPaymentStatus } from '../../api/models/expected-payment-status';
 import type { InvoiceCadence as ApiInvoiceCadence } from '../../api/models/invoice-cadence';
 import type { RetainerPeriod as ApiRetainerPeriod } from '../../api/models/retainer-period';
 import { formatCents, formatDay, parseDollars } from '../lives/money';
@@ -21,6 +23,26 @@ export const PERIOD_LABEL: Record<RetainerPeriod, string> = { Monthly: 'monthly'
 export const CADENCE_LABEL: Record<InvoiceCadence, string> = { Monthly: 'monthly', BiWeekly: 'every two weeks' };
 
 export const STATUS_PILL: Record<ContractStatus, string> = { Draft: 'pill-warn', Active: 'pill-good', Ended: 'pill-idle' };
+
+/** Expected payments (#39): the statuses, in the order the filter offers them, and their pills. */
+export const PAYMENT_STATUSES: readonly ExpectedPaymentStatus[] = ['Expected', 'Overdue', 'Received', 'Waived'];
+export const PAYMENT_PILL: Record<ExpectedPaymentStatus, string> = {
+  Expected: 'pill-warn',
+  Overdue: 'pill-crit',
+  Received: 'pill-good',
+  Waived: 'pill-idle',
+};
+
+/** An expected payment's amount: "$2,500.00", "est. $3,000.00" for an hourly estimate, "Not estimated" without expected hours. */
+export function paymentAmountLabel(p: ExpectedPaymentResponse): string {
+  if (!p.isEstimate) return formatCents(p.amountCents);
+  return p.amountCents > 0 ? `est. ${formatCents(p.amountCents)}` : 'Not estimated';
+}
+
+/** Whether the invoiced amount can still be set or the payment waived: not once it is received or waived. */
+export function paymentOpen(p: ExpectedPaymentResponse): boolean {
+  return p.status === 'Expected' || p.status === 'Overdue';
+}
 
 /** Hourly rate times expected hours, in cents; null without expected hours. Retainers bring their amount. */
 export function periodEstimate(t: BillingTerms): number | null {

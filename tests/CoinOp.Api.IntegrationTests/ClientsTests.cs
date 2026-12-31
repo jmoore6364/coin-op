@@ -318,7 +318,7 @@ public sealed class ClientsTests(ApiFactory factory)
     ];
 
     /// <summary>
-    /// Clients keeps to its own schema, like Deadlines (#33): everything its store maps is in "clients", and every SQL
+    /// Clients keeps to its own schema, like Deadlines (#33), expected payments (#39) included: everything its store maps is in "clients", and every SQL
     /// statement its sessions send while the routes run names no other schema. Its events and streams are there too.
     /// </summary>
     [Fact]
@@ -340,6 +340,17 @@ public sealed class ClientsTests(ApiFactory factory)
             var client = await CreateClient(Business, $"Sample Client {Tag()}", $"SCHEMA {Tag()}");
             var contract = await Draft(client, "Schema check", new DateOnly(2027, 1, 1), new DateOnly(2027, 12, 31), Retainer);
             foreach (var (action, body) in Actions()) await Ok(contract, action, body);
+            // Expected payments (#39): made on each change and by the sweep, listed, invoiced and waived.
+            var other = await Draft(client, "Schema check two", new DateOnly(2027, 1, 1), null, Retainer);
+            await Ok(other, "sign", new SignContractRequest(new DateOnly(2027, 1, 1)));
+            await using (var scope = factory.Services.CreateAsyncScope())
+                await scope.ServiceProvider.GetRequiredService<ExpectedPaymentSweep>().RunAsync(Ct);
+            var payments = (await _client.GetFromJsonAsync<List<ExpectedPaymentResponse>>(
+                $"/api/clients/expected-payments?entityId={Business}&contractId={other.Id}", Ct))!;
+            (await _client.PostAsJsonAsync($"/api/clients/expected-payments/{payments[0].Id}/invoice?entityId={Business}",
+                new SetInvoiceRequest(1_000, null), Ct)).EnsureSuccessStatusCode();
+            (await _client.PostAsync($"/api/clients/expected-payments/{payments[1].Id}/waive?entityId={Business}", null, Ct))
+                .EnsureSuccessStatusCode();
             (await _client.GetAsync($"/api/clients?entityId={Business}", Ct)).EnsureSuccessStatusCode();
             (await _client.GetAsync($"/api/clients/{client.Id}/contracts?entityId={Business}", Ct)).EnsureSuccessStatusCode();
             (await _client.PutAsJsonAsync($"/api/clients/{client.Id}?entityId={Business}", new ClientDetails(client.Name, null, "x"), Ct))
@@ -352,6 +363,7 @@ public sealed class ClientsTests(ApiFactory factory)
 
         var statements = capture.Statements;
         statements.ShouldContain(s => s.Contains("clients.mt_doc_contract"));
+        statements.ShouldContain(s => s.Contains("clients.mt_doc_expectedpayment"));
         statements.ShouldContain(s => s.Contains("clients.mt_events") || s.Contains("clients.mt_quick_append_events") || s.Contains("clients.mt_streams"));
         var schemas = statements.SelectMany(s => MartenObject.Matches(s).Select(m => m.Groups["schema"].Value.ToLowerInvariant()))
             .Distinct().ToList();

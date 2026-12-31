@@ -125,6 +125,12 @@ export type { RenewContract$Params as RenewContract$Params } from './fn/clients/
 export { renewContract as renewContract } from './fn/clients/renew-contract';
 export type { EndContract$Params as EndContract$Params } from './fn/clients/end-contract';
 export { endContract as endContract } from './fn/clients/end-contract';
+export type { ListExpectedPayments$Params as ListExpectedPayments$Params } from './fn/clients/list-expected-payments';
+export { listExpectedPayments as listExpectedPayments } from './fn/clients/list-expected-payments';
+export type { SetExpectedPaymentInvoice$Params as SetExpectedPaymentInvoice$Params } from './fn/clients/set-expected-payment-invoice';
+export { setExpectedPaymentInvoice as setExpectedPaymentInvoice } from './fn/clients/set-expected-payment-invoice';
+export type { WaiveExpectedPayment$Params as WaiveExpectedPayment$Params } from './fn/clients/waive-expected-payment';
+export { waiveExpectedPayment as waiveExpectedPayment } from './fn/clients/waive-expected-payment';
 export type { GetSubscriptionsStatus$Params as GetSubscriptionsStatus$Params } from './fn/subscriptions/get-subscriptions-status';
 export { getSubscriptionsStatus as getSubscriptionsStatus } from './fn/subscriptions/get-subscriptions-status';
 export type { GetLivesAtRisk$Params as GetLivesAtRisk$Params } from './fn/subscriptions/get-lives-at-risk';

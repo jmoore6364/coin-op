@@ -8,15 +8,20 @@ import { draftContract } from '../../api/fn/clients/draft-contract';
 import { endContract } from '../../api/fn/clients/end-contract';
 import { listClientContracts } from '../../api/fn/clients/list-client-contracts';
 import { listClients } from '../../api/fn/clients/list-clients';
+import { listExpectedPayments } from '../../api/fn/clients/list-expected-payments';
+import { setExpectedPaymentInvoice } from '../../api/fn/clients/set-expected-payment-invoice';
+import { waiveExpectedPayment } from '../../api/fn/clients/waive-expected-payment';
 import { renewContract } from '../../api/fn/clients/renew-contract';
 import { signContract } from '../../api/fn/clients/sign-contract';
 import { updateClient } from '../../api/fn/clients/update-client';
 import { ClientResponse } from '../../api/models/client-response';
 import { ContractResponse } from '../../api/models/contract-response';
+import { ExpectedPaymentResponse } from '../../api/models/expected-payment-response';
+import { ExpectedPaymentStatus } from '../../api/models/expected-payment-status';
 import { LatestRequest } from '../../core/latest';
 import { NAV } from '../../core/nav';
 import { SessionStore } from '../../core/session.store';
-import { formatCents, formatDay, today } from '../lives/money';
+import { centsToInput, formatCents, formatDay, parseDollars, today } from '../lives/money';
 import { TermsEditor, termsGroup, TermsGroup } from './terms-editor';
 import {
   buildTerms,
@@ -24,6 +29,10 @@ import {
   emptyTerms,
   historyLabel,
   parsePayerNames,
+  PAYMENT_PILL,
+  PAYMENT_STATUSES,
+  paymentAmountLabel,
+  paymentOpen,
   problemText,
   STATUS_PILL,
   termLabel,
@@ -40,7 +49,8 @@ const ACTION_DATE: Record<ContractAction, string> = { sign: 'Signed on', rate: '
 
 /**
  * Worlds (Clients, #38): the selected player's clients, and each client's contracts. A contract is drafted, signed, given new
- * terms, renewed and ended; every step asks first in a panel on the page, and the history shows each one.
+ * terms, renewed and ended; every step asks first in a panel on the page, and the history shows each one. A contract's
+ * expected payments (#39) show on request, with their status; one not settled takes its invoiced amount or is waived.
  */
 @Component({
   selector: 'co-worlds-page',
@@ -63,6 +73,10 @@ export class WorldsPage {
   protected readonly actionTitle = ACTION_TITLE;
   protected readonly actionYes = ACTION_YES;
   protected readonly actionDate = ACTION_DATE;
+  protected readonly paymentPill = PAYMENT_PILL;
+  protected readonly paymentStatuses = PAYMENT_STATUSES;
+  protected readonly paymentAmountLabel = paymentAmountLabel;
+  protected readonly paymentOpen = paymentOpen;
 
   protected readonly clients = signal<ClientResponse[]>([]);
   protected readonly loadingClients = signal(true);
@@ -105,7 +119,19 @@ export class WorldsPage {
   protected readonly historyId = signal<string | null>(null);
   protected readonly historyOf = computed(() => this.contracts().find((c) => c.id === this.historyId()) ?? null);
 
+  /** The contract whose expected payments are shown, the status they are filtered by ('' = all), and the rows. */
+  protected readonly paymentsId = signal<string | null>(null);
+  protected readonly paymentsOf = computed(() => this.contracts().find((c) => c.id === this.paymentsId()) ?? null);
+  protected readonly paymentStatus = signal<ExpectedPaymentStatus | ''>('');
+  protected readonly payments = signal<ExpectedPaymentResponse[]>([]);
+  protected readonly loadingPayments = signal(false);
+  protected readonly paymentsError = signal<string | null>(null);
+  /** The payment being asked about: set its invoiced amount, or waive it. */
+  protected readonly paymentAction = signal<{ payment: ExpectedPaymentResponse; kind: 'invoice' | 'waive' } | null>(null);
+  protected readonly paymentForm = this.fb.nonNullable.group({ amount: [''], invoiceNumber: ['', Validators.maxLength(40)] });
+
   private readonly clientsLoad = new LatestRequest();
+  private readonly paymentsLoad = new LatestRequest();
   private readonly contractsLoad = new LatestRequest();
   private lastEntity = '';
 
@@ -152,12 +178,34 @@ export class WorldsPage {
     }
   }
 
-  /** Reloads the clients (their contract counts) and the open client's contracts. */
+  /** Loads the shown contract's expected payments with the chosen status; rows of another contract or filter never stay up. */
+  private async loadPayments(entityId: string, contractId: string, keepRows = false): Promise<void> {
+    const isCurrent = this.paymentsLoad.start();
+    if (!keepRows) this.payments.set([]);
+    this.loadingPayments.set(true);
+    this.paymentsError.set(null);
+    try {
+      const status = this.paymentStatus() || undefined;
+      const list = await this.api.invoke(listExpectedPayments, { entityId, contractId, status });
+      if (isCurrent()) this.payments.set(list);
+    } catch {
+      if (isCurrent()) this.paymentsError.set('Could not load expected payments.');
+    } finally {
+      if (isCurrent()) this.loadingPayments.set(false);
+    }
+  }
+
+  /** Reloads the clients (their contract counts), the open client's contracts and the shown expected payments. */
   private async reload(): Promise<void> {
     const entity = this.session.activeEntity();
     if (!entity) return;
     const client = this.selectedId();
-    await Promise.all([this.loadClients(entity.id), client ? this.loadContracts(entity.id, client) : Promise.resolve()]);
+    const payments = this.paymentsId();
+    await Promise.all([
+      this.loadClients(entity.id),
+      client ? this.loadContracts(entity.id, client) : Promise.resolve(),
+      payments ? this.loadPayments(entity.id, payments, true) : Promise.resolve(),
+    ]);
   }
 
   /** Whether the player is still the one a request was made for (the switcher may have moved on while it ran). */
@@ -181,6 +229,7 @@ export class WorldsPage {
     this.drafting.set(false);
     this.action.set(null);
     this.historyId.set(null);
+    this.closePayments();
   }
 
   // Clients
@@ -363,6 +412,74 @@ export class WorldsPage {
 
   protected toggleHistory(c: ContractResponse): void {
     this.historyId.set(this.historyId() === c.id ? null : c.id);
+  }
+
+  // Expected payments
+
+  protected togglePayments(c: ContractResponse): void {
+    if (this.paymentsId() === c.id) {
+      this.closePayments();
+      return;
+    }
+    this.closePayments();
+    this.paymentsId.set(c.id);
+    void this.loadPayments(c.entityId, c.id);
+  }
+
+  private closePayments(): void {
+    // A late answer for the payments being closed is dropped.
+    this.paymentsLoad.start();
+    this.paymentsId.set(null);
+    this.payments.set([]);
+    this.loadingPayments.set(false);
+    this.paymentsError.set(null);
+    this.paymentStatus.set('');
+    this.paymentAction.set(null);
+  }
+
+  protected filterPayments(status: string): void {
+    const c = this.paymentsOf();
+    this.paymentStatus.set(status as ExpectedPaymentStatus | '');
+    this.paymentAction.set(null);
+    if (c) void this.loadPayments(c.entityId, c.id);
+  }
+
+  protected askPayment(payment: ExpectedPaymentResponse, kind: 'invoice' | 'waive'): void {
+    this.paymentForm.reset({ amount: payment.amountCents > 0 ? centsToInput(payment.amountCents) : '', invoiceNumber: payment.invoiceNumber ?? '' });
+    this.paymentsError.set(null);
+    this.paymentAction.set({ payment, kind });
+  }
+
+  protected async confirmPayment(): Promise<void> {
+    const a = this.paymentAction();
+    if (!a) return;
+    const { payment, kind } = a;
+    const params = { id: payment.id, entityId: payment.entityId };
+    let body = null;
+    if (kind === 'invoice') {
+      const v = this.paymentForm.getRawValue();
+      const amount = parseDollars(v.amount);
+      if (amount === null || amount <= 0) {
+        this.paymentsError.set('Enter the invoiced amount.');
+        return;
+      }
+      body = { amountCents: amount, invoiceNumber: v.invoiceNumber.trim() || null };
+    }
+    this.saving.set(true);
+    this.paymentsError.set(null);
+    try {
+      if (body) await this.api.invoke(setExpectedPaymentInvoice, { ...params, body });
+      else await this.api.invoke(waiveExpectedPayment, params);
+      if (!this.isActive(payment.entityId)) return;
+      this.paymentAction.set(null);
+      this.notice.set(kind === 'invoice' ? `Saved the invoiced amount for ${payment.label}.` : `Waived ${payment.label}.`);
+      if (this.paymentsId() === payment.contractId) void this.loadPayments(payment.entityId, payment.contractId, true);
+    } catch (e) {
+      if (!this.isActive(payment.entityId)) return;
+      this.paymentsError.set(problemText(e, `Could not update ${payment.label}.`));
+    } finally {
+      this.saving.set(false);
+    }
   }
 
   /** "1 active, 2 drafts", or "None". */

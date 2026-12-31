@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Logging;
+using Wolverine;
 
 namespace CoinOp.Clients;
 
@@ -20,6 +22,7 @@ public sealed partial class ClientsModule
             .Index(x => x.EntityId)
             .UseOptimisticConcurrency(true);
         ConfigureContracts(opts);
+        ConfigureExpectedPayments(opts);
     }
 
     private static void ConfigureContracts(StoreOptions opts)
@@ -39,6 +42,7 @@ public sealed partial class ClientsModule
     {
         MapClientRoutes(group);
         MapContractRoutes(group);
+        MapExpectedPaymentRoutes(group);
     }
 
     private static void MapClientRoutes(RouteGroupBuilder group)
@@ -157,30 +161,30 @@ public sealed partial class ClientsModule
                 : TypedResults.NotFound();
         }).WithName("GetContract");
 
-        contracts.MapPost("/{id:guid}/sign", (Guid id, Guid entityId, SignContractRequest request, ICurrentUser user, IClientsStore store, TimeProvider clock, CancellationToken ct) =>
-            Append(id, entityId, user, store, ct, ContractRules.CannotSign, c => ContractRules.ValidateSign(c, request),
+        contracts.MapPost("/{id:guid}/sign", (Guid id, Guid entityId, SignContractRequest request, ICurrentUser user, IClientsStore store, IMessageBus bus, ILogger<ClientsModule> log, TimeProvider clock, CancellationToken ct) =>
+            Append(id, entityId, user, store, bus, log, ct, ContractRules.CannotSign, c => ContractRules.ValidateSign(c, request),
                 _ => new ContractSigned(id, request.SignedOn, clock.GetUtcNow()))).WithName("SignContract");
 
-        contracts.MapPost("/{id:guid}/rate", (Guid id, Guid entityId, ChangeRateRequest request, ICurrentUser user, IClientsStore store, TimeProvider clock, CancellationToken ct) =>
-            Append(id, entityId, user, store, ct, ContractRules.CannotChangeRate, c => ContractRules.ValidateRateChange(c, request),
+        contracts.MapPost("/{id:guid}/rate", (Guid id, Guid entityId, ChangeRateRequest request, ICurrentUser user, IClientsStore store, IMessageBus bus, ILogger<ClientsModule> log, TimeProvider clock, CancellationToken ct) =>
+            Append(id, entityId, user, store, bus, log, ct, ContractRules.CannotChangeRate, c => ContractRules.ValidateRateChange(c, request),
                 _ => new RateChanged(id, request.EffectiveOn, ContractRules.Clean(request.Terms), clock.GetUtcNow()))).WithName("ChangeContractRate");
 
-        contracts.MapPost("/{id:guid}/renew", (Guid id, Guid entityId, RenewContractRequest request, ICurrentUser user, IClientsStore store, TimeProvider clock, CancellationToken ct) =>
-            Append(id, entityId, user, store, ct, ContractRules.CannotRenew, c => ContractRules.ValidateRenew(c, request),
+        contracts.MapPost("/{id:guid}/renew", (Guid id, Guid entityId, RenewContractRequest request, ICurrentUser user, IClientsStore store, IMessageBus bus, ILogger<ClientsModule> log, TimeProvider clock, CancellationToken ct) =>
+            Append(id, entityId, user, store, bus, log, ct, ContractRules.CannotRenew, c => ContractRules.ValidateRenew(c, request),
                 _ => new ContractRenewed(id, request.NewEndDate, request.Terms is null ? null : ContractRules.Clean(request.Terms), clock.GetUtcNow())))
             .WithName("RenewContract");
 
-        contracts.MapPost("/{id:guid}/end", (Guid id, Guid entityId, EndContractRequest request, ICurrentUser user, IClientsStore store, TimeProvider clock, CancellationToken ct) =>
-            Append(id, entityId, user, store, ct, ContractRules.CannotEnd, c => ContractRules.ValidateEnd(c, request),
+        contracts.MapPost("/{id:guid}/end", (Guid id, Guid entityId, EndContractRequest request, ICurrentUser user, IClientsStore store, IMessageBus bus, ILogger<ClientsModule> log, TimeProvider clock, CancellationToken ct) =>
+            Append(id, entityId, user, store, bus, log, ct, ContractRules.CannotEnd, c => ContractRules.ValidateEnd(c, request),
                 _ => new ContractEnded(id, request.EndedOn, request.Reason.Trim(), clock.GetUtcNow()))).WithName("EndContract");
     }
 
     /// <summary>
     /// Appends one event to a contract's stream: 404 when it is not this player's, 409 when the rules refuse the transition
-    /// or the contract changed at the same time, a validation problem for bad input.
+    /// or the contract changed at the same time, a validation problem for bad input. Then its expected payments are made again.
     /// </summary>
     private static async Task<Results<Ok<ContractResponse>, ValidationProblem, NotFound, ProblemHttpResult>> Append(
-        Guid id, Guid entityId, ICurrentUser user, IClientsStore store, CancellationToken ct,
+        Guid id, Guid entityId, ICurrentUser user, IClientsStore store, IMessageBus bus, ILogger log, CancellationToken ct,
         Func<Contract, string?> refuse, Func<Contract, Dictionary<string, string[]>> validate, Func<Contract, object> change)
     {
         if (!user.CanAccess(new EntityId(entityId))) return NotYourPlayer();
@@ -193,7 +197,33 @@ public sealed partial class ClientsModule
 
         stream.AppendOne(change(contract));
         if (await Save(session, ct) is { } conflict) return conflict;
+        await FollowWithExpectedPayments(user.TenantId.Value, id, bus, log, ct);
         return TypedResults.Ok(ContractResponse.From((await session.LoadAsync<Contract>(id, ct))!));
+    }
+
+    /// <summary>
+    /// Its expected payments follow the change (#39), at once so the reply and the list agree. The change is saved already, so
+    /// a failure here is not the user's: it is logged and the same command goes to the durable local queue, which tries again.
+    /// </summary>
+    private static async Task FollowWithExpectedPayments(string tenantId, Guid contractId, IMessageBus bus, ILogger log, CancellationToken ct)
+    {
+        var command = new GenerateExpectedPayments(contractId);
+        try
+        {
+            await bus.InvokeForTenantAsync(tenantId, command, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogError(ex, "Making the expected payments of contract {ContractId} failed; queued to try again", contractId);
+            try
+            {
+                await bus.PublishAsync(command, new DeliveryOptions { TenantId = tenantId });
+            }
+            catch (Exception again) when (again is not OperationCanceledException)
+            {
+                log.LogError(again, "Queueing the expected payments of contract {ContractId} failed; the daily sweep makes them", contractId);
+            }
+        }
     }
 
     private static async Task<ProblemHttpResult?> Save(IDocumentSession session, CancellationToken ct)

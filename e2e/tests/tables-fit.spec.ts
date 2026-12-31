@@ -34,3 +34,29 @@ test('every table fits the page at 1280 pixels, for both players', async ({ page
     expect(await overflows(page), `/lives, all players`).toEqual([]);
   }
 });
+
+test('a contract’s expected payments table fits the page at 1280 pixels', async ({ page }) => {
+  // Worlds (#39): the table shows only for a signed contract, after a click, so this test makes one.
+  const entityId = '0b9f6a52-3c1d-4b8e-9a51-0c0f1e7d2a01';
+  const name = `Sample Client ${Date.now()}`;
+  const created = await page.request.post(`/api/clients?entityId=${entityId}`, { data: { name, payerNames: [], contactNotes: null } });
+  expect(created.ok()).toBe(true);
+  const client = (await created.json()) as { id: string };
+  const terms = { kind: 'Hourly', hourlyRateCents: 12_345, cadence: 'BiWeekly', expectedHours: 80 };
+  const drafted = await page.request.post(`/api/clients/${client.id}/contracts?entityId=${entityId}`, {
+    data: { title: 'Fits the page', startDate: '2026-01-05', endDate: null, terms },
+  });
+  expect(drafted.ok()).toBe(true);
+  const contract = (await drafted.json()) as { id: string };
+  expect((await page.request.post(`/api/clients/contracts/${contract.id}/sign?entityId=${entityId}`, { data: { signedOn: '2026-01-05' } })).ok()).toBe(true);
+
+  await page.goto('/home');
+  await switchPlayer(page, 'Acme LLC');
+  await page.goto('/worlds');
+  await page.getByRole('button', { name: `Open ${name}` }).click();
+  await page.getByRole('button', { name: 'Expected payments of Fits the page' }).click();
+  const payments = page.getByRole('region', { name: 'Expected payments of Fits the page' });
+  await expect(payments).toHaveAttribute('aria-busy', 'false');
+  await expect(payments.getByTestId('payment-row').first()).toBeVisible();
+  expect(await overflows(page)).toEqual([]);
+});
