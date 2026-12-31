@@ -1,0 +1,239 @@
+<h2 class="page-title">{{ session.label(item).toUpperCase() }}</h2>
+<p class="text-ink2 mb-4">
+  Clients and their contracts{{ session.activeEntity() ? ' for ' + session.activeEntity()!.name : '' }}.
+</p>
+
+<div class="flex flex-wrap items-center gap-6 mb-5 text-[13px] text-ink2" aria-label="Client counts">
+  <span>Clients <b class="font-pixel text-xs text-ink ml-1.5" data-testid="client-count">{{ loadingClients() ? '…' : clients().length }}</b></span>
+  <span class="flex-1"></span>
+  <button type="button" class="btn btn-primary" (click)="startAddClient()" [disabled]="!session.activeEntity()">
+    {{ session.arcadeMode() ? '+ NEW WORLD' : '+ ADD CLIENT' }}
+  </button>
+</div>
+
+@if (error(); as err) {
+  <p role="alert" class="pill pill-crit mb-4">{{ err }}</p>
+}
+<p role="status" class="text-sm text-ink2 mb-4 min-h-5" data-testid="worlds-notice">{{ notice() ?? '' }}</p>
+
+@if (editingClient()) {
+  <form class="card mb-4 max-w-3xl" [formGroup]="clientForm" (ngSubmit)="saveClient()" aria-labelledby="client-form-h" novalidate>
+    <h3 id="client-form-h" class="m-0 mb-3 text-base font-bold">{{ editingClient() === 'new' ? 'Add a client' : 'Edit client' }}</h3>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <label class="field sm:col-span-2">
+        <span>Name</span>
+        <input formControlName="name" autocomplete="off" maxlength="120" [attr.aria-invalid]="invalid('client', 'name')" />
+      </label>
+      <label class="field">
+        <span>Payer names <small class="text-ink3">(as the bank shows deposits; one per line)</small></span>
+        <textarea formControlName="payerNames" rows="3"></textarea>
+      </label>
+      <label class="field">
+        <span>Contact notes <small class="text-ink3">(optional)</small></span>
+        <textarea formControlName="contactNotes" rows="3" maxlength="2000"></textarea>
+      </label>
+    </div>
+    @if (clientError(); as err) {
+      <p role="alert" class="pill pill-crit mt-3 mb-0">{{ err }}</p>
+    }
+    <div class="flex gap-2 mt-4">
+      <button type="submit" class="btn btn-primary" [disabled]="saving()">{{ saving() ? 'SAVING…' : 'SAVE' }}</button>
+      <button type="button" class="btn" (click)="editingClient.set(null)">Close</button>
+    </div>
+  </form>
+}
+
+<section class="card mb-5" aria-label="Clients" [attr.aria-busy]="loadingClients()">
+  <div class="overflow-x-auto">
+    <table class="w-full table-fixed min-w-[48rem] border-collapse text-sm">
+      <thead>
+        <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Client</th>
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Payer names</th>
+          <th class="w-40 px-2 py-1.5 border-b-2 border-line font-semibold">Contracts</th>
+          <th class="w-64 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (c of clients(); track c.id) {
+          <tr [class.bg-surface2]="selectedId() === c.id">
+            <td class="px-2 py-2.5 border-b border-line">
+              <span class="font-semibold" data-testid="client-name">{{ c.name }}</span>
+              @if (c.contactNotes) { <span class="block text-xs text-ink3 truncate" [title]="c.contactNotes">{{ c.contactNotes }}</span> }
+            </td>
+            <td class="px-2 py-2.5 border-b border-line text-ink2 break-words" data-testid="client-payers">{{ c.payerNames.join(', ') || '—' }}</td>
+            <td class="px-2 py-2.5 border-b border-line text-ink2" data-testid="client-contracts">{{ contractCounts(c) }}</td>
+            <td class="px-2 py-2 border-b border-line">
+              <div class="row-actions">
+                @if (confirmingDelete() === c.id) {
+                  <span class="text-xs text-ink2 mr-1">Delete it?</span>
+                  <button type="button" class="btn !border-pink" (click)="deleteClient(c)">Yes, delete</button>
+                  <button type="button" class="btn" (click)="confirmingDelete.set(null)">No</button>
+                } @else {
+                  <button type="button" class="btn" [disabled]="selectedId() === c.id" (click)="openClient(c)" [attr.aria-label]="'Open ' + c.name">Open</button>
+                  <button type="button" class="btn" [disabled]="busy() === c.id" (click)="startEditClient(c)" [attr.aria-label]="'Edit ' + c.name">Edit</button>
+                  <button type="button" class="btn" [disabled]="busy() === c.id" (click)="confirmingDelete.set(c.id)" [attr.aria-label]="'Delete ' + c.name">Delete</button>
+                }
+              </div>
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="4" class="px-2 py-3 text-ink3">{{ loadingClients() ? 'Loading…' : 'No clients yet. Add the first one.' }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>
+
+@if (selected(); as client) {
+  <section class="card mb-5" [attr.aria-label]="'Contracts of ' + client.name" [attr.aria-busy]="loadingContracts()" data-testid="client-detail">
+    <div class="flex flex-wrap items-baseline gap-x-4 gap-y-2 mb-3">
+      <h3 class="m-0 text-base font-bold" data-testid="client-detail-name">{{ client.name }}</h3>
+      <span class="text-xs text-ink2">Payer names: {{ client.payerNames.join(', ') || 'none yet' }}</span>
+      <span class="flex-1"></span>
+      <button type="button" class="btn btn-primary" (click)="startDraft()">+ DRAFT CONTRACT</button>
+      <button type="button" class="btn" (click)="closeClient()" [attr.aria-label]="'Close ' + client.name">Close</button>
+    </div>
+    @if (client.contactNotes) { <p class="m-0 mb-3 text-sm text-ink2 whitespace-pre-line">{{ client.contactNotes }}</p> }
+
+    @if (drafting()) {
+      <form class="border-2 border-line p-4 mb-4" [formGroup]="contractForm" (ngSubmit)="saveDraft()" aria-labelledby="contract-form-h" novalidate>
+        <h4 id="contract-form-h" class="m-0 mb-3 text-sm font-bold">Draft a contract</h4>
+        <div class="grid gap-3 sm:grid-cols-3 mb-3">
+          <label class="field">
+            <span>Title</span>
+            <input formControlName="title" autocomplete="off" maxlength="120" [attr.aria-invalid]="invalid('contract', 'title')" />
+          </label>
+          <label class="field">
+            <span>Starts</span>
+            <input type="date" formControlName="startDate" [attr.aria-invalid]="invalid('contract', 'startDate')" />
+          </label>
+          <label class="field">
+            <span>Ends <small class="text-ink3">(optional)</small></span>
+            <input type="date" formControlName="endDate" />
+          </label>
+        </div>
+        <co-terms-editor [group]="terms()" />
+        @if (contractError(); as err) {
+          <p role="alert" class="pill pill-crit mt-3 mb-0">{{ err }}</p>
+        }
+        <div class="flex gap-2 mt-4">
+          <button type="submit" class="btn btn-primary" [disabled]="saving()">{{ saving() ? 'SAVING…' : 'SAVE DRAFT' }}</button>
+          <button type="button" class="btn" (click)="drafting.set(false)">Close</button>
+        </div>
+      </form>
+    }
+
+    @if (action(); as a) {
+      <form class="border-2 border-gold p-4 mb-4" [formGroup]="actionForm" (ngSubmit)="confirm()" [attr.aria-label]="actionTitle[a.kind] + ' ' + a.contract.title" novalidate>
+        <h4 class="m-0 mb-3 text-sm font-bold">{{ actionTitle[a.kind] }} {{ a.contract.title }}?</h4>
+        <div class="grid gap-3 sm:grid-cols-3 mb-3">
+          <label class="field">
+            <span>{{ actionDate[a.kind] }}</span>
+            <input type="date" formControlName="date" />
+          </label>
+          @if (a.kind === 'end') {
+            <label class="field sm:col-span-2">
+              <span>Reason</span>
+              <input formControlName="reason" autocomplete="off" maxlength="200" />
+            </label>
+          }
+          @if (a.kind === 'renew') {
+            <label class="flex items-center gap-2 text-xs font-semibold text-ink2 sm:col-span-2">
+              <input type="checkbox" formControlName="changeTerms" />
+              New terms from {{ a.contract.endDate ? formatDay(dayAfter(a.contract.endDate)) : 'the day after the old end date' }}
+            </label>
+          }
+        </div>
+        @if (a.kind !== 'rate' && a.kind !== 'renew') {
+          <p class="m-0 mb-3 text-xs text-ink2">Terms: {{ termsLabel(a.contract.terms) }}</p>
+        }
+        @if (editsTerms(a.kind)) {
+          <co-terms-editor [group]="terms()" />
+        }
+        @if (actionError(); as err) {
+          <p role="alert" class="pill pill-crit mt-3 mb-0">{{ err }}</p>
+        }
+        <div class="flex gap-2 mt-4">
+          <button type="submit" [class]="a.kind === 'end' ? 'btn !border-pink' : 'btn btn-primary'" [disabled]="saving()">{{ actionYes[a.kind] }}</button>
+          <button type="button" class="btn" (click)="action.set(null)">No</button>
+        </div>
+      </form>
+    }
+
+    <div class="overflow-x-auto">
+      <table class="w-full table-fixed min-w-[48rem] border-collapse text-sm" aria-label="Contracts">
+        <thead>
+          <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
+            <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Contract</th>
+            <th class="w-20 px-2 py-1.5 border-b-2 border-line font-semibold">Status</th>
+            <th class="w-48 px-2 py-1.5 border-b-2 border-line font-semibold">Term</th>
+            <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Terms</th>
+            <th class="w-56 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (k of contracts(); track k.id) {
+            <tr>
+              <td class="px-2 py-2.5 border-b border-line">
+                <span class="font-semibold break-words" data-testid="contract-title">{{ k.title }}</span>
+                @if (k.signedOn) { <span class="block text-xs text-ink3">signed {{ formatDay(k.signedOn) }}</span> }
+                @if (k.endedOn) { <span class="block text-xs text-ink3 truncate" [title]="k.endReason ?? ''">ended {{ formatDay(k.endedOn) }}: {{ k.endReason }}</span> }
+              </td>
+              <td class="px-2 py-2.5 border-b border-line"><span [class]="'pill ' + statusPill[k.status]" data-testid="contract-status">{{ k.status }}</span></td>
+              <td class="px-2 py-2.5 border-b border-line text-ink2" data-testid="contract-term">{{ termLabel(k.startDate, k.endDate) }}</td>
+              <td class="px-2 py-2.5 border-b border-line text-ink2 break-words" data-testid="contract-terms">
+                {{ termsLabel(k.terms) }}
+              </td>
+              <td class="px-2 py-2 border-b border-line">
+                <div class="row-actions">
+                  @if (k.status === 'Draft') {
+                    <button type="button" class="btn" [disabled]="saving()" (click)="ask(k, 'sign')" [attr.aria-label]="'Sign ' + k.title">Sign</button>
+                  }
+                  @if (k.status !== 'Ended') {
+                    <button type="button" class="btn" [disabled]="saving()" (click)="ask(k, 'rate')" [attr.aria-label]="'New terms for ' + k.title">New terms</button>
+                  }
+                  @if (k.status === 'Active' && k.endDate) {
+                    <button type="button" class="btn" [disabled]="saving()" (click)="ask(k, 'renew')" [attr.aria-label]="'Renew ' + k.title">Renew</button>
+                  }
+                  @if (k.status !== 'Ended') {
+                    <button type="button" class="btn" [disabled]="saving()" (click)="ask(k, 'end')" [attr.aria-label]="'End ' + k.title">End</button>
+                  }
+                  <button
+                    type="button"
+                    class="btn"
+                    (click)="toggleHistory(k)"
+                    [attr.aria-pressed]="historyId() === k.id"
+                    [attr.aria-label]="'History of ' + k.title"
+                  >
+                    History
+                  </button>
+                </div>
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="5" class="px-2 py-3 text-ink3">{{ loadingContracts() ? 'Loading…' : 'No contracts yet. Draft the first one.' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    @if (historyOf(); as h) {
+      <div class="mt-4">
+        <h4 class="m-0 mb-2 text-sm font-bold">History of {{ h.title }}</h4>
+        <ol class="m-0 pl-0 list-none border-l-2 border-line" [attr.aria-label]="'History of ' + h.title">
+          @for (e of h.history; track $index) {
+            <li class="relative pl-4 pb-2 text-sm" data-testid="history-item">
+              <span class="absolute -left-[5px] top-1.5 w-2 h-2 bg-gold"></span>
+              <span class="text-ink">{{ historyLabel(e) }}</span>
+            </li>
+          }
+        </ol>
+      </div>
+    }
+  </section>
+}

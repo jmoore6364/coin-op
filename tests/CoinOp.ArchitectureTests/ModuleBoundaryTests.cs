@@ -93,6 +93,19 @@ public sealed class ModuleBoundaryTests
             .IsSuccessful.ShouldBeTrue();
     }
 
+    /// <summary>
+    /// Worlds (#38): Clients, like Deadlines, reaches the database only through its own Marten store (no Npgsql or Weasel of
+    /// its own). ClientsTests checks at run time that the store, events included, only touches the "clients" schema.
+    /// </summary>
+    [Fact]
+    public void Clients_reaches_the_database_only_through_its_own_store()
+    {
+        var clients = ModuleCatalog.All.Single(m => m.Name == "Clients").GetType().Assembly;
+
+        var result = Types.InAssembly(clients).ShouldNot().HaveDependencyOnAny("Npgsql", "Weasel").GetResult();
+        result.IsSuccessful.ShouldBeTrue(Describe(result));
+    }
+
     [Fact]
     public void Every_module_owns_a_distinct_schema()
     {

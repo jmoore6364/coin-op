@@ -316,45 +316,4 @@ public sealed class DeadlineSourcesTests(ApiFactory factory)
     /// <summary>A Marten table or write function, qualified with its schema: deadlines.mt_doc_deadline, deadlines.mt_upsert_deadline.</summary>
     private static readonly Regex MartenObject =
         new(@"(?<![\w.])""?(?<schema>[a-z_][a-z0-9_]*)""?\.""?mt_(doc|upsert|insert|update|overwrite)_[a-z0-9_]+", RegexOptions.IgnoreCase);
-
-    /// <summary>Keeps the text of every SQL statement a store's sessions send.</summary>
-    private sealed class SqlCapture : IMartenLogger, IMartenSessionLogger
-    {
-        private readonly List<string> _statements = [];
-
-        public IReadOnlyList<string> Statements
-        {
-            get { lock (_statements) return _statements.ToList(); }
-        }
-
-        private void Add(string sql)
-        {
-            lock (_statements) _statements.Add(sql);
-        }
-
-        public IMartenSessionLogger StartSession(IQuerySession session) => this;
-        public void SchemaChange(string sql) => Add(sql);
-        public void LogSuccess(NpgsqlCommand command) => Add(command.CommandText);
-        public void LogFailure(NpgsqlCommand command, Exception ex) => Add(command.CommandText);
-        public void LogSuccess(NpgsqlBatch batch)
-        {
-            foreach (var c in batch.BatchCommands) Add(c.CommandText);
-        }
-        public void LogFailure(NpgsqlBatch batch, Exception ex)
-        {
-            foreach (var c in batch.BatchCommands) Add(c.CommandText);
-        }
-        public void LogFailure(Exception ex, string message)
-        {
-        }
-        public void RecordSavedChanges(IDocumentSession session, IChangeSet commit)
-        {
-        }
-        public void OnBeforeExecute(NpgsqlCommand command)
-        {
-        }
-        public void OnBeforeExecute(NpgsqlBatch batch)
-        {
-        }
-    }
 }

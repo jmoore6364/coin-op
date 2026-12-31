@@ -42,8 +42,7 @@ describe('App shell', () => {
     const tagOf = (path: string) =>
       links.find((a) => a.getAttribute('href') === '/' + path)?.querySelector('[data-testid="nav-tag"]')?.textContent?.trim() ?? null;
 
-    for (const built of ['home', 'levels', 'inventory', 'coins', 'receipts', 'lives']) expect(tagOf(built), built).toBeNull();
-    expect(tagOf('worlds')).toBe('soon');
+    for (const built of ['home', 'levels', 'worlds', 'inventory', 'coins', 'receipts', 'lives']) expect(tagOf(built), built).toBeNull();
     expect(tagOf('payroll')).toBe('soon');
     expect(el.querySelector('nav')!.textContent).not.toMatch(/\bP[123]\b/);
   });

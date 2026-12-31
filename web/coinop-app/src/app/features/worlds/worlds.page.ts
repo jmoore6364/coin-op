@@ -1,0 +1,380 @@
+import { Component, computed, effect, inject, signal } from '@angular/core';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Api } from '../../api/api';
+import { changeContractRate } from '../../api/fn/clients/change-contract-rate';
+import { createClient } from '../../api/fn/clients/create-client';
+import { deleteClient } from '../../api/fn/clients/delete-client';
+import { draftContract } from '../../api/fn/clients/draft-contract';
+import { endContract } from '../../api/fn/clients/end-contract';
+import { listClientContracts } from '../../api/fn/clients/list-client-contracts';
+import { listClients } from '../../api/fn/clients/list-clients';
+import { renewContract } from '../../api/fn/clients/renew-contract';
+import { signContract } from '../../api/fn/clients/sign-contract';
+import { updateClient } from '../../api/fn/clients/update-client';
+import { ClientResponse } from '../../api/models/client-response';
+import { ContractResponse } from '../../api/models/contract-response';
+import { LatestRequest } from '../../core/latest';
+import { NAV } from '../../core/nav';
+import { SessionStore } from '../../core/session.store';
+import { formatCents, formatDay, today } from '../lives/money';
+import { TermsEditor, termsGroup, TermsGroup } from './terms-editor';
+import {
+  buildTerms,
+  dayAfter,
+  emptyTerms,
+  historyLabel,
+  parsePayerNames,
+  problemText,
+  STATUS_PILL,
+  termLabel,
+  termsLabel,
+  termsToInput,
+  yearAfter,
+} from './worlds';
+
+export type ContractAction = 'sign' | 'rate' | 'renew' | 'end';
+
+const ACTION_TITLE: Record<ContractAction, string> = { sign: 'Sign', rate: 'New terms for', renew: 'Renew', end: 'End' };
+const ACTION_YES: Record<ContractAction, string> = { sign: 'Yes, sign', rate: 'Yes, change terms', renew: 'Yes, renew', end: 'Yes, end' };
+const ACTION_DATE: Record<ContractAction, string> = { sign: 'Signed on', rate: 'New terms from', renew: 'New end date', end: 'Ended on' };
+
+/**
+ * Worlds (Clients, #38): the selected player's clients, and each client's contracts. A contract is drafted, signed, given new
+ * terms, renewed and ended; every step asks first in a panel on the page, and the history shows each one.
+ */
+@Component({
+  selector: 'co-worlds-page',
+  imports: [ReactiveFormsModule, TermsEditor],
+  templateUrl: './worlds.page.html',
+})
+export class WorldsPage {
+  private readonly api = inject(Api);
+  private readonly fb = inject(FormBuilder);
+  protected readonly session = inject(SessionStore);
+
+  protected readonly item = NAV.find((n) => n.path === 'worlds')!;
+  protected readonly formatDay = formatDay;
+  protected readonly dayAfter = dayAfter;
+  protected readonly formatCents = formatCents;
+  protected readonly termsLabel = termsLabel;
+  protected readonly termLabel = termLabel;
+  protected readonly historyLabel = historyLabel;
+  protected readonly statusPill = STATUS_PILL;
+  protected readonly actionTitle = ACTION_TITLE;
+  protected readonly actionYes = ACTION_YES;
+  protected readonly actionDate = ACTION_DATE;
+
+  protected readonly clients = signal<ClientResponse[]>([]);
+  protected readonly loadingClients = signal(true);
+  protected readonly selectedId = signal<string | null>(null);
+  protected readonly selected = computed(() => this.clients().find((c) => c.id === this.selectedId()) ?? null);
+  protected readonly contracts = signal<ContractResponse[]>([]);
+  protected readonly loadingContracts = signal(false);
+
+  protected readonly error = signal<string | null>(null);
+  protected readonly notice = signal<string | null>(null);
+  protected readonly saving = signal(false);
+  protected readonly busy = signal<string | null>(null);
+
+  /** The client form: null = closed, 'new' = adding, otherwise the id being edited. */
+  protected readonly editingClient = signal<string | 'new' | null>(null);
+  protected readonly clientError = signal<string | null>(null);
+  protected readonly confirmingDelete = signal<string | null>(null);
+  protected readonly clientForm = this.fb.nonNullable.group({
+    name: ['', [Validators.required, Validators.maxLength(120)]],
+    payerNames: [''],
+    contactNotes: ['', Validators.maxLength(2000)],
+  });
+
+  /** The draft form, open or not, and the terms it and the action panel edit (only one of them is open at a time). */
+  protected readonly drafting = signal(false);
+  protected readonly contractError = signal<string | null>(null);
+  protected readonly contractForm = this.fb.nonNullable.group({
+    title: ['', [Validators.required, Validators.maxLength(120)]],
+    startDate: [today(), Validators.required],
+    endDate: [''],
+  });
+  protected readonly terms = signal<TermsGroup>(termsGroup(this.fb, emptyTerms()));
+
+  /** The step being asked about: sign, new terms, renew or end one contract. */
+  protected readonly action = signal<{ contract: ContractResponse; kind: ContractAction } | null>(null);
+  protected readonly actionError = signal<string | null>(null);
+  protected readonly actionForm = this.fb.nonNullable.group({ date: [today(), Validators.required], reason: [''], changeTerms: [false] });
+
+  /** The contract whose history is shown. */
+  protected readonly historyId = signal<string | null>(null);
+  protected readonly historyOf = computed(() => this.contracts().find((c) => c.id === this.historyId()) ?? null);
+
+  private readonly clientsLoad = new LatestRequest();
+  private readonly contractsLoad = new LatestRequest();
+  private lastEntity = '';
+
+  constructor() {
+    effect(() => {
+      const entity = this.session.activeEntity();
+      if (entity) void this.loadClients(entity.id);
+    });
+  }
+
+  private async loadClients(entityId: string): Promise<void> {
+    const isCurrent = this.clientsLoad.start();
+    if (entityId !== this.lastEntity) {
+      // Another player's clients, contracts and open forms never stay up.
+      this.lastEntity = entityId;
+      this.clients.set([]);
+      this.closeClient();
+      this.editingClient.set(null);
+      this.confirmingDelete.set(null);
+      this.notice.set(null);
+    }
+    this.loadingClients.set(true);
+    this.error.set(null);
+    try {
+      const list = await this.api.invoke(listClients, { entityId });
+      if (isCurrent()) this.clients.set(list);
+    } catch {
+      if (isCurrent()) this.error.set('Could not load clients.');
+    } finally {
+      if (isCurrent()) this.loadingClients.set(false);
+    }
+  }
+
+  private async loadContracts(entityId: string, clientId: string): Promise<void> {
+    const isCurrent = this.contractsLoad.start();
+    this.loadingContracts.set(true);
+    try {
+      const list = await this.api.invoke(listClientContracts, { clientId, entityId });
+      if (isCurrent()) this.contracts.set(list);
+    } catch {
+      if (isCurrent()) this.error.set('Could not load contracts.');
+    } finally {
+      if (isCurrent()) this.loadingContracts.set(false);
+    }
+  }
+
+  /** Reloads the clients (their contract counts) and the open client's contracts. */
+  private async reload(): Promise<void> {
+    const entity = this.session.activeEntity();
+    if (!entity) return;
+    const client = this.selectedId();
+    await Promise.all([this.loadClients(entity.id), client ? this.loadContracts(entity.id, client) : Promise.resolve()]);
+  }
+
+  /** Whether the player is still the one a request was made for (the switcher may have moved on while it ran). */
+  private isActive(entityId: string): boolean {
+    return this.session.activeEntity()?.id === entityId;
+  }
+
+  protected openClient(c: ClientResponse): void {
+    if (this.selectedId() === c.id) return;
+    this.closeClient();
+    this.selectedId.set(c.id);
+    void this.loadContracts(c.entityId, c.id);
+  }
+
+  protected closeClient(): void {
+    // A late answer for the client being closed is dropped.
+    this.contractsLoad.start();
+    this.selectedId.set(null);
+    this.contracts.set([]);
+    this.loadingContracts.set(false);
+    this.drafting.set(false);
+    this.action.set(null);
+    this.historyId.set(null);
+  }
+
+  // Clients
+
+  protected startAddClient(): void {
+    this.clientForm.reset({ name: '', payerNames: '', contactNotes: '' });
+    this.clientError.set(null);
+    this.editingClient.set('new');
+  }
+
+  protected startEditClient(c: ClientResponse): void {
+    this.clientForm.reset({ name: c.name, payerNames: c.payerNames.join('\n'), contactNotes: c.contactNotes ?? '' });
+    this.clientError.set(null);
+    this.editingClient.set(c.id);
+  }
+
+  protected async saveClient(): Promise<void> {
+    const editing = this.editingClient();
+    const entityId = this.session.activeEntity()?.id;
+    if (!editing || !entityId) return;
+    const v = this.clientForm.getRawValue();
+    if (this.clientForm.invalid || !v.name.trim()) {
+      this.clientForm.markAllAsTouched();
+      this.clientError.set('Fill in the name.');
+      return;
+    }
+    const body = { name: v.name.trim(), payerNames: parsePayerNames(v.payerNames), contactNotes: v.contactNotes.trim() || null };
+    this.saving.set(true);
+    this.clientError.set(null);
+    try {
+      const saved =
+        editing === 'new'
+          ? await this.api.invoke(createClient, { entityId, body })
+          : await this.api.invoke(updateClient, { id: editing, entityId, body });
+      // The answer belongs to the player it was saved for: another player's page stays as it is.
+      if (!this.isActive(entityId)) return;
+      this.editingClient.set(null);
+      this.notice.set(editing === 'new' ? `Added ${saved.name}.` : `Saved ${saved.name}.`);
+      await this.reload();
+      if (editing === 'new' && this.isActive(entityId)) this.openClient(saved);
+    } catch (e) {
+      if (!this.isActive(entityId)) return;
+      this.clientError.set(problemText(e, 'The API rejected the client. Check the fields and try again.'));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  protected async deleteClient(c: ClientResponse): Promise<void> {
+    this.confirmingDelete.set(null);
+    this.busy.set(c.id);
+    this.error.set(null);
+    try {
+      await this.api.invoke(deleteClient, { id: c.id, entityId: c.entityId });
+      if (!this.isActive(c.entityId)) return;
+      if (this.selectedId() === c.id) this.closeClient();
+      if (this.editingClient() === c.id) this.editingClient.set(null);
+      this.notice.set(`Deleted ${c.name}.`);
+      await this.reload();
+    } catch (e) {
+      if (!this.isActive(c.entityId)) return;
+      this.error.set(problemText(e, `Could not delete ${c.name}.`));
+    } finally {
+      this.busy.set(null);
+    }
+  }
+
+  // Contracts
+
+  protected startDraft(): void {
+    this.action.set(null);
+    this.contractForm.reset({ title: '', startDate: today(), endDate: '' });
+    this.terms.set(termsGroup(this.fb, emptyTerms()));
+    this.contractError.set(null);
+    this.drafting.set(true);
+  }
+
+  protected async saveDraft(): Promise<void> {
+    const client = this.selected();
+    if (!client) return;
+    const v = this.contractForm.getRawValue();
+    if (this.contractForm.invalid || !v.title.trim()) {
+      this.contractForm.markAllAsTouched();
+      this.contractError.set('Fill in the title and the start date.');
+      return;
+    }
+    const built = buildTerms(this.terms().getRawValue());
+    if ('error' in built) {
+      this.contractError.set(built.error);
+      return;
+    }
+    this.saving.set(true);
+    this.contractError.set(null);
+    try {
+      const body = { title: v.title.trim(), startDate: v.startDate, endDate: v.endDate || null, terms: built.terms };
+      const saved = await this.api.invoke(draftContract, { clientId: client.id, entityId: client.entityId, body });
+      if (!this.isActive(client.entityId)) return;
+      this.drafting.set(false);
+      this.notice.set(`Drafted ${saved.title}.`);
+      await this.reload();
+    } catch (e) {
+      if (!this.isActive(client.entityId)) return;
+      this.contractError.set(problemText(e, 'The API rejected the contract. Check the fields and try again.'));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  protected ask(contract: ContractResponse, kind: ContractAction): void {
+    this.drafting.set(false);
+    const date = kind === 'renew' && contract.endDate ? yearAfter(contract.endDate) : today();
+    this.actionForm.reset({ date, reason: '', changeTerms: false });
+    this.terms.set(termsGroup(this.fb, termsToInput(contract.terms)));
+    this.actionError.set(null);
+    this.action.set({ contract, kind });
+  }
+
+  /** Whether the action panel edits terms: always for new terms, when asked for on a renewal. */
+  protected editsTerms(kind: ContractAction): boolean {
+    return kind === 'rate' || (kind === 'renew' && this.actionForm.controls.changeTerms.value);
+  }
+
+  protected async confirm(): Promise<void> {
+    const a = this.action();
+    if (!a) return;
+    const { contract, kind } = a;
+    const v = this.actionForm.getRawValue();
+    if (!v.date) {
+      this.actionError.set(`Fill in ${ACTION_DATE[kind].toLowerCase()}.`);
+      return;
+    }
+    if (kind === 'end' && !v.reason.trim()) {
+      this.actionError.set('Say why it ended.');
+      return;
+    }
+    let terms = null;
+    if (this.editsTerms(kind)) {
+      const built = buildTerms(this.terms().getRawValue());
+      if ('error' in built) {
+        this.actionError.set(built.error);
+        return;
+      }
+      terms = built.terms;
+    }
+
+    const params = { id: contract.id, entityId: contract.entityId };
+    this.saving.set(true);
+    this.actionError.set(null);
+    try {
+      let notice: string;
+      switch (kind) {
+        case 'sign':
+          await this.api.invoke(signContract, { ...params, body: { signedOn: v.date } });
+          notice = `Signed ${contract.title}.`;
+          break;
+        case 'rate':
+          await this.api.invoke(changeContractRate, { ...params, body: { effectiveOn: v.date, terms: terms! } });
+          notice = `New terms for ${contract.title} from ${formatDay(v.date)}.`;
+          break;
+        case 'renew':
+          await this.api.invoke(renewContract, { ...params, body: { newEndDate: v.date, terms } });
+          notice = `Renewed ${contract.title} to ${formatDay(v.date)}.`;
+          break;
+        case 'end':
+          await this.api.invoke(endContract, { ...params, body: { endedOn: v.date, reason: v.reason.trim() } });
+          notice = `Ended ${contract.title}.`;
+          break;
+      }
+      if (!this.isActive(contract.entityId)) return;
+      this.notice.set(notice);
+      this.action.set(null);
+      await this.reload();
+    } catch (e) {
+      if (!this.isActive(contract.entityId)) return;
+      this.actionError.set(problemText(e, `Could not update ${contract.title}.`));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  protected toggleHistory(c: ContractResponse): void {
+    this.historyId.set(this.historyId() === c.id ? null : c.id);
+  }
+
+  /** "1 active, 2 drafts", or "None". */
+  protected contractCounts(c: ClientResponse): string {
+    const parts = [];
+    if (c.activeContracts) parts.push(`${c.activeContracts} active`);
+    if (c.draftContracts) parts.push(`${c.draftContracts} draft${c.draftContracts === 1 ? '' : 's'}`);
+    return parts.length ? parts.join(', ') : 'None open';
+  }
+
+  protected invalid(form: 'client' | 'contract', name: string): boolean {
+    const control = form === 'client' ? this.clientForm.get(name) : this.contractForm.get(name);
+    return !!control && control.invalid && control.touched;
+  }
+}
