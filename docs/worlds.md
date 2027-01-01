@@ -12,6 +12,9 @@ real client names belong only in your own data.
   two; another player may use the same one.
 - The list shows how many of its contracts are active and how many are drafts.
 - A client with contracts can't be deleted (409): end its contracts instead. Delete is for one added by mistake.
+- Adding and editing a client take a per-entity lock (a transaction-scoped Postgres advisory lock) before the payer names
+  are checked against the player's other clients, and hold it until the save commits. So two saves at the same moment are
+  checked one after the other, and only one of them can get a payer name (the other gets 400).
 
 ## A contract: an event stream
 
@@ -92,7 +95,16 @@ moved to another entity, it publishes `TransactionMovedToEntity` (tenant, transa
 sequential local queue (`client-deposits`).
 
 Clients keeps its own copy of each deposit (money in only; money out is ignored) in its own schema, and never reads the
-ledger. A redelivered `TransactionRecorded` finds the copy and changes nothing. A moved deposit follows its new entity, its
+ledger. A redelivered `TransactionRecorded` finds the copy and changes nothing.
+
+The deposits recorded before the ledger published `TransactionRecorded` never reached Clients, so a one-time backfill
+publishes them: about 30 seconds after start-up, for each account (tenant) with money in the ledger that has not had it,
+the ledger publishes `TransactionRecorded` again for every money-in transaction it holds, under the entity it is under now
+(one moved since it was imported goes to its new entity), through the outbox. A `RecordedTransactionsBackfill` document in
+the `ledger` schema, saved in the same transaction, marks the account done, so it runs once; if it fails, nothing is marked
+and the next start-up tries again. Deposits Clients already has are redeliveries and change nothing, so running it again
+is harmless. The tests turn the start-up run off (`CoinOp:Ledger:TransactionBackfill` set to `false`) and run
+`RecordedTransactionsBackfillSweep` themselves. After it has run, Match payments' Reload shows the older deposits too. A moved deposit follows its new entity, its
 rejections are cleared, and a match made for the old entity is undone (money never pays across entities).
 
 Suggestions are worked out when the list is asked for (`PaymentMatching` in src/Modules/CoinOp.Clients/PaymentMatching.cs),
@@ -135,11 +147,15 @@ contracts belong to one entity, and nothing is added up across players.
   - The term: every payment the terms say to expect up to the end date (or the day it ended), the saved ones as they
     stand, against everything received on the contract. Unknown for an open-ended retainer or hourly contract, or when an
     hourly payment has no amount to expect; an open-ended milestone contract has its milestones' total.
-  - Overdue payments (expected and past their due date), oldest first, with what is still to come and how many days late.
+  - Overdue payments (expected and past their due date), oldest first, with what is past due on each and how many days
+    late. The page says "3 overdue, $7,500.00 past due".
 - Per client: the same to-date figures, what has been received and the overdue payments, across its signed contracts.
 - The renewal calendar: from today to 12 months ahead, by date, each active contract's end date (renew it or let it end)
-  and each milestone payment due and not received yet, with its client.
-- Home's "Needs you this week" lists each overdue expected payment (with what is still to come) and each contract that
+  and each milestone payment due and not received yet, with its client. Before them, each active contract whose end date
+  has already passed, however long ago (never renewed or ended), as `ContractLapsed`: dated on its end date, with negative
+  days left. The page shows them first, "ended N days ago", to renew or end.
+- Home's "Needs you this week" lists each overdue expected payment (with what is past due on it), each active contract
+  past its end date ("ended N days ago, renew or end it"), and each contract that
   ends in the next 7 days, labelled with its player, from these two routes.
 
 ## The Worlds page
@@ -150,7 +166,8 @@ timeline. Payments opens a contract's expected payments: due date, what each is 
 status pill, and for one not settled, set the invoiced amount or waive it (both ask first). An open payment can be matched
 to a chosen deposit by hand (in full or as part), and each deposit received against a payment can be unmatched (both ask
 first). Match payments opens the suggestions: each deposit, the expected payments it may be with the score and why, and
-Confirm, Part and Reject (each asks first); Reload fetches deposits imported since. An open client shows its income received against expected (#41): a bar
+Confirm, Part and Reject (each asks first); Reload fetches deposits imported since, and a match or unmatch by hand
+from the payments table reloads it too. Renewing with new terms says the day they start: the day after the old end date. An open client shows its income received against expected (#41): a bar
 for all its contracts to date, and for each signed contract one to date and one for the term, with its overdue payments
 highlighted (they are highlighted in the expected payments table too). Renewal calendar opens the player's contract ends
 and milestones for the next 12 months, by month. An open client also lists its requirements (#42), with Add, Edit, Renewed
@@ -165,9 +182,9 @@ renew-by date, how often it repeats (`None`, `Monthly`, `Quarterly`, `Yearly`) a
 document that answers it, by id only: Clients never reads the documents schema, and the page fills the choice from the
 Inventory list (ID documents left out). A client keeps up to 50; they are deleted with the client.
 
-Renewed moves a recurring requirement one period on (the same day of the month, or the last day of a shorter month), or to
-the date given, which must be after the current one; a one-off needs the date. It can link the new document at the same
-time. Its status is `Current`, `DueSoon` (within 30 days, today included) or `Overdue`, worked out, never stored.
+Renewed moves a recurring requirement one period on (on its anchor day, the day of the month it was set for, or the last
+day of a shorter month: one anchored on the 31st goes Jan 31, Feb 28, Mar 31), or to the date given, which must be after the current one; a one-off needs the date. It can link the new document at the same
+time. The response carries `anchorDay`, so the page prefills the renew form with the same date the API would pick. Its status is `Current`, `DueSoon` (within 30 days, today included) or `Overdue`, worked out, never stored.
 
 The deadline sweep (every 6 hours; `CoinOp:Clients:DeadlineCheck` set to `false` turns the timer off, as the tests do)
 publishes through the outbox:
@@ -212,7 +229,7 @@ or an unknown id is 404.
 | `DELETE /api/clients/payment-matches/{transactionId}?entityId=` | `UnmatchPayment` |
 | `POST /api/clients/payment-matches/reject?entityId=` (transaction id, expected payment id) | `RejectPaymentSuggestion` |
 | `GET /api/clients/progress?entityId=&clientId=` (each client's received against expected; client optional) | `ListClientProgress` |
-| `GET /api/clients/calendar?entityId=` (contract ends and open milestones, the next 12 months) | `GetRenewalCalendar` |
+| `GET /api/clients/calendar?entityId=` (contract ends and open milestones, the next 12 months; lapsed contracts first) | `GetRenewalCalendar` |
 | `GET /api/clients/{clientId}/requirements?entityId=` (by renew-by date) | `ListClientRequirements` |
 | `POST /api/clients/{clientId}/requirements?entityId=` | `AddClientRequirement` |
 | `PUT /api/clients/requirements/{id}?entityId=` | `UpdateClientRequirement` |

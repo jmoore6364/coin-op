@@ -26,6 +26,7 @@ public sealed partial class LedgerModule
         ConfigurePeriods(opts);
         ConfigureSubscriptionLinks(opts);
         ConfigureReceiptMatches(opts);
+        ConfigureBackfill(opts);
     }
 
     static partial void MapRoutes(RouteGroupBuilder group)

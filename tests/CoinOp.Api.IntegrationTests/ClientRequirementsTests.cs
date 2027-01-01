@@ -84,6 +84,17 @@ public sealed class ClientRequirementsTests(ApiFactory factory)
             (await _client.PostAsJsonAsync($"/api/clients/requirements/{other.Id}/renew?entityId={Business}",
                 new RenewRequirementRequest(Far.AddMonths(4), null), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
 
+            // A monthly one anchored on the 31st: through February, the anchor day the page prefills from stays the 31st.
+            var monthly = await Add(client, new RequirementDetails(RequirementType.BankProof, null, new DateOnly(2198, 1, 31), RequirementRecurrence.Monthly, null, null));
+            monthly.AnchorDay.ShouldBe(31);
+            var feb = (await (await _client.PostAsJsonAsync($"/api/clients/requirements/{monthly.Id}/renew?entityId={Business}",
+                new RenewRequirementRequest(null, null), Ct)).Content.ReadFromJsonAsync<ClientRequirementResponse>(Ct))!;
+            (feb.RenewBy, feb.AnchorDay).ShouldBe((new DateOnly(2198, 2, 28), 31));
+            var mar = (await (await _client.PostAsJsonAsync($"/api/clients/requirements/{monthly.Id}/renew?entityId={Business}",
+                new RenewRequirementRequest(null, null), Ct)).Content.ReadFromJsonAsync<ClientRequirementResponse>(Ct))!;
+            mar.RenewBy.ShouldBe(new DateOnly(2198, 3, 31));
+            (await _client.DeleteAsync($"/api/clients/requirements/{monthly.Id}?entityId={Business}", Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
             (await _client.DeleteAsync($"/api/clients/requirements/{other.Id}?entityId={Business}", Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
             (await List(client)).ShouldHaveSingleItem().Id.ShouldBe(coi.Id);
         }

@@ -108,7 +108,8 @@ the next 7 days or overdue:
 - documents that have expired or expire within 7 days (Inventory),
 - drained lives and lives renewing within 7 days (Lives), each with its own price,
 - receipts waiting in the review queue, one line per player (Tickets),
-- overdue expected payments, each with what is still to come, and contracts ending within 7 days (Worlds, #41).
+- overdue expected payments, each with what is past due on it, contracts ending within 7 days, and active contracts
+  already past their end date (Worlds, #41).
 
 The browser builds the list from each module's existing endpoints, every player and module in parallel, so no module reads
 another's data. If one source fails the rest still show, with a short note naming what could not be loaded. Opening an item

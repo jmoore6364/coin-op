@@ -107,6 +107,19 @@ describe('needs you this week', () => {
     expect(items[0]).toMatchObject({ entityName: 'Personal', source: 'worlds', pill: 'pill-warn', amountCents: null, path: '/worlds' });
   });
 
+  it('takes active contracts past their end date, however long ago, to renew or end', () => {
+    const items = fromContractsEnding(PERSONAL, calendar([
+      calendarEntry('old', -400, { kind: 'ContractLapsed', date: '2025-11-26' }),
+      calendarEntry('late', -1, { kind: 'ContractLapsed', date: '2026-12-29' }),
+      calendarEntry('k2', 2),
+    ]));
+    expect(items.map((i) => [i.key, i.title, i.status, i.pill, i.days])).toEqual([
+      ['worlds-ends:old', 'Sample Client: Contract old', 'ended 400 days ago, renew or end it', 'pill-crit', -400],
+      ['worlds-ends:late', 'Sample Client: Contract late', 'ended yesterday, renew or end it', 'pill-crit', -1],
+      ['worlds-ends:k2', 'Sample Client: Contract k2', 'ends in 2 days', 'pill-warn', 2],
+    ]);
+  });
+
   it('sorts overdue first, then soonest, undated last, then by player', () => {
     const sorted = sortItems([
       ...fromReceipts(ACME, [receipt('1', 'NeedsReview')]),

@@ -92,7 +92,7 @@ describe('ClientProgress (#41)', () => {
       ['Term to Dec 31, 2027', '13', '$1,400.00 of $11,000.00 received'],
       ['To date', '0', '$0.00 of est. $2,000.00 received'],
     ]);
-    expect(texts(el, 'client-overdue')).toEqual(['2 overdue, $1,600.00 still to come']);
+    expect(texts(el, 'client-overdue')).toEqual(['2 overdue, $1,600.00 past due']);
     expect(texts(el, 'contract-progress-title')).toEqual(['Retainer', 'Open hourly']);
     expect(texts(el, 'overdue-label')).toEqual(['Retainer for February 2027', 'Retainer for April 2027']);
     expect(texts(el, 'overdue-days')).toEqual(['68 days overdue', '9 days overdue']);

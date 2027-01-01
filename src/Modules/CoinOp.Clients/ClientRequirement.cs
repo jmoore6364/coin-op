@@ -57,6 +57,10 @@ public sealed record RenewRequirementRequest(DateOnly? NextRenewBy, Guid? Docume
 
 /// <param name="DaysLeft">Whole days from today to the renew-by date (negative when overdue).</param>
 /// <param name="OnLevels">Its renew-by date was sent to Levels as a deadline.</param>
+/// <param name="AnchorDay">
+/// The day of the month a recurring one falls on (1 to 31), which the next renew-by date keeps: one anchored on the 31st
+/// that is due on Feb 28 next falls on Mar 31.
+/// </param>
 public sealed record ClientRequirementResponse(
     Guid Id,
     Guid EntityId,
@@ -70,12 +74,13 @@ public sealed record ClientRequirementResponse(
     int DaysLeft,
     RequirementStatus Status,
     bool OnLevels,
-    DateOnly? LastRenewedOn)
+    DateOnly? LastRenewedOn,
+    int AnchorDay)
 {
     public static ClientRequirementResponse From(ClientRequirement r, DateOnly today) => new(
         r.Id, r.EntityId, r.ClientId, r.Type, r.Name, r.RenewBy, r.Recurrence, r.DocumentId, r.Notes,
         ClientRequirementRules.DaysLeft(r.RenewBy, today), ClientRequirementRules.StatusOn(r.RenewBy, today),
-        r.DueNoticeSentFor == r.RenewBy, r.LastRenewedOn);
+        r.DueNoticeSentFor == r.RenewBy, r.LastRenewedOn, r.AnchorDay == 0 ? r.RenewBy.Day : r.AnchorDay);
 }
 
 public sealed class ClientRequirement : ITenanted

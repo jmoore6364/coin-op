@@ -27,7 +27,7 @@
 }
 
 @if (matching() && session.activeEntity(); as entity) {
-  <co-match-payments [entityId]="entity.id" (matched)="onMatched()" />
+  <co-match-payments [entityId]="entity.id" [version]="matchesVersion()" (matched)="onMatched()" />
 }
 
 @if (editingClient()) {

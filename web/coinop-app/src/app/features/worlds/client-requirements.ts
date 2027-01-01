@@ -144,7 +144,7 @@ export class ClientRequirements {
     this.editing.set(null);
     this.actionError.set(null);
     if (kind === 'renew') {
-      this.renewDefault = nextRenewBy(r.renewBy, r.recurrence);
+      this.renewDefault = nextRenewBy(r.renewBy, r.recurrence, r.anchorDay);
       this.renewForm.reset({ nextRenewBy: this.renewDefault ?? '', documentId: '' });
     }
     this.action.set({ requirement: r, kind });

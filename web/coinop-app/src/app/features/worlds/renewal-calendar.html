@@ -25,11 +25,12 @@
               {{ e.clientName }}@if (e.kind === 'MilestoneDue') { · {{ e.contractTitle }} }
             </span>
             @if (e.kind === 'ContractEnds' && e.canRenew) { <span class="text-xs text-ink3">renew it or let it end</span> }
+            @if (e.kind === 'ContractLapsed') { <span class="text-xs text-pink" data-testid="calendar-lapsed">still active: renew it or end it</span> }
             <span class="ml-auto flex items-center gap-3">
               @if (e.amountCents !== null && e.amountCents !== undefined) {
                 <span class="tabular-nums" data-testid="calendar-amount">{{ formatCents(e.amountCents) }}</span>
               }
-              <span class="text-xs text-ink3 w-20 text-right" data-testid="calendar-when">{{ daysLeftWords(e.daysLeft) }}</span>
+              <span class="text-xs text-ink3 w-28 text-right" data-testid="calendar-when">{{ daysLeftWords(e.daysLeft) }}</span>
             </span>
           </li>
         }

@@ -60,15 +60,17 @@ export function documentLabel(id: string | null | undefined, titles: ReadonlyMap
 }
 
 /**
- * The next renew-by date one period on, as the API works it out: the same day of the month, or the last day of a shorter
- * month. Null for a one-off.
+ * The next renew-by date one period on, as the API works it out: on the requirement's anchor day (the day of the month it
+ * falls on, kept through shorter months: anchored on the 31st, Feb 28 is followed by Mar 31), or the last day of a shorter
+ * month. Without an anchor day, the current date's day. Null for a one-off.
  */
-export function nextRenewBy(day: string, recurrence: RequirementRecurrence): string | null {
+export function nextRenewBy(day: string, recurrence: RequirementRecurrence, anchorDay?: number | null): string | null {
   const months = recurrence === 'Monthly' ? 1 : recurrence === 'Quarterly' ? 3 : recurrence === 'Yearly' ? 12 : 0;
   if (!months) return null;
   const [y, m, d] = day.split('-').map(Number);
   const first = new Date(y, m - 1 + months, 1);
   const last = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `${first.getFullYear()}-${pad(first.getMonth() + 1)}-${pad(Math.min(d, last))}`;
+  const anchor = anchorDay && anchorDay >= 1 && anchorDay <= 31 ? anchorDay : d;
+  return `${first.getFullYear()}-${pad(first.getMonth() + 1)}-${pad(Math.min(anchor, last))}`;
 }

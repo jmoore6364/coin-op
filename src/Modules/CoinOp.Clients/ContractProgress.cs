@@ -72,12 +72,17 @@ public enum CalendarEntryKind
     ContractEnds,
     /// <summary>A milestone payment due, not received yet.</summary>
     MilestoneDue,
+    /// <summary>
+    /// An active contract whose end date has passed: never renewed or ended. Dated on its end date, so its days left are
+    /// negative. Renew it or end it.
+    /// </summary>
+    ContractLapsed,
 }
 
-/// <param name="DaysLeft">Days from today (0 today).</param>
+/// <param name="DaysLeft">Days from today (0 today; negative for a lapsed contract: days since its end date).</param>
 /// <param name="Label">The milestone's name; for an end, the contract's title.</param>
 /// <param name="AmountCents">A milestone's amount still to come; empty for an end.</param>
-/// <param name="CanRenew">An active contract with an end date can be renewed.</param>
+/// <param name="CanRenew">An active contract with an end date (lapsed included) can be renewed.</param>
 public sealed record CalendarEntryResponse(
     DateOnly Date,
     int DaysLeft,
@@ -90,7 +95,10 @@ public sealed record CalendarEntryResponse(
     long? AmountCents,
     bool CanRenew);
 
-/// <summary>The player's contract ends and milestones from <paramref name="From"/> (today) to <paramref name="To"/>.</summary>
+/// <summary>
+/// The player's contract ends and milestones from <paramref name="From"/> (today) to <paramref name="To"/>, and before them
+/// any active contract whose end date has already passed (<see cref="CalendarEntryKind.ContractLapsed"/>).
+/// </summary>
 public sealed record RenewalCalendarResponse(DateOnly From, DateOnly To, List<CalendarEntryResponse> Entries);
 
 /// <summary>Pure rules for the progress bars and the renewal calendar (#41).</summary>
@@ -188,7 +196,8 @@ public static class ContractProgress
 
     /// <summary>
     /// The renewal calendar, from today to <see cref="CalendarMonths"/> months ahead, by date: each active contract's end date
-    /// (renew it or let it end) and each milestone payment due and not received yet.
+    /// (renew it or let it end) and each milestone payment due and not received yet. An active contract whose end date has
+    /// already passed (never renewed or ended) is listed too, however long ago, as lapsed: renew it or end it.
     /// </summary>
     public static RenewalCalendarResponse Calendar(
         IEnumerable<Client> clients, IEnumerable<Contract> contracts, IEnumerable<ExpectedPayment> saved, DateOnly today)
@@ -203,13 +212,17 @@ public static class ContractProgress
             .Where(c => c.Status == ContractStatus.Active && c.EndDate is { } end && InWindow(end))
             .Select(c => new CalendarEntryResponse(c.EndDate!.Value, c.EndDate.Value.DayNumber - today.DayNumber, CalendarEntryKind.ContractEnds,
                 c.Id, c.ClientId, Name(c.ClientId), c.Title, c.Title, null, true));
+        var lapsed = byId.Values
+            .Where(c => c.Status == ContractStatus.Active && c.EndDate is { } end && end < today)
+            .Select(c => new CalendarEntryResponse(c.EndDate!.Value, c.EndDate.Value.DayNumber - today.DayNumber, CalendarEntryKind.ContractLapsed,
+                c.Id, c.ClientId, Name(c.ClientId), c.Title, c.Title, null, true));
         var milestones = saved
             .Where(p => p.Kind == BillingKind.Milestone && p.StatusOn(today) == ExpectedPaymentStatus.Expected && InWindow(p.DueDate)
                 && byId.TryGetValue(p.ContractId, out var c) && c.Status == ContractStatus.Active)
             .Select(p => new CalendarEntryResponse(p.DueDate, p.DueDate.DayNumber - today.DayNumber, CalendarEntryKind.MilestoneDue,
                 p.ContractId, p.ClientId, Name(p.ClientId), byId[p.ContractId].Title, p.Label, p.RemainingCents, false));
 
-        var entries = ends.Concat(milestones)
+        var entries = lapsed.Concat(ends).Concat(milestones)
             .OrderBy(e => e.Date).ThenBy(e => e.Kind).ThenBy(e => e.ClientName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(e => e.ContractTitle, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.Label, StringComparer.OrdinalIgnoreCase)
             .ToList();

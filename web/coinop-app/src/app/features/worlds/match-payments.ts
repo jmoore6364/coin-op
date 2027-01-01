@@ -35,6 +35,11 @@ export class MatchPayments {
   private readonly api = inject(Api);
 
   readonly entityId = input.required<string>();
+  /**
+   * Bumped by the page after a deposit is matched or unmatched by hand from the payments table, so a suggestion for a
+   * deposit that was just matched (or one that can be matched again) follows.
+   */
+  readonly version = input(0);
   /** A deposit was matched: the page reloads what it shows. */
   readonly matched = output<void>();
 
@@ -54,14 +59,20 @@ export class MatchPayments {
   protected readonly asking = signal<{ key: string; kind: Ask } | null>(null);
 
   private readonly load = new LatestRequest();
+  private lastEntity = '';
 
   constructor() {
     effect(() => {
       const entityId = this.entityId();
-      // Another player's suggestions never stay up.
-      this.rows.set([]);
+      this.version();
+      // Another player's suggestions never stay up. Reloaded for the same player, the rows stay until the new list comes.
+      if (entityId !== this.lastEntity) {
+        this.lastEntity = entityId;
+        this.rows.set([]);
+        this.notice.set(null);
+      }
+      // What was being asked about may be gone (matched by hand).
       this.asking.set(null);
-      this.notice.set(null);
       void this.reload(entityId);
     });
   }

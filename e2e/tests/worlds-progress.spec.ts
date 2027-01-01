@@ -116,7 +116,7 @@ test('a client shows received against expected, overdue payments highlighted, an
   await expect(income.getByRole('progressbar', { name: 'All contracts to date' })).toHaveAttribute('aria-valuenow', '29');
   const overdueCount = (thisMonthOverdue ? 2 : 1) + 1;
   const overdueCents = (thisMonthOverdue ? 200_000 : 100_000) + 50_000;
-  await expect(income.getByTestId('client-overdue')).toHaveText(`${overdueCount} overdue, ${usd(overdueCents)} still to come`);
+  await expect(income.getByTestId('client-overdue')).toHaveText(`${overdueCount} overdue, ${usd(overdueCents)} past due`);
 
   const retainer = income.getByRole('listitem', { name: s.retainer });
   await expect(retainer.getByRole('progressbar', { name: 'To date' })).toHaveAttribute('aria-valuetext', '$1,000.00 of $3,000.00 received');

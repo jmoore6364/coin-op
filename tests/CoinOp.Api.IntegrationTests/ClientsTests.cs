@@ -124,6 +124,27 @@ public sealed class ClientsTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Creates_and_edits_racing_for_one_payer_name_let_only_one_client_have_it()
+    {
+        var tag = Tag();
+        var existing = await Task.WhenAll(Enumerable.Range(1, 4).Select(i => CreateClient(Business, $"Sample Client {tag} edit {i}")));
+        // Creates and edits at the same moment, the name written with different case: one wins, the rest are refused.
+        var creates = Enumerable.Range(1, 8).Select(i => _client.PostAsJsonAsync($"/api/clients?entityId={Business}",
+            new ClientDetails($"Sample Client {tag} new {i}", [i % 2 == 0 ? $"race payer {tag}" : $"RACE PAYER {tag}"], null), Ct));
+        var edits = existing.Select(c => _client.PutAsJsonAsync($"/api/clients/{c.Id}?entityId={Business}",
+            new ClientDetails(c.Name, [$"Race Payer {tag}"], null), Ct));
+        var responses = await Task.WhenAll(creates.Concat(edits));
+
+        responses.Count(r => r.IsSuccessStatusCode).ShouldBe(1);
+        responses.Count(r => r.StatusCode == HttpStatusCode.BadRequest).ShouldBe(responses.Length - 1);
+        var all = (await _client.GetFromJsonAsync<List<ClientResponse>>($"/api/clients?entityId={Business}", Ct))!;
+        all.Count(c => c.PayerNames.Contains($"RACE PAYER {tag}", StringComparer.OrdinalIgnoreCase)).ShouldBe(1);
+
+        foreach (var c in all.Where(c => c.Name.StartsWith($"Sample Client {tag}", StringComparison.Ordinal)))
+            await _client.DeleteAsync($"/api/clients/{c.Id}?entityId={Business}", Ct);
+    }
+
+    [Fact]
     public async Task A_contract_goes_from_draft_through_signed_rate_change_and_renewal_to_ended()
     {
         var client = await CreateClient(Business, $"Sample Client {Tag()}");

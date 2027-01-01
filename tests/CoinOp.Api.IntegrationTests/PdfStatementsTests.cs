@@ -35,7 +35,7 @@ public sealed class PdfStatementsTests(ApiFactory factory)
 
     private async Task<AccountResponse> NewAccount(AccountKind kind = AccountKind.CreditCard)
     {
-        var last4 = Random.Shared.Next(0, 10_000).ToString("D4");
+        var last4 = TestLast4.Next();
         var response = await _client.PostAsJsonAsync("/api/ledger/accounts",
             new CreateAccountRequest(Business, new AccountDetails($"Pdf {Guid.NewGuid():N}"[..20], kind, "Sample Card", last4)), Ct);
         response.StatusCode.ShouldBe(HttpStatusCode.Created);

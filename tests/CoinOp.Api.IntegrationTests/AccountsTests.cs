@@ -15,7 +15,7 @@ public sealed class AccountsTests(ApiFactory factory)
     private readonly HttpClient _client = factory.CreateClient();
 
     // Four digits that no other test uses, so tests sharing the database never collide.
-    private static string NewLast4() => Random.Shared.Next(0, 10_000).ToString("D4");
+    private static string NewLast4() => TestLast4.Next();
 
     private Task<HttpResponseMessage> Post(Guid entityId, AccountDetails details) =>
         _client.PostAsJsonAsync("/api/ledger/accounts", new CreateAccountRequest(entityId, details), Ct);

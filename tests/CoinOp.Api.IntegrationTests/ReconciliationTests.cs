@@ -31,7 +31,7 @@ public sealed class ReconciliationTests(ApiFactory factory)
 
     private async Task<Guid> Account(Guid? entity = null)
     {
-        var last4 = Random.Shared.Next(0, 10_000).ToString("D4");
+        var last4 = TestLast4.Next();
         var created = await _client.PostAsJsonAsync("/api/ledger/accounts",
             new CreateAccountRequest(entity ?? Business, new AccountDetails($"Rec {Guid.NewGuid():N}"[..20], AccountKind.Checking, "Sample Bank", last4)), Ct);
         created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync(Ct));

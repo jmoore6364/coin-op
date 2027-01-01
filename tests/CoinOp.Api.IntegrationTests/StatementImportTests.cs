@@ -34,7 +34,7 @@ public sealed class StatementImportTests(ApiFactory factory)
 
     private async Task<AccountResponse> NewAccount(AccountKind kind = AccountKind.Checking)
     {
-        var last4 = Random.Shared.Next(0, 10_000).ToString("D4");
+        var last4 = TestLast4.Next();
         var response = await _client.PostAsJsonAsync("/api/ledger/accounts",
             new CreateAccountRequest(Business, new AccountDetails($"Import {Guid.NewGuid():N}", kind, "Sample Bank", last4)), Ct);
         response.StatusCode.ShouldBe(HttpStatusCode.Created);

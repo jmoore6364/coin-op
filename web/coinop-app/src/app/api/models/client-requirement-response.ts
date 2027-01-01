@@ -5,6 +5,7 @@ import { RequirementRecurrence } from '../models/requirement-recurrence';
 import { RequirementStatus } from '../models/requirement-status';
 import { RequirementType } from '../models/requirement-type';
 export interface ClientRequirementResponse {
+  anchorDay: number;
   clientId: string;
   daysLeft: number;
   documentId: (string | null);

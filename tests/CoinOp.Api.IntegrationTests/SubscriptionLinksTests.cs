@@ -34,7 +34,7 @@ public sealed class SubscriptionLinksTests(ApiFactory factory)
 
     private async Task<List<TransactionResponse>> Imported(Guid entity)
     {
-        var last4 = Random.Shared.Next(0, 10_000).ToString("D4");
+        var last4 = TestLast4.Next();
         var created = await _client.PostAsJsonAsync("/api/ledger/accounts",
             new CreateAccountRequest(entity, new AccountDetails($"Links {Guid.NewGuid():N}", AccountKind.CreditCard, "Sample Card", last4)), Ct);
         var account = (await created.Content.ReadFromJsonAsync<AccountResponse>(Ct))!;

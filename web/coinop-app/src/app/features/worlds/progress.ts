@@ -19,10 +19,10 @@ export function receivedOfLabel(received: number, expected: number, estimate = f
   return `${formatCents(received)} of ${estimate ? 'est. ' : ''}${formatCents(expected)} received`;
 }
 
-/** "2 overdue, $1,600.00 still to come", or "" when none is overdue. */
+/** "2 overdue, $1,600.00 past due": what is still owed on the overdue payments; "" when none is overdue. */
 export function overdueLabel(count: number, cents: number): string {
   if (count <= 0) return '';
-  return `${count} overdue, ${formatCents(cents)} still to come`;
+  return `${count} overdue, ${formatCents(cents)} past due`;
 }
 
 /** "1 day overdue", "12 days overdue". */
@@ -30,12 +30,23 @@ export function daysOverdueLabel(days: number): string {
   return days === 1 ? '1 day overdue' : `${days} days overdue`;
 }
 
-export const CALENDAR_KIND_LABEL: Record<CalendarEntryKind, string> = { ContractEnds: 'Contract ends', MilestoneDue: 'Milestone due' };
-export const CALENDAR_KIND_PILL: Record<CalendarEntryKind, string> = { ContractEnds: 'pill-warn', MilestoneDue: 'pill-idle' };
+export const CALENDAR_KIND_LABEL: Record<CalendarEntryKind, string> = {
+  ContractEnds: 'Contract ends',
+  MilestoneDue: 'Milestone due',
+  ContractLapsed: 'Past its end date',
+};
+export const CALENDAR_KIND_PILL: Record<CalendarEntryKind, string> = { ContractEnds: 'pill-warn', MilestoneDue: 'pill-idle', ContractLapsed: 'pill-crit' };
 
-/** "today", "tomorrow", "in 21 days". */
+/** "ended yesterday", "ended 12 days ago": an active contract past its end date (days left is negative). */
+export function endedAgoWords(days: number): string {
+  const n = Math.max(1, -days);
+  return n === 1 ? 'ended yesterday' : `ended ${n} days ago`;
+}
+
+/** "today", "tomorrow", "in 21 days"; for a date already passed (a lapsed contract), "ended 3 days ago". */
 export function daysLeftWords(days: number): string {
-  if (days <= 0) return 'today';
+  if (days < 0) return endedAgoWords(days);
+  if (days === 0) return 'today';
   return days === 1 ? 'tomorrow' : `in ${days} days`;
 }
 
@@ -53,10 +64,18 @@ export interface CalendarMonth {
   entries: CalendarEntryResponse[];
 }
 
-/** The entries by month, in date order (the API sends them by date); months with nothing are left out. */
+/** The key of the group of contracts past their end date, shown before the months. */
+export const LAPSED_GROUP = 'lapsed';
+
+/**
+ * The entries by month, in date order (the API sends them by date); months with nothing are left out. Active contracts
+ * already past their end date (lapsed) come first, in a group of their own.
+ */
 export function groupByMonth(entries: readonly CalendarEntryResponse[]): CalendarMonth[] {
-  const months: CalendarMonth[] = [];
-  for (const e of [...entries].sort((a, b) => a.date.localeCompare(b.date))) {
+  const sorted = [...entries].sort((a, b) => a.date.localeCompare(b.date));
+  const lapsed = sorted.filter((e) => e.kind === 'ContractLapsed');
+  const months: CalendarMonth[] = lapsed.length ? [{ key: LAPSED_GROUP, label: 'Past their end date', entries: lapsed }] : [];
+  for (const e of sorted.filter((x) => x.kind !== 'ContractLapsed')) {
     const key = e.date.slice(0, 7);
     let month = months.find((m) => m.key === key);
     if (!month) {

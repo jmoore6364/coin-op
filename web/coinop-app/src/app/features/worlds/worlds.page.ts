@@ -104,6 +104,8 @@ export class WorldsPage {
 
   /** Whether the match payments view is open. */
   protected readonly matching = signal(false);
+  /** Bumped after a match or unmatch by hand, so the open match payments view loads its suggestions again. */
+  protected readonly matchesVersion = signal(0);
   /** Whether the renewal calendar (#41) is open. */
   protected readonly calendarOpen = signal(false);
   /** Bumped after anything that moves the income figures or the calendar, so they load again. */
@@ -620,6 +622,7 @@ export class WorldsPage {
       this.paymentAction.set(null);
       this.notice.set(notice);
       this.bumpFigures();
+      this.matchesVersion.update((v) => v + 1);
       if (this.paymentsId() === payment.contractId) void this.loadPayments(payment.entityId, payment.contractId, true);
     } catch (e) {
       if (!this.isActive(payment.entityId)) return;

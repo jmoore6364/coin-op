@@ -6,6 +6,7 @@ import { endContract } from '../../api/fn/clients/end-contract';
 import { listClientContracts } from '../../api/fn/clients/list-client-contracts';
 import { listClients } from '../../api/fn/clients/list-clients';
 import { listExpectedPayments } from '../../api/fn/clients/list-expected-payments';
+import { listPaymentSuggestions } from '../../api/fn/clients/list-payment-suggestions';
 import { listUnmatchedDeposits } from '../../api/fn/clients/list-unmatched-deposits';
 import { matchExpectedPayment } from '../../api/fn/clients/match-expected-payment';
 import { unmatchPayment } from '../../api/fn/clients/unmatch-payment';
@@ -15,6 +16,7 @@ import { renewContract } from '../../api/fn/clients/renew-contract';
 import { signContract } from '../../api/fn/clients/sign-contract';
 import { ClientResponse } from '../../api/models/client-response';
 import { ContractResponse } from '../../api/models/contract-response';
+import { DepositSuggestions } from '../../api/models/deposit-suggestions';
 import { ExpectedPaymentResponse } from '../../api/models/expected-payment-response';
 import { SessionStore } from '../../core/session.store';
 import { deferred, Deferred, FakeApi, settle } from '../../testing/fake-api';
@@ -477,6 +479,29 @@ describe('WorldsPage', () => {
     expect(renewals).toEqual([{ id: 'k1', entityId: 'b', body: { newEndDate: '2028-12-31', terms: null } }]);
   });
 
+  it('labels new terms on a renewal from the day after the old end date, as the API applies them', async () => {
+    const renewals: unknown[] = [];
+    api.on(renewContract, (p) => {
+      renewals.push(p);
+      return contract('b', 'c1', 'k1', 'Monthly retainer', { status: 'Active' });
+    });
+    const fixture = await render();
+    const el = await openAcmeClient(fixture, [contract('b', 'c1', 'k1', 'Monthly retainer', { status: 'Active', signedOn: '2027-01-01' })]);
+
+    button(el, 'Renew Monthly retainer').click();
+    fixture.detectChanges();
+    const box = el.querySelector('input[formControlName="changeTerms"]') as HTMLInputElement;
+    // The old end date is Dec 31, 2027: the new terms start on Jan 1, 2028, never on the old end date itself.
+    expect(box.closest('label')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('New terms from Jan 1, 2028');
+    expect(el.textContent).not.toContain('New terms from Dec 31, 2027');
+    box.click();
+    fixture.detectChanges();
+    expect(el.querySelector('co-terms-editor')).not.toBeNull();
+    button(el, 'Yes, renew').click();
+    await update(fixture);
+    expect(renewals).toEqual([{ id: 'k1', entityId: 'b', body: { newEndDate: '2028-12-31', terms: RETAINER } }]);
+  });
+
   it('needs a reason to end a contract, and shows the API’s refusal', async () => {
     const ends: unknown[] = [];
     api.on(endContract, (p) => {
@@ -706,6 +731,62 @@ describe('WorldsPage', () => {
       await update(fixture);
       expect(unmatches).toEqual([{ transactionId: 't0', entityId: 'b' }]);
       expect(el.querySelector('[data-testid="worlds-notice"]')?.textContent).toContain('Unmatched WIRE SAMPLE from Retainer for February 2027.');
+    });
+    it('reloads the open match payments view after a match or unmatch by hand, so a matched deposit is not suggested (#40)', async () => {
+      const suggestionLists: Deferred<DepositSuggestions[]>[] = [];
+      const t1 = { transactionId: 't1', entityId: 'b', accountId: 'a', postedOn: '2027-01-03', amountCents: 250000, description: 'ACH SAMPLE CLIENT' };
+      api
+        .on(listPaymentSuggestions, () => {
+          const d = deferred<DepositSuggestions[]>();
+          suggestionLists.push(d);
+          return d.promise;
+        })
+        .on(listUnmatchedDeposits, () => [t1])
+        .on(matchExpectedPayment, () => payment('e1', 'Retainer for January 2027', { status: 'Received' }))
+        .on(unmatchPayment, () => payment('e1', 'Retainer for January 2027'));
+      const fixture = await render();
+      const el = await openAcmeClient(fixture, [active()]);
+      button(el, 'MATCH PAYMENTS').click();
+      await update(fixture);
+      suggestionLists[0].resolve([{ deposit: t1, suggestions: [{
+        payment: payment('e1', 'Retainer for January 2027', { status: 'Overdue' }), clientName: 'Sample Client', contractTitle: 'Monthly retainer',
+        score: 85, reasons: ['Exact amount'], closeToEstimate: false, daysFromDue: 2, canBePartial: false,
+      }] }]);
+      await update(fixture);
+      const matchView = () => el.querySelector('section[aria-label="Match payments"]') as HTMLElement;
+      expect(texts(matchView(), 'suggestion-deposit')).toEqual(['ACH SAMPLE CLIENT']);
+
+      button(el, 'Expected payments of Monthly retainer').click();
+      await update(fixture);
+      paymentLists[0].resolve([payment('e1', 'Retainer for January 2027', { status: 'Overdue' })]);
+      await update(fixture);
+      button(el, 'Match a deposit to Retainer for January 2027').click();
+      await update(fixture);
+      const form = el.querySelector('form[aria-label="Match a deposit to Retainer for January 2027"]') as HTMLElement;
+      type(form, 'Deposit', 't1');
+      button(el, 'Yes, match').click();
+      await update(fixture);
+
+      // Matched by hand: the view asks again, and the deposit's suggestion goes.
+      expect(suggestionLists.length).toBe(2);
+      suggestionLists[1].resolve([]);
+      await update(fixture);
+      expect(texts(matchView(), 'suggestion-deposit')).toEqual([]);
+
+      // Unmatched by hand: the view asks again too.
+      paymentLists.at(-1)!.resolve([
+        payment('e1', 'Retainer for January 2027', {
+          status: 'Received', receivedCents: 250000, remainingCents: 0, receivedOn: '2027-01-03',
+          matches: [{ transactionId: 't1', amountCents: 250000, receivedOn: '2027-01-03', description: 'ACH SAMPLE CLIENT', partial: false }],
+        }),
+      ]);
+      await update(fixture);
+      button(el, 'Unmatch ACH SAMPLE CLIENT from Retainer for January 2027').click();
+      fixture.detectChanges();
+      button(el, 'Yes, unmatch').click();
+      await update(fixture);
+      expect(suggestionLists.length).toBe(3);
+      expect(api.calls.filter((c) => c.fn === listPaymentSuggestions).every((c) => c.params.entityId === 'b')).toBe(true);
     });
   });
 });

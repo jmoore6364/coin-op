@@ -6570,7 +6570,8 @@
       "CalendarEntryKind": {
         "enum": [
           "ContractEnds",
-          "MilestoneDue"
+          "MilestoneDue",
+          "ContractLapsed"
         ]
       },
       "CalendarEntryResponse": {
@@ -6870,7 +6871,8 @@
           "daysLeft",
           "status",
           "onLevels",
-          "lastRenewedOn"
+          "lastRenewedOn",
+          "anchorDay"
         ],
         "type": "object",
         "properties": {
@@ -6928,6 +6930,10 @@
               "string"
             ],
             "format": "date"
+          },
+          "anchorDay": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },

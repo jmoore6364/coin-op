@@ -102,7 +102,7 @@ public sealed class PaymentMatchingTests(ApiFactory factory)
         var march = payments.Single(p => p.DueDate == D(2041, 3, 1));
 
         var account = await _client.PostAsJsonAsync("/api/ledger/accounts",
-            new CreateAccountRequest(Business, new AccountDetails($"Matching {Tag()}", AccountKind.Checking, "Sample Bank", "4321")), Ct);
+            new CreateAccountRequest(Business, new AccountDetails($"Matching {Tag()}", AccountKind.Checking, "Sample Bank", TestLast4.Next())), Ct);
         var accountId = (await account.Content.ReadFromJsonAsync<AccountResponse>(Ct))!.Id;
         var csv = $"Date,Description,Amount\n03/02/2041,ACH {payer},321.00\n03/03/2041,Sample Utility,-80.25\n";
         HttpResponseMessage imported = null!;
@@ -327,7 +327,7 @@ public sealed class PaymentMatchingTests(ApiFactory factory)
         var (_, contract, payments) = await Retainer(Business, payer, 876_00, D(2047, 1, 1));
         var march = payments.Single(p => p.DueDate == D(2047, 3, 1));
         var account = await _client.PostAsJsonAsync("/api/ledger/accounts",
-            new CreateAccountRequest(Business, new AccountDetails($"Matching {Tag()}", AccountKind.Checking, "Sample Bank", "8765")), Ct);
+            new CreateAccountRequest(Business, new AccountDetails($"Matching {Tag()}", AccountKind.Checking, "Sample Bank", TestLast4.Next())), Ct);
         var accountId = (await account.Content.ReadFromJsonAsync<AccountResponse>(Ct))!.Id;
         await Track(() => _client.PostAsJsonAsync($"/api/ledger/accounts/{accountId}/statements",
             new StatementFileRequest("statement.csv", $"Date,Description,Amount\n03/01/2047,ACH {payer},876.00\n", null, Signed), Ct));
@@ -382,5 +382,72 @@ public sealed class PaymentMatchingTests(ApiFactory factory)
         (await Match(march.Id, Business, id)).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await Unmatch(id, Personal)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await Unmatch(id, Business)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+    [Fact]
+    public async Task Deposits_already_in_the_ledger_are_published_once_by_the_backfill_under_their_current_entity()
+    {
+        using var _ = PinTo(D(2049, 3, 10));
+        var payer = $"SAMPLE PAYER {Tag()}";
+        var (_, contract, payments) = await Retainer(Business, payer, 555_00, D(2049, 1, 1));
+        var march = payments.Single(p => p.DueDate == D(2049, 3, 1));
+        var account = await _client.PostAsJsonAsync("/api/ledger/accounts",
+            new CreateAccountRequest(Business, new AccountDetails($"Backfill {Tag()}", AccountKind.Checking, "Sample Bank", TestLast4.Next())), Ct);
+        var accountId = (await account.Content.ReadFromJsonAsync<AccountResponse>(Ct))!.Id;
+        var personalNote = $"SAMPLE REFUND {Tag()}";
+        await Track(() => _client.PostAsJsonAsync($"/api/ledger/accounts/{accountId}/statements", new StatementFileRequest("statement.csv",
+            $"Date,Description,Amount\n03/02/2049,ACH {payer},555.00\n03/04/2049,{personalNote},12.00\n03/05/2049,Sample Utility,-40.00\n", null, Signed), Ct));
+        var rows = (await _client.GetFromJsonAsync<List<TransactionResponse>>($"/api/ledger/transactions?entityId={Business}&accountId={accountId}", Ct))!;
+        var deposit = rows.Single(t => t.AmountCents == 555_00).Id;
+        var refund = rows.Single(t => t.AmountCents == 12_00).Id;
+        var charge = rows.Single(t => t.AmountCents == -40_00).Id;
+        await Track(() => _client.PostAsJsonAsync($"/api/ledger/transactions/{refund}/move", new MoveTransactionRequest(Personal), Ct));
+
+        // As if both were recorded before the ledger published TransactionRecorded: Clients never saw them.
+        await using (var session = factory.Services.GetRequiredService<IClientsStore>().LightweightSession(Tenant))
+        {
+            session.Delete<CoinOp.Clients.Deposit>(deposit);
+            session.Delete<CoinOp.Clients.Deposit>(refund);
+            await session.SaveChangesAsync(Ct);
+        }
+        (await Deposits(Business)).ShouldNotContain(d => d.TransactionId == deposit);
+
+        var published = 0;
+        var tracked = await Track(async () =>
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            published = await scope.ServiceProvider.GetRequiredService<RecordedTransactionsBackfillSweep>().RunAsync(Ct);
+        });
+        var recorded = Sent<TransactionRecorded>(tracked);
+        published.ShouldBe(recorded.Count);
+        recorded.ShouldAllBe(r => r.TenantId == Tenant && r.AmountCents > 0);
+        recorded.ShouldNotContain(r => r.TransactionId == charge);
+        var again = recorded.Single(r => r.TransactionId == deposit);
+        (again.EntityId, again.AccountId, again.PostedOn, again.Description).ShouldBe((Business, accountId, D(2049, 3, 2), $"ACH {payer}"));
+        recorded.Single(r => r.TransactionId == refund).EntityId.ShouldBe(Personal);
+
+        // Clients has them again, each under the entity it is under now, and the old deposit can be matched.
+        (await Deposits(Business)).ShouldContain(d => d.TransactionId == deposit);
+        (await Deposits(Personal)).ShouldContain(d => d.TransactionId == refund);
+        (await Deposits(Business)).ShouldNotContain(d => d.TransactionId == refund);
+        (await Suggestions(Business)).Single(s => s.Deposit.TransactionId == deposit).Suggestions[0].Payment.Id.ShouldBe(march.Id);
+
+        // It runs once per account: run again, it publishes nothing.
+        var second = await Track(async () =>
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            (await scope.ServiceProvider.GetRequiredService<RecordedTransactionsBackfillSweep>().RunAsync(Ct)).ShouldBe(0);
+        });
+        Sent<TransactionRecorded>(second).ShouldBeEmpty();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var direct = await scope.ServiceProvider.GetRequiredService<IMessageBus>()
+                .InvokeForTenantAsync<RecordedTransactionsBackfilled>(Tenant, new BackfillRecordedTransactions(), Ct);
+            direct.AlreadyDone.ShouldBeTrue();
+        }
+
+        // A redelivery of a backfilled deposit changes nothing.
+        (await Match(march.Id, Business, deposit)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await Deliver(again);
+        (await Payment(contract, march.Id)).Status.ShouldBe(ExpectedPaymentStatus.Received);
     }
 }

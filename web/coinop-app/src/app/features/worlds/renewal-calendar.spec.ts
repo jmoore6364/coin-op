@@ -69,6 +69,23 @@ describe('RenewalCalendar (#41)', () => {
     expect(el.textContent).toContain('from Dec 30, 2026 to Dec 30, 2027');
   });
 
+  it('shows an active contract past its end date first: ended how long ago, renew it or end it', async () => {
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    loads[0].answer.resolve(
+      calendar([
+        calendarEntry('k9', -12, { date: '2026-12-18', kind: 'ContractLapsed', contractTitle: 'Old retainer', label: 'Old retainer' }),
+        calendarEntry('k1', 21, { date: '2027-01-20', contractTitle: 'Retainer', label: 'Retainer' }),
+      ]),
+    );
+    await update(fixture);
+
+    expect(texts(el, 'calendar-month')).toEqual(['Past their end date', 'January 2027']);
+    expect(texts(el, 'calendar-kind')).toEqual(['Past its end date', 'Contract ends']);
+    expect(texts(el, 'calendar-when')).toEqual(['ended 12 days ago', 'in 21 days']);
+    expect(texts(el, 'calendar-lapsed')).toEqual(['still active: renew it or end it']);
+  });
+
   it('says so when nothing ends or falls due', async () => {
     const fixture = await render();
     loads[0].answer.resolve(calendar([]));

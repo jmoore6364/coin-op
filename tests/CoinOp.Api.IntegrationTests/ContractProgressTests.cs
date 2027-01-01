@@ -202,4 +202,26 @@ public sealed class ContractProgressTests
         design.ContractTitle.ShouldBe("Project");
         design.ClientName.ShouldBe("Sample Client Two");
     }
+    [Fact]
+    public void An_active_contract_past_its_end_date_is_on_the_calendar_as_lapsed_however_long_ago()
+    {
+        var one = Client("Sample Client");
+        var today = D(2027, 3, 10);
+        var lapsed = Active(BillingTerms.Retainer(100_000, RetainerPeriod.Monthly, 1), D(2026, 1, 1), D(2027, 3, 5), one.Id, "Lapsed");
+        var longAgo = Active(BillingTerms.Retainer(100_000, RetainerPeriod.Monthly, 1), D(2024, 1, 1), D(2025, 1, 31), one.Id, "Long ago");
+        var endsToday = Active(BillingTerms.Retainer(100_000, RetainerPeriod.Monthly, 1), D(2026, 1, 1), D(2027, 3, 10), one.Id, "Ends today");
+        var ended = Active(BillingTerms.Retainer(100_000, RetainerPeriod.Monthly, 1), D(2026, 1, 1), D(2027, 2, 28), one.Id, "Ended");
+        ended.Apply(new ContractEnded(ended.Id, D(2027, 2, 28), "Done", At));
+        var openEnded = Active(BillingTerms.Retainer(100_000, RetainerPeriod.Monthly, 1), D(2026, 1, 1), null, one.Id, "Open-ended");
+        var draft = Draft(BillingTerms.Retainer(100_000, RetainerPeriod.Monthly, 1), D(2026, 1, 1), D(2027, 1, 1), one.Id, "Draft");
+
+        var cal = ContractProgress.Calendar([one], [lapsed, longAgo, endsToday, ended, openEnded, draft], [], today);
+
+        cal.Entries.Select(e => (e.Date, e.Kind, e.Label, e.DaysLeft)).ShouldBe([
+            (D(2025, 1, 31), CalendarEntryKind.ContractLapsed, "Long ago", -768),
+            (D(2027, 3, 5), CalendarEntryKind.ContractLapsed, "Lapsed", -5),
+            (D(2027, 3, 10), CalendarEntryKind.ContractEnds, "Ends today", 0),
+        ]);
+        cal.Entries.ShouldAllBe(e => e.CanRenew && e.ClientName == "Sample Client" && e.AmountCents == null);
+    }
 }

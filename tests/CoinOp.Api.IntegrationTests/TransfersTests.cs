@@ -188,7 +188,7 @@ public sealed class TransfersTests(ApiFactory factory)
     {
         var created = await _client.PostAsJsonAsync("/api/ledger/accounts",
             new CreateAccountRequest(Personal, new AccountDetails($"Card {Guid.NewGuid():N}"[..20], AccountKind.CreditCard, "Sample Card",
-                Random.Shared.Next(0, 10_000).ToString("D4"))), Ct);
+                TestLast4.Next())), Ct);
         var card = (await created.Content.ReadFromJsonAsync<AccountResponse>(Ct))!;
         const string june = """
             Date,Description,Amount
@@ -248,7 +248,7 @@ public sealed class TransfersTests(ApiFactory factory)
     {
         var created = await _client.PostAsJsonAsync("/api/ledger/accounts",
             new CreateAccountRequest(Business, new AccountDetails($"Biz {Guid.NewGuid():N}"[..20], AccountKind.CreditCard, "Sample Card",
-                Random.Shared.Next(0, 10_000).ToString("D4"))), Ct);
+                TestLast4.Next())), Ct);
         var card = (await created.Content.ReadFromJsonAsync<AccountResponse>(Ct))!;
         (await _client.PostAsJsonAsync($"/api/ledger/accounts/{card.Id}/statements",
             new StatementFileRequest("j.csv", "Date,Description,Amount\n07/01/2031,Sample Lunch,-20.00\n", null, Signed), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -268,7 +268,7 @@ public sealed class TransfersTests(ApiFactory factory)
     {
         var created = await _client.PostAsJsonAsync("/api/ledger/accounts",
             new CreateAccountRequest(Personal, new AccountDetails($"Card {Guid.NewGuid():N}"[..20], AccountKind.CreditCard, "Sample Card",
-                Random.Shared.Next(0, 10_000).ToString("D4"))), Ct);
+                TestLast4.Next())), Ct);
         var card = (await created.Content.ReadFromJsonAsync<AccountResponse>(Ct))!;
         (await _client.PostAsJsonAsync($"/api/ledger/accounts/{card.Id}/statements",
             new StatementFileRequest("m.csv", "Date,Description,Amount\n05/02/2031,Sample Printer Ink,-30.00\n", null, Signed), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -290,7 +290,7 @@ public sealed class TransfersTests(ApiFactory factory)
     {
         var created = await _client.PostAsJsonAsync("/api/ledger/accounts",
             new CreateAccountRequest(Personal, new AccountDetails($"Card {Guid.NewGuid():N}"[..20], AccountKind.CreditCard, "Sample Card",
-                Random.Shared.Next(0, 10_000).ToString("D4"))), Ct);
+                TestLast4.Next())), Ct);
         var card = (await created.Content.ReadFromJsonAsync<AccountResponse>(Ct))!;
         (await _client.PostAsJsonAsync($"/api/ledger/accounts/{card.Id}/statements",
             new StatementFileRequest("n.csv", "Date,Description,Amount\n08/02/2031,Sample Parking,-6.00\n", null, Signed), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);

@@ -26,7 +26,7 @@ import {
 function requirement(id: string, name: string, over: Partial<ClientRequirementResponse> = {}): ClientRequirementResponse {
   return {
     id, entityId: 'b', clientId: 'c1', type: 'CertificateOfInsurance', name, renewBy: '2027-03-31', recurrence: 'Yearly',
-    documentId: null, notes: null, daysLeft: 90, status: 'Current', onLevels: false, lastRenewedOn: null, ...over,
+    documentId: null, notes: null, daysLeft: 90, status: 'Current', onLevels: false, lastRenewedOn: null, anchorDay: 31, ...over,
   };
 }
 
@@ -63,6 +63,15 @@ describe('requirements helpers (#42)', () => {
     expect(nextRenewBy('2027-01-31', 'Monthly')).toBe('2027-02-28');
     expect(nextRenewBy('2027-11-30', 'Quarterly')).toBe('2028-02-29');
     expect(nextRenewBy('2027-03-31', 'None')).toBeNull();
+  });
+
+  it('keeps to the anchor day the API stored, not the current renew-by day', () => {
+    // Anchored on the 31st and now due on Feb 28: the next one is Mar 31, not Mar 28.
+    expect(nextRenewBy('2027-02-28', 'Monthly', 31)).toBe('2027-03-31');
+    expect(nextRenewBy('2027-02-28', 'Monthly', 30)).toBe('2027-03-30');
+    expect(nextRenewBy('2027-11-30', 'Quarterly', 31)).toBe('2028-02-29');
+    expect(nextRenewBy('2027-02-28', 'Monthly')).toBe('2027-03-28');
+    expect(nextRenewBy('2027-02-28', 'None', 31)).toBeNull();
   });
 });
 
@@ -258,6 +267,27 @@ describe('ClientRequirements (#42)', () => {
     again.dispatchEvent(new Event('submit'));
     await update(fixture);
     expect(renewals[1].body).toEqual({ nextRenewBy: '2028-09-30', documentId: null });
+  });
+
+  it('prefills the renew form from the anchor day: anchored on the 31st and due Feb 28, next is Mar 31', async () => {
+    const renewals: { id: string; entityId: string; body: unknown }[] = [];
+    api.on(renewClientRequirement, (p) => {
+      renewals.push(p);
+      return requirement('r1', 'Certificate of insurance', { renewBy: '2027-03-31', recurrence: 'Monthly' });
+    });
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    loads[0].answer.resolve([requirement('r1', 'Certificate of insurance', { renewBy: '2027-02-28', recurrence: 'Monthly', anchorDay: 31 })]);
+    await update(fixture);
+
+    button(el, 'Renewed Certificate of insurance').click();
+    await update(fixture);
+    const form = el.querySelector('form[aria-label="Renewed Certificate of insurance"]') as HTMLFormElement;
+    expect((form.querySelector('input[type="date"]') as HTMLInputElement).value).toBe('2027-03-31');
+    form.dispatchEvent(new Event('submit'));
+    await update(fixture);
+    // Left at the default, it is sent as "one period on": the API keeps the anchor day too.
+    expect(renewals[0].body).toEqual({ nextRenewBy: null, documentId: null });
   });
 
   it('asks before deleting, and shows a refusal', async () => {

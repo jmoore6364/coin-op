@@ -78,6 +78,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // ... and the Worlds expected payment sweep (#39).
         builder.UseSetting("CoinOp:Clients:ExpectedPaymentCheck", "false");
         builder.UseSetting("CoinOp:Clients:DeadlineCheck", "false");
+        // ... and the one-time republish of the deposits already in the ledger.
+        builder.UseSetting("CoinOp:Ledger:TransactionBackfill", "false");
         // ... and the mail pickup too.
         builder.UseSetting("CoinOp:Gmail:PickupMinutes", "0");
         // A fixed Inventory key (#25), and no Development key folder in the user profile.

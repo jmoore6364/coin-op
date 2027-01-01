@@ -14,7 +14,7 @@ import type { VaultDocumentResponse } from '../../api/models/vault-document-resp
 import { daysLeftLabel } from '../levels/levels';
 import { splitCharges } from '../receipts/matching';
 import { inReviewQueue } from '../receipts/receipts';
-import { daysOverdueLabel, endsWords } from '../worlds/progress';
+import { daysOverdueLabel, endedAgoWords, endsWords } from '../worlds/progress';
 
 /** Due within this many days (or overdue) counts as this week. */
 export const WEEK_DAYS = 7;
@@ -203,18 +203,21 @@ export function fromOverduePayments(player: NeedsYouPlayer, clients: readonly Pi
   );
 }
 
-/** Worlds (#41): contracts that end in the next 7 days (renew them or let them end), from the renewal calendar. */
+/**
+ * Worlds (#41): contracts that end in the next 7 days (renew them or let them end), and active contracts already past
+ * their end date, however long ago (renew them or end them), from the renewal calendar.
+ */
 export function fromContractsEnding(player: NeedsYouPlayer, calendar: Pick<RenewalCalendarResponse, 'entries'>): NeedsYouItem[] {
   return calendar.entries
-    .filter((e) => e.kind === 'ContractEnds' && e.daysLeft >= 0 && thisWeek(e.daysLeft))
+    .filter((e) => (e.kind === 'ContractEnds' && e.daysLeft >= 0 && thisWeek(e.daysLeft)) || e.kind === 'ContractLapsed')
     .map((e) => ({
       key: `worlds-ends:${e.contractId}`,
       entityId: player.id,
       entityName: player.name,
       source: 'worlds' as const,
       title: `${e.clientName}: ${e.contractTitle}`,
-      status: endsWords(e.daysLeft),
-      pill: 'pill-warn',
+      status: e.kind === 'ContractLapsed' ? `${endedAgoWords(e.daysLeft)}, renew or end it` : endsWords(e.daysLeft),
+      pill: e.kind === 'ContractLapsed' ? 'pill-crit' : 'pill-warn',
       days: e.daysLeft,
       boss: false,
       amountCents: null,
