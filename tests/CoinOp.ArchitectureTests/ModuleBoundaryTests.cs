@@ -126,6 +126,19 @@ public sealed class ModuleBoundaryTests
         typeof(CoinOp.Contracts.Clients.ContractRenewalDue).Assembly.GetName().Name.ShouldBe("CoinOp.Contracts");
     }
 
+    /// <summary>
+    /// Payroll (#43), like Clients, reaches the database only through its own Marten store (no Npgsql or Weasel of its own), and
+    /// talks to no other module. PayrollTests checks at run time that the store only touches the "payroll" schema.
+    /// </summary>
+    [Fact]
+    public void Payroll_reaches_the_database_only_through_its_own_store()
+    {
+        var payroll = ModuleCatalog.All.Single(m => m.Name == "Payroll").GetType().Assembly;
+
+        var result = Types.InAssembly(payroll).ShouldNot().HaveDependencyOnAny("Npgsql", "Weasel").GetResult();
+        result.IsSuccessful.ShouldBeTrue(Describe(result));
+    }
+
     [Fact]
     public void Every_module_owns_a_distinct_schema()
     {

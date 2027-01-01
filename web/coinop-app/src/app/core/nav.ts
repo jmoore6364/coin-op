@@ -24,5 +24,5 @@ export const NAV: readonly NavItem[] = [
   { path: 'coins', plain: 'Money', arcade: 'Coins', icon: '◎', phase: 1, built: true, summary: 'Coins in and out: bank statement import into the event-sourced ledger.' },
   { path: 'receipts', plain: 'Receipts', arcade: 'Tickets', icon: '✎', phase: 1, built: true, summary: 'Receipt photos and PDFs, uploaded from the browser or a phone.' },
   { path: 'lives', plain: 'Subscriptions', arcade: 'Lives', icon: '♥', phase: 1, built: true, summary: 'Every recurring charge. One unused for 60 days drains a life until you review it.' },
-  { path: 'payroll', plain: 'Payroll', arcade: 'Payroll', icon: '⧉', phase: 3, built: false, summary: 'Where each contract coin goes: salary, taxes and fees.' },
+  { path: 'payroll', plain: 'Payroll', arcade: 'Payroll', icon: '⧉', phase: 3, built: true, summary: 'Pay runs as the payroll provider reported them: gross, taxes, fees and net, by month and year.' },
 ];

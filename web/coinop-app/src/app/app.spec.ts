@@ -3,6 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { App } from './app';
+import { NAV, navTag } from './core/nav';
 import { SessionStore } from './core/session.store';
 
 describe('App shell', () => {
@@ -42,8 +43,8 @@ describe('App shell', () => {
     const tagOf = (path: string) =>
       links.find((a) => a.getAttribute('href') === '/' + path)?.querySelector('[data-testid="nav-tag"]')?.textContent?.trim() ?? null;
 
-    for (const built of ['home', 'levels', 'worlds', 'inventory', 'coins', 'receipts', 'lives']) expect(tagOf(built), built).toBeNull();
-    expect(tagOf('payroll')).toBe('soon');
+    for (const built of ['home', 'levels', 'worlds', 'inventory', 'coins', 'receipts', 'lives', 'payroll']) expect(tagOf(built), built).toBeNull();
+    expect(navTag({ ...NAV[0], built: false })).toBe('soon');
     expect(el.querySelector('nav')!.textContent).not.toMatch(/\bP[123]\b/);
   });
 

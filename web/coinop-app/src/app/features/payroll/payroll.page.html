@@ -1,0 +1,197 @@
+<h2 class="page-title">{{ session.label(item).toUpperCase() }}</h2>
+<p class="text-ink2 mb-4">
+  Pay runs{{ session.activeEntity() ? ' for ' + session.activeEntity()!.name : '' }}, as the payroll provider reported them.
+  Coin-Op records them; it does not run payroll or move money.
+</p>
+
+<div class="flex flex-wrap items-center gap-3 mb-5">
+  <label class="field w-32">
+    <span>Year</span>
+    <select [value]="year()" (change)="pickYear($any($event.target).value)" data-testid="payroll-year">
+      @for (y of years(); track y) { <option [value]="y" [selected]="y === year()">{{ y }}</option> }
+    </select>
+  </label>
+  <span class="flex-1"></span>
+  <button type="button" class="btn" (click)="startImport()" [disabled]="!session.activeEntity()">IMPORT CSV</button>
+  <button type="button" class="btn btn-primary" (click)="startAdd()" [disabled]="!session.activeEntity()">+ ADD PAY RUN</button>
+</div>
+
+@if (error(); as err) {
+  <p role="alert" class="pill pill-crit mb-4">{{ err }}</p>
+}
+@if (notice(); as n) {
+  <p role="status" class="pill pill-warn mb-4" data-testid="payroll-notice">{{ n }}</p>
+}
+
+@if (importing() && session.activeEntity(); as entity) {
+  <co-payroll-import [entity]="entity" (closed)="importing.set(false)" (imported)="afterImport()" />
+}
+
+@if (editing()) {
+  <form class="card mb-4 max-w-3xl" [formGroup]="form" (ngSubmit)="save()" aria-labelledby="payrun-form-h" novalidate>
+    <h3 id="payrun-form-h" class="m-0 mb-3 text-base font-bold">{{ editing() === 'new' ? 'Add a pay run' : 'Edit pay run' }}</h3>
+    <div class="grid gap-3 sm:grid-cols-3">
+      <label class="field">
+        <span>Pay date</span>
+        <input type="date" formControlName="payDate" />
+      </label>
+      <label class="field">
+        <span>Period start</span>
+        <input type="date" formControlName="periodStart" />
+      </label>
+      <label class="field">
+        <span>Period end</span>
+        <input type="date" formControlName="periodEnd" />
+      </label>
+      <label class="field sm:col-span-3">
+        <span>Employee <small class="text-ink3">(a name or label such as Owner; never an ID or account number)</small></span>
+        <input formControlName="employeeLabel" autocomplete="off" maxlength="80" />
+      </label>
+      <label class="field">
+        <span>Gross pay (USD)</span>
+        <input formControlName="gross" inputmode="decimal" placeholder="5000.00" />
+      </label>
+      <label class="field">
+        <span>Taxes withheld <small class="text-ink3">(optional)</small></span>
+        <input formControlName="employeeTaxes" inputmode="decimal" placeholder="0.00" />
+      </label>
+      <label class="field">
+        <span>Other deductions <small class="text-ink3">(optional)</small></span>
+        <input formControlName="otherDeductions" inputmode="decimal" placeholder="0.00" />
+      </label>
+      <label class="field">
+        <span>Net pay (USD)</span>
+        <input formControlName="net" inputmode="decimal" placeholder="3650.00" />
+      </label>
+      <label class="field">
+        <span>Employer taxes <small class="text-ink3">(optional)</small></span>
+        <input formControlName="employerTaxes" inputmode="decimal" placeholder="0.00" />
+      </label>
+      <label class="field">
+        <span>Fees <small class="text-ink3">(optional)</small></span>
+        <input formControlName="fees" inputmode="decimal" placeholder="0.00" />
+      </label>
+    </div>
+    @if (formWarning(); as w) {
+      <p role="status" class="pill pill-warn mt-3 mb-0" data-testid="payrun-form-warning">{{ w }} It saves either way.</p>
+    }
+    @if (formError(); as err) {
+      <p role="alert" class="pill pill-crit mt-3 mb-0">{{ err }}</p>
+    }
+    <div class="flex gap-2 mt-4">
+      <button type="submit" class="btn btn-primary" [disabled]="saving()">{{ saving() ? 'SAVING…' : 'SAVE' }}</button>
+      <button type="button" class="btn" (click)="closeForm()">Close</button>
+    </div>
+  </form>
+}
+
+<section class="card mb-4" [attr.aria-label]="'Payroll totals for ' + year()" [attr.aria-busy]="loading()">
+  <h3 class="m-0 mb-2 text-base font-bold">Totals for {{ year() }}</h3>
+  <div class="flex flex-wrap gap-6 mb-3 text-[13px] text-ink2" aria-label="Year totals">
+    <span>Pay runs <b class="font-pixel text-xs text-ink ml-1.5" data-testid="year-runs">{{ totals()?.yearTotal?.payRuns ?? 0 }}</b></span>
+    <span>Gross pay <b class="font-pixel text-xs text-gold ml-1.5" data-testid="year-gross">{{ formatCents(totals()?.yearTotal?.grossCents ?? 0) }}</b></span>
+    <span>Net pay <b class="font-pixel text-xs text-ink ml-1.5" data-testid="year-net">{{ formatCents(totals()?.yearTotal?.netCents ?? 0) }}</b></span>
+    <span title="Gross pay plus employer taxes and fees">Total cost <b class="font-pixel text-xs text-ink ml-1.5" data-testid="year-cost">{{ formatCents(totals()?.yearTotal?.totalCostCents ?? 0) }}</b></span>
+  </div>
+  <div class="overflow-x-auto">
+    <table class="w-full table-fixed border-collapse text-sm" aria-label="Totals by month">
+      <thead>
+        <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Month</th>
+          <th class="w-16 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Runs</th>
+          <th class="w-24 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Gross pay</th>
+          <th class="w-24 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Taxes withheld</th>
+          <th class="w-24 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Employer taxes</th>
+          <th class="w-20 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Fees</th>
+          <th class="w-24 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Other deductions</th>
+          <th class="w-24 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Net pay</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Total cost</th>
+        </tr>
+      </thead>
+      <tbody>
+        @if (totals(); as t) {
+          @for (m of totalRows(); track m.month) {
+            <tr [class.font-bold]="m.month === t.yearTotal.month" data-testid="total-row">
+              <td class="px-2 py-2 border-b border-line" data-testid="total-month">{{ monthLabel(m.month) }}</td>
+              <td class="px-2 py-2 border-b border-line text-right tabular-nums">{{ m.payRuns }}</td>
+              <td class="px-2 py-2 border-b border-line text-right tabular-nums" data-testid="total-gross">{{ formatCents(m.grossCents) }}</td>
+              <td class="px-2 py-2 border-b border-line text-right tabular-nums">{{ formatCents(m.employeeTaxesCents) }}</td>
+              <td class="px-2 py-2 border-b border-line text-right tabular-nums">{{ formatCents(m.employerTaxesCents) }}</td>
+              <td class="px-2 py-2 border-b border-line text-right tabular-nums">{{ formatCents(m.feesCents) }}</td>
+              <td class="px-2 py-2 border-b border-line text-right tabular-nums">{{ formatCents(m.otherDeductionsCents) }}</td>
+              <td class="px-2 py-2 border-b border-line text-right tabular-nums" data-testid="total-net">{{ formatCents(m.netCents) }}</td>
+              <td class="px-2 py-2 border-b border-line text-right tabular-nums">{{ formatCents(m.totalCostCents) }}</td>
+            </tr>
+          }
+        } @else {
+          <tr><td colspan="9" class="px-2 py-3 text-ink3">@if (loading()) { Loading… } @else { No totals. }</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card" [attr.aria-label]="'Pay runs in ' + year()" [attr.aria-busy]="loading()">
+  <h3 class="m-0 mb-2 text-base font-bold">Pay runs in {{ year() }}</h3>
+  <div class="overflow-x-auto">
+    <!-- Fixed layout: column widths come from the headers; the action buttons wrap rather than widen the table. -->
+    <table class="w-full table-fixed border-collapse text-sm" aria-label="Pay runs">
+      <thead>
+        <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold">Pay date</th>
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Employee</th>
+          <th class="w-24 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Gross pay</th>
+          <th class="w-24 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Taxes withheld</th>
+          <th class="w-24 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Employer taxes</th>
+          <th class="w-20 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Fees</th>
+          <th class="w-24 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Other deductions</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Net pay</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (r of runs(); track r.id) {
+          <tr data-testid="payrun-row">
+            <td class="px-2 py-2.5 border-b border-line">
+              <span data-testid="payrun-date">{{ formatDay(r.payDate) }}</span>
+              <span class="block text-[11px] text-ink3">{{ formatDay(r.periodStart) }} – {{ formatDay(r.periodEnd) }}</span>
+            </td>
+            <td class="px-2 py-2.5 border-b border-line">
+              <span class="font-semibold break-words" data-testid="payrun-employee">{{ r.employeeLabel }}</span>
+              @if (r.source === 'Import') { <span class="pill pill-idle ml-1.5">imported</span> }
+            </td>
+            <td class="px-2 py-2.5 border-b border-line text-right tabular-nums" data-testid="payrun-gross">{{ formatCents(r.grossCents) }}</td>
+            <td class="px-2 py-2.5 border-b border-line text-right tabular-nums">{{ formatCents(r.employeeTaxesCents) }}</td>
+            <td class="px-2 py-2.5 border-b border-line text-right tabular-nums">{{ formatCents(r.employerTaxesCents) }}</td>
+            <td class="px-2 py-2.5 border-b border-line text-right tabular-nums">{{ formatCents(r.feesCents) }}</td>
+            <td class="px-2 py-2.5 border-b border-line text-right tabular-nums">{{ formatCents(r.otherDeductionsCents) }}</td>
+            <td class="px-2 py-2.5 border-b border-line text-right tabular-nums">
+              <span data-testid="payrun-net">{{ formatCents(r.netCents) }}</span>
+              @if (r.netMismatch) {
+                <span class="pill pill-warn block mt-1 text-right" [title]="netWarning(r.netCents, r.expectedNetCents)" data-testid="payrun-warning">check net</span>
+              }
+            </td>
+            <td class="px-2 py-2 border-b border-line">
+              <div class="row-actions">
+                @if (confirmingDelete() === r.id) {
+                  <span class="text-xs text-ink2 mr-1">Delete it?</span>
+                  <button type="button" class="btn !border-pink" (click)="remove(r)">Yes, delete</button>
+                  <button type="button" class="btn" (click)="confirmingDelete.set(null)">No</button>
+                } @else {
+                  <button type="button" class="btn" (click)="startEdit(r)" [attr.aria-label]="'Edit pay run of ' + formatDay(r.payDate) + ' for ' + r.employeeLabel">Edit</button>
+                  <button type="button" class="btn" (click)="confirmingDelete.set(r.id)" [attr.aria-label]="'Delete pay run of ' + formatDay(r.payDate) + ' for ' + r.employeeLabel">Delete</button>
+                }
+              </div>
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="9" class="px-2 py-3 text-ink3">
+              @if (loading()) { Loading… } @else { No pay runs in {{ year() }}. Add one or import the payroll export. }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>

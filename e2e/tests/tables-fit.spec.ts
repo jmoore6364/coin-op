@@ -22,7 +22,7 @@ test('every table fits the page at 1280 pixels, for both players', async ({ page
   for (const player of ['Acme LLC', 'Personal']) {
     await page.goto('/home');
     await switchPlayer(page, player);
-    for (const path of ['/inventory', '/levels', '/worlds', '/coins', '/receipts', '/lives']) {
+    for (const path of ['/inventory', '/levels', '/worlds', '/coins', '/receipts', '/lives', '/payroll']) {
       await page.goto(path);
       await expect(page.locator('main table').first()).toBeVisible();
       await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0);
@@ -100,5 +100,32 @@ test('a client’s requirements table fits the page at 1280 pixels', async ({ pa
   expect(await overflows(page)).toEqual([]);
   await requirements.getByRole('button', { name: "Delete Workers' comp form" }).click();
   await expect(requirements.getByRole('button', { name: 'Yes, delete' })).toBeVisible();
+  expect(await overflows(page)).toEqual([]);
+});
+
+test('the payroll tables fit the page at 1280 pixels, with rows and a delete being asked about', async ({ page }) => {
+  // Payroll (#43): this test makes pay runs with a long label and large figures in a year of their own.
+  const entityId = '0b9f6a52-3c1d-4b8e-9a51-0c0f1e7d2a01';
+  for (const payDate of ['2023-06-15', '2023-06-30']) {
+    const added = await page.request.post(`/api/payroll/pay-runs?entityId=${entityId}`, {
+      data: {
+        payDate, periodStart: '2023-06-01', periodEnd: payDate, employeeLabel: 'Sample Employee with a rather long label for its cell',
+        grossCents: 123_456_789, employeeTaxesCents: 23_456_789, employerTaxesCents: 9_876_543, feesCents: 123_456,
+        otherDeductionsCents: 1_234_567, netCents: 98_765_432,
+      },
+    });
+    expect(added.ok()).toBe(true);
+  }
+
+  await page.goto('/home');
+  await switchPlayer(page, 'Acme LLC');
+  await page.goto('/payroll');
+  await page.getByTestId('payroll-year').selectOption('2023');
+  const runs = page.getByRole('region', { name: 'Pay runs in 2023' });
+  await expect(runs).toHaveAttribute('aria-busy', 'false');
+  await expect(runs.getByTestId('payrun-row')).toHaveCount(2);
+  expect(await overflows(page)).toEqual([]);
+  await runs.getByRole('button', { name: /^Delete pay run of Jun 15, 2023/ }).click();
+  await expect(runs.getByRole('button', { name: 'Yes, delete' })).toBeVisible();
   expect(await overflows(page)).toEqual([]);
 });

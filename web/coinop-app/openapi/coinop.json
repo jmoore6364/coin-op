@@ -5758,6 +5758,407 @@
           }
         }
       }
+    },
+    "/api/payroll/totals": {
+      "get": {
+        "tags": [
+          "Payroll"
+        ],
+        "operationId": "GetPayrollTotals",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayrollTotals"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payroll/pay-runs": {
+      "get": {
+        "tags": [
+          "Payroll"
+        ],
+        "operationId": "ListPayRuns",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PayRunResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Payroll"
+        ],
+        "operationId": "CreatePayRun",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayRunDetails"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayRunResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payroll/pay-runs/{id}": {
+      "get": {
+        "tags": [
+          "Payroll"
+        ],
+        "operationId": "GetPayRun",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayRunResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Payroll"
+        ],
+        "operationId": "UpdatePayRun",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayRunDetails"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayRunResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Payroll"
+        ],
+        "operationId": "DeletePayRun",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/payroll/imports/settings": {
+      "get": {
+        "tags": [
+          "Payroll"
+        ],
+        "operationId": "GetPayrollImportSettings",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayrollImportSettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payroll/imports/preview": {
+      "post": {
+        "tags": [
+          "Payroll"
+        ],
+        "operationId": "PreviewPayrollImport",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayrollImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayrollImportPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payroll/imports": {
+      "post": {
+        "tags": [
+          "Payroll"
+        ],
+        "operationId": "ImportPayRuns",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayrollImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayrollImportResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8068,6 +8469,495 @@
             "type": "boolean"
           }
         }
+      },
+      "PayrollCsvColumn": {
+        "required": [
+          "number",
+          "header",
+          "mappedTo"
+        ],
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "header": {
+            "type": "string"
+          },
+          "mappedTo": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PayrollCsvMapping": {
+        "required": [
+          "payDateColumn",
+          "periodStartColumn",
+          "periodEndColumn",
+          "employeeColumn",
+          "grossColumn",
+          "employeeTaxesColumn",
+          "employerTaxesColumn",
+          "feesColumn",
+          "otherDeductionsColumn",
+          "netColumn",
+          "dateFormat",
+          "hasHeader",
+          "skipRows",
+          "delimiter"
+        ],
+        "type": "object",
+        "properties": {
+          "payDateColumn": {
+            "type": "string"
+          },
+          "periodStartColumn": {
+            "type": "string"
+          },
+          "periodEndColumn": {
+            "type": "string"
+          },
+          "employeeColumn": {
+            "type": "string"
+          },
+          "grossColumn": {
+            "type": "string"
+          },
+          "employeeTaxesColumn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "employerTaxesColumn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "feesColumn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "otherDeductionsColumn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "netColumn": {
+            "type": "string"
+          },
+          "dateFormat": {
+            "type": "string"
+          },
+          "hasHeader": {
+            "type": "boolean"
+          },
+          "skipRows": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "delimiter": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PayrollImportPreview": {
+        "required": [
+          "rows",
+          "newCount",
+          "alreadyRecordedCount",
+          "duplicateInFileCount",
+          "problems",
+          "columns"
+        ],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayrollPreviewRow"
+            }
+          },
+          "newCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "alreadyRecordedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "duplicateInFileCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayrollRowProblem"
+            }
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayrollCsvColumn"
+            }
+          }
+        }
+      },
+      "PayrollImportRequest": {
+        "required": [
+          "content",
+          "mapping"
+        ],
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "mapping": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PayrollCsvMapping"
+              }
+            ]
+          }
+        }
+      },
+      "PayrollImportResult": {
+        "required": [
+          "imported",
+          "alreadyRecorded",
+          "duplicatesInFile",
+          "unreadable"
+        ],
+        "type": "object",
+        "properties": {
+          "imported": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "alreadyRecorded": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "duplicatesInFile": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unreadable": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PayrollImportSettingsResponse": {
+        "required": [
+          "mapping",
+          "saved"
+        ],
+        "type": "object",
+        "properties": {
+          "mapping": {
+            "$ref": "#/components/schemas/PayrollCsvMapping"
+          },
+          "saved": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PayrollPreviewRow": {
+        "required": [
+          "line",
+          "run",
+          "status",
+          "expectedNetCents",
+          "netMismatch"
+        ],
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "run": {
+            "$ref": "#/components/schemas/PayRunDetails"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PayrollPreviewStatus"
+          },
+          "expectedNetCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "netMismatch": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PayrollPreviewStatus": {
+        "enum": [
+          "New",
+          "AlreadyRecorded",
+          "DuplicateInFile"
+        ]
+      },
+      "PayrollRowProblem": {
+        "required": [
+          "line",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "PayrollTotal": {
+        "required": [
+          "month",
+          "payRuns",
+          "grossCents",
+          "employeeTaxesCents",
+          "employerTaxesCents",
+          "feesCents",
+          "otherDeductionsCents",
+          "netCents",
+          "totalCostCents"
+        ],
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string"
+          },
+          "payRuns": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "grossCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "employeeTaxesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "employerTaxesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "feesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "otherDeductionsCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "netCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalCostCents": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PayrollTotals": {
+        "required": [
+          "year",
+          "months",
+          "yearTotal",
+          "years"
+        ],
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayrollTotal"
+            }
+          },
+          "yearTotal": {
+            "$ref": "#/components/schemas/PayrollTotal"
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        }
+      },
+      "PayRunDetails": {
+        "required": [
+          "payDate",
+          "periodStart",
+          "periodEnd",
+          "employeeLabel",
+          "grossCents",
+          "employeeTaxesCents",
+          "employerTaxesCents",
+          "feesCents",
+          "otherDeductionsCents",
+          "netCents"
+        ],
+        "type": "object",
+        "properties": {
+          "payDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date"
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date"
+          },
+          "employeeLabel": {
+            "type": "string"
+          },
+          "grossCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "employeeTaxesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "employerTaxesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "feesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "otherDeductionsCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "netCents": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PayRunResponse": {
+        "required": [
+          "id",
+          "entityId",
+          "payDate",
+          "periodStart",
+          "periodEnd",
+          "employeeLabel",
+          "grossCents",
+          "employeeTaxesCents",
+          "employerTaxesCents",
+          "feesCents",
+          "otherDeductionsCents",
+          "netCents",
+          "expectedNetCents",
+          "netMismatch",
+          "totalCostCents",
+          "source"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "entityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date"
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date"
+          },
+          "employeeLabel": {
+            "type": "string"
+          },
+          "grossCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "employeeTaxesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "employerTaxesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "feesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "otherDeductionsCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "netCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expectedNetCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "netMismatch": {
+            "type": "boolean"
+          },
+          "totalCostCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PayRunSource"
+          }
+        }
+      },
+      "PayRunSource": {
+        "enum": [
+          "Manual",
+          "Import"
+        ]
       },
       "PdfStatementResponse": {
         "required": [
