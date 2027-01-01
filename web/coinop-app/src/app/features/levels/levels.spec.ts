@@ -380,7 +380,10 @@ describe('LevelsPage', () => {
   it('a Boss under 2 days counts hours, and a beaten one says when', async () => {
     const fixture = await render();
     const el = fixture.nativeElement as HTMLElement;
-    const soon = new Date(Date.now() + 30 * 60 * 60 * 1000);
+    // Due tomorrow: the end of that day is always 24 to 48 hours away, whatever the time now (now + 30 hours was over 48
+    // after 6 pm).
+    const soon = new Date();
+    soon.setDate(soon.getDate() + 1);
     const iso = `${soon.getFullYear()}-${String(soon.getMonth() + 1).padStart(2, '0')}-${String(soon.getDate()).padStart(2, '0')}`;
     latest('b|Open').resolve([]);
     summaries.get('b')![0].resolve({ streak: 0, boss: { deadline: deadline('b', 'd1', 'Annual report', { dueDate: iso }), marked: true, year: 2027 } });
