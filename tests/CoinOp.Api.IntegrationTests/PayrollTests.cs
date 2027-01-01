@@ -322,6 +322,7 @@ public sealed class PayrollTests(ApiFactory factory)
         (await _client.PutAsJsonAsync($"/api/payroll/pay-runs/{run.Id}?entityId={NotOnAccount}", details, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await _client.DeleteAsync($"/api/payroll/pay-runs/{run.Id}?entityId={NotOnAccount}", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await _client.GetAsync($"/api/payroll/totals?entityId={NotOnAccount}", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await _client.GetAsync($"/api/payroll/income?entityId={NotOnAccount}", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await _client.GetAsync($"/api/payroll/imports/settings?entityId={NotOnAccount}", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await Preview(NotOnAccount, csv, PayrollCsvTests.SampleMapping)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await Import(NotOnAccount, csv, PayrollCsvTests.SampleMapping)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
@@ -370,6 +371,7 @@ public sealed class PayrollTests(ApiFactory factory)
             (await _client.GetAsync($"/api/payroll/pay-runs/{run.Id}?entityId={Business}", Ct)).EnsureSuccessStatusCode();
             (await _client.PutAsJsonAsync($"/api/payroll/pay-runs/{run.Id}?entityId={Business}", Run(label, new DateOnly(2039, 1, 16)), Ct)).EnsureSuccessStatusCode();
             (await _client.GetAsync($"/api/payroll/totals?entityId={Business}&year=2039", Ct)).EnsureSuccessStatusCode();
+            (await _client.GetAsync($"/api/payroll/income?entityId={Business}&year=2039", Ct)).EnsureSuccessStatusCode();
             var csv = Csv(Row("2/15/2039", label, "5000", "4900"));
             (await Preview(Business, csv, PayrollCsvTests.SampleMapping)).EnsureSuccessStatusCode();
             (await Import(Business, csv, PayrollCsvTests.SampleMapping)).EnsureSuccessStatusCode();
@@ -384,6 +386,7 @@ public sealed class PayrollTests(ApiFactory factory)
         var statements = capture.Statements;
         statements.ShouldContain(s => s.Contains("payroll.mt_doc_payrun"));
         statements.ShouldContain(s => s.Contains("payroll.mt_doc_payrollimportsettings") || s.Contains("payroll.mt_upsert_payrollimportsettings"));
+        statements.ShouldContain(s => s.Contains("payroll.mt_doc_contractincome"));
         var schemas = statements.SelectMany(s => MartenObject.Matches(s).Select(m => m.Groups["schema"].Value.ToLowerInvariant()))
             .Distinct().ToList();
         schemas.ShouldBe(["payroll"], "Payroll sent: " + string.Join(" | ", statements));

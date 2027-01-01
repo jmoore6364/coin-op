@@ -14,6 +14,7 @@ import { SessionStore } from '../../core/session.store';
 import { formatCents, formatDay, today } from '../lives/money';
 import { problemText } from '../worlds/worlds';
 import { PayrollImport } from './payroll-import';
+import { PayrollIncome } from './payroll-income';
 import { buildDetails, formNetWarning, monthLabel, netWarning, PayRunForm, toForm, yearOptions } from './payroll';
 
 /**
@@ -23,7 +24,7 @@ import { buildDetails, formNetWarning, monthLabel, netWarning, PayRunForm, toFor
  */
 @Component({
   selector: 'co-payroll-page',
-  imports: [ReactiveFormsModule, PayrollImport],
+  imports: [ReactiveFormsModule, PayrollImport, PayrollIncome],
   templateUrl: './payroll.page.html',
 })
 export class PayrollPage {
@@ -50,7 +51,13 @@ export class PayrollPage {
     const t = this.totals();
     return t ? [...t.months, t.yearTotal] : [];
   });
-  protected readonly years = computed(() => yearOptions(this.totals()?.years ?? [], this.thisYear, this.year()));
+  /** The years with contract income or pay runs, from the income view (#44). */
+  protected readonly incomeYears = signal<number[]>([]);
+  protected readonly years = computed(() =>
+    yearOptions([...(this.totals()?.years ?? []), ...this.incomeYears()], this.thisYear, this.year()),
+  );
+  /** Bumped after a pay run changes, so the income view loads again. */
+  protected readonly refresh = signal(0);
 
   /** null = form closed, 'new' = adding, otherwise the id being edited. */
   protected readonly editing = signal<string | 'new' | null>(null);
@@ -92,6 +99,7 @@ export class PayrollPage {
       this.importing.set(false);
       this.confirmingDelete.set(null);
       this.notice.set(null);
+      this.incomeYears.set([]);
     }
     // Clear the old rows while the new set loads.
     this.runs.set([]);
@@ -114,6 +122,7 @@ export class PayrollPage {
   }
 
   private reload(): Promise<void> {
+    this.refresh.update((n) => n + 1);
     const entity = this.session.activeEntity();
     return entity ? this.load(entity.id, this.year()) : Promise.resolve();
   }

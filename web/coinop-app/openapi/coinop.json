@@ -5798,6 +5798,45 @@
         }
       }
     },
+    "/api/payroll/income": {
+      "get": {
+        "tags": [
+          "Payroll"
+        ],
+        "operationId": "GetIncomeVersusPayroll",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncomeVersusPayroll"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/payroll/pay-runs": {
       "get": {
         "tags": [
@@ -7022,6 +7061,43 @@
           }
         }
       },
+      "ContractIncomeLine": {
+        "required": [
+          "contractId",
+          "clientId",
+          "payments",
+          "incomeCents",
+          "payrollShareCents",
+          "leftAfterShareCents"
+        ],
+        "type": "object",
+        "properties": {
+          "contractId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payments": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "incomeCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payrollShareCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "leftAfterShareCents": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ContractProgressResponse": {
         "required": [
           "contractId",
@@ -7933,6 +8009,108 @@
                 "$ref": "#/components/schemas/CsvMapping"
               }
             ]
+          }
+        }
+      },
+      "IncomeMonth": {
+        "required": [
+          "month",
+          "payments",
+          "incomeCents",
+          "payRuns",
+          "grossCents",
+          "employerTaxesCents",
+          "feesCents",
+          "payrollCostCents",
+          "leftCents"
+        ],
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string"
+          },
+          "payments": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "incomeCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payRuns": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "grossCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "employerTaxesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "feesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payrollCostCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "leftCents": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "IncomeVersusPayroll": {
+        "required": [
+          "entityId",
+          "year",
+          "through",
+          "months",
+          "toDate",
+          "contracts",
+          "years"
+        ],
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "through": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncomeMonth"
+            }
+          },
+          "toDate": {
+            "$ref": "#/components/schemas/IncomeMonth"
+          },
+          "contracts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractIncomeLine"
+            }
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
           }
         }
       },

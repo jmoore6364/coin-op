@@ -26,6 +26,7 @@ export const TERMS = {
   gameOver: { arcade: 'GAME OVER?', plain: 'OFFLINE' },
   insertCoin: { arcade: 'INSERT COIN', plain: 'SEND TEST' },
   powerUps: { arcade: 'Power-ups', plain: 'Pinned documents' },
+  contractCoins: { arcade: 'Where the contract coins go', plain: 'Contract income and payroll' },
 } as const satisfies Record<string, Label>;
 
 export type Term = keyof typeof TERMS;

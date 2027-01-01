@@ -131,6 +131,10 @@
   </div>
 </section>
 
+@if (session.activeEntity(); as entity) {
+  <co-payroll-income [entity]="entity" [year]="year()" [refresh]="refresh()" (years)="incomeYears.set($event)" />
+}
+
 <section class="card" [attr.aria-label]="'Pay runs in ' + year()" [attr.aria-busy]="loading()">
   <h3 class="m-0 mb-2 text-base font-bold">Pay runs in {{ year() }}</h3>
   <div class="overflow-x-auto">

@@ -3,6 +3,8 @@ import { Api } from '../../api/api';
 import { createPayRun } from '../../api/fn/payroll/create-pay-run';
 import { deletePayRun } from '../../api/fn/payroll/delete-pay-run';
 import { getPayrollImportSettings } from '../../api/fn/payroll/get-payroll-import-settings';
+import { listClientProgress } from '../../api/fn/clients/list-client-progress';
+import { getIncomeVersusPayroll } from '../../api/fn/payroll/get-income-versus-payroll';
 import { getPayrollTotals } from '../../api/fn/payroll/get-payroll-totals';
 import { importPayRuns } from '../../api/fn/payroll/import-pay-runs';
 import { listPayRuns } from '../../api/fn/payroll/list-pay-runs';
@@ -255,6 +257,21 @@ describe('PayrollPage', () => {
     latest('b', 2020).resolve([run('r0', { payDate: '2020-06-30', employeeLabel: 'Sample Employee' })]);
     await update(fixture);
     expect(texts(el, 'payrun-employee')).toEqual(['Sample Employee']);
+  });
+
+  it('shows contract income against payroll for the player and year, and offers the years with income (#44)', async () => {
+    const zero = { payments: 0, incomeCents: 0, payRuns: 0, grossCents: 0, employerTaxesCents: 0, feesCents: 0, payrollCostCents: 0, leftCents: 0 };
+    api.on(getIncomeVersusPayroll, (p) => ({
+      entityId: p.entityId, year: p.year, through: null, months: [], toDate: { month: String(p.year), ...zero }, contracts: [], years: [2019],
+    })).on(listClientProgress, () => []);
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    latest('b').resolve([run('r1')]);
+    await update(fixture);
+    expect(api.calls.find((c) => c.fn === getIncomeVersusPayroll)!.params).toEqual({ entityId: 'b', year: THIS_YEAR });
+    expect(el.querySelector(`section[aria-label="Contract income and payroll for ${THIS_YEAR}"]`)).not.toBeNull();
+    const year = el.querySelector<HTMLSelectElement>('[data-testid="payroll-year"]')!;
+    expect(Array.from(year.options).map((o) => o.value)).toEqual([String(THIS_YEAR), '2020', '2019']);
   });
 
   it('marks a pay run whose net pay does not add up', async () => {

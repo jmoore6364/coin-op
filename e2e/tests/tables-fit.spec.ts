@@ -124,6 +124,10 @@ test('the payroll tables fit the page at 1280 pixels, with rows and a delete bei
   const runs = page.getByRole('region', { name: 'Pay runs in 2023' });
   await expect(runs).toHaveAttribute('aria-busy', 'false');
   await expect(runs.getByTestId('payrun-row')).toHaveCount(2);
+  // The contract income view (#44) shows the same year's large payroll figures by month.
+  const income = page.getByRole('region', { name: 'Contract income and payroll for 2023' });
+  await expect(income).toHaveAttribute('aria-busy', 'false');
+  await expect(income.getByTestId('income-month-row')).toHaveCount(13);
   expect(await overflows(page)).toEqual([]);
   await runs.getByRole('button', { name: /^Delete pay run of Jun 15, 2023/ }).click();
   await expect(runs.getByRole('button', { name: 'Yes, delete' })).toBeVisible();

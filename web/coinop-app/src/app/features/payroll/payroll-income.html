@@ -1,0 +1,95 @@
+<section class="card mb-4" [attr.aria-label]="'Contract income and payroll for ' + year()" [attr.aria-busy]="loading()">
+  <h3 class="m-0 mb-1 text-base font-bold">{{ session.term('contractCoins') }} in {{ year() }}</h3>
+  <p class="m-0 mb-3 text-[13px] text-ink2" data-testid="income-intro">
+    Contract income is what {{ entity().name }} received on its client contracts (deposits matched in {{ session.label(worlds) }}).
+    Payroll cost is gross pay plus employer taxes and fees. Figures for {{ entity().name }} only@if (view()?.through; as t) {, through {{ formatDay(t) }}}.
+  </p>
+
+  @if (error(); as err) {
+    <p role="alert" class="pill pill-crit mb-3">{{ err }}</p>
+  }
+
+  <div class="flex flex-wrap gap-6 mb-3 text-[13px] text-ink2" aria-label="Year to date">
+    <span>Contract income <b class="font-pixel text-xs text-gold ml-1.5" data-testid="todate-income">{{ formatCents(view()?.toDate?.incomeCents ?? 0) }}</b></span>
+    <span title="Gross pay plus employer taxes and fees">Payroll cost <b class="font-pixel text-xs text-ink ml-1.5" data-testid="todate-cost">{{ formatCents(view()?.toDate?.payrollCostCents ?? 0) }}</b></span>
+    <span title="Contract income minus payroll cost">Left after payroll <b class="font-pixel text-xs text-ink ml-1.5" data-testid="todate-left">{{ formatCents(view()?.toDate?.leftCents ?? 0) }}</b></span>
+  </div>
+
+  <div class="overflow-x-auto mb-4">
+    <table class="w-full table-fixed border-collapse text-sm" aria-label="Contract income and payroll by month">
+      <thead>
+        <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Month</th>
+          <th class="w-20 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Payments</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Contract income</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Gross pay</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Employer taxes</th>
+          <th class="w-20 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Fees</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Payroll cost</th>
+          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Left after payroll</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (m of monthRows(); track m.month) {
+          <tr [class.font-bold]="m.total" data-testid="income-month-row">
+            <td class="px-2 py-2 border-b border-line" data-testid="income-month">{{ m.label }}</td>
+            <td class="px-2 py-2 border-b border-line text-right tabular-nums">{{ m.payments }}</td>
+            <td class="px-2 py-2 border-b border-line text-right tabular-nums" data-testid="income-month-income">{{ formatCents(m.incomeCents) }}</td>
+            <td class="px-2 py-2 border-b border-line text-right tabular-nums">{{ formatCents(m.grossCents) }}</td>
+            <td class="px-2 py-2 border-b border-line text-right tabular-nums">{{ formatCents(m.employerTaxesCents) }}</td>
+            <td class="px-2 py-2 border-b border-line text-right tabular-nums">{{ formatCents(m.feesCents) }}</td>
+            <td class="px-2 py-2 border-b border-line text-right tabular-nums" data-testid="income-month-cost">{{ formatCents(m.payrollCostCents) }}</td>
+            <td class="px-2 py-2 border-b border-line text-right tabular-nums" [class.text-pink]="m.leftCents < 0" data-testid="income-month-left">{{ formatCents(m.leftCents) }}</td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="8" class="px-2 py-3 text-ink3">@if (loading()) { Loading… } @else { Nothing to date in {{ year() }}. }</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <h4 class="m-0 mb-1 text-sm font-bold">Contract income by contract</h4>
+  <p class="m-0 mb-2 text-[12px] text-ink3" data-testid="share-note">
+    Payroll is one cost for {{ entity().name }}. The share column splits its payroll cost to date across the contracts in
+    proportion to their income, as an illustration only.
+  </p>
+  <div class="overflow-x-auto">
+    <table class="w-full table-fixed border-collapse text-sm" aria-label="Contract income by contract">
+      <thead>
+        <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
+          <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Contract</th>
+          <th class="w-20 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Payments</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Contract income</th>
+          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Share of payroll cost</th>
+          <th class="w-28 px-2 py-1.5 border-b-2 border-line font-semibold text-right">Left after share</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (c of contractRows(); track c.contractId) {
+          <tr data-testid="income-contract-row">
+            <td class="px-2 py-2 border-b border-line">
+              @if (c.name; as n) {
+                <span class="font-semibold break-words" data-testid="income-contract">{{ n.title }}</span>
+                <span class="block text-[11px] text-ink3 break-words" data-testid="income-client">{{ n.clientName }}</span>
+              } @else {
+                <span class="text-ink3" data-testid="income-contract">A contract no longer listed</span>
+              }
+            </td>
+            <td class="px-2 py-2 border-b border-line text-right tabular-nums" data-testid="income-contract-payments">{{ c.payments }}</td>
+            <td class="px-2 py-2 border-b border-line text-right tabular-nums" data-testid="income-contract-income">{{ formatCents(c.incomeCents) }}</td>
+            <td class="px-2 py-2 border-b border-line text-right tabular-nums" data-testid="income-contract-share">{{ formatCents(c.payrollShareCents) }}</td>
+            <td class="px-2 py-2 border-b border-line text-right tabular-nums" [class.text-pink]="c.leftAfterShareCents < 0" data-testid="income-contract-left">{{ formatCents(c.leftAfterShareCents) }}</td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="5" class="px-2 py-3 text-ink3">
+              @if (loading()) { Loading… } @else { No contract income received in {{ year() }} to date. Payments matched in {{ session.label(worlds) }} show here. }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>

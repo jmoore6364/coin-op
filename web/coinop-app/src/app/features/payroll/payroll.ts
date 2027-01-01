@@ -1,3 +1,4 @@
+import { ClientProgressResponse } from '../../api/models/client-progress-response';
 import { PayRunDetails } from '../../api/models/pay-run-details';
 import { PayRunResponse } from '../../api/models/pay-run-response';
 import { PayrollCsvMapping } from '../../api/models/payroll-csv-mapping';
@@ -177,4 +178,22 @@ export function describeImport(r: PayrollImportResult): string {
   if (r.duplicatesInFile > 0) parts.push(`${r.duplicatesInFile} repeated in the file`);
   if (r.unreadable > 0) parts.push(`${r.unreadable} unreadable`);
   return parts.join(', ') + '.';
+}
+
+/** A contract's name on the income view: its title and its client's name, from Worlds (Clients). */
+export interface ContractName {
+  title: string;
+  clientName: string;
+}
+
+/** Contract names by contract id, from Worlds' client progress (every signed contract of the player's clients). */
+export function contractNames(progress: readonly ClientProgressResponse[]): Map<string, ContractName> {
+  const names = new Map<string, ContractName>();
+  for (const c of progress) for (const k of c.contracts) names.set(k.contractId, { title: k.title, clientName: c.clientName });
+  return names;
+}
+
+/** The last row of the income view: "Year to date" while the year is still running, "Year 2031" for a whole past year. */
+export function toDateLabel(year: number, through: string | null): string {
+  return through === `${year}-12-31` ? `Year ${year}` : 'Year to date';
 }

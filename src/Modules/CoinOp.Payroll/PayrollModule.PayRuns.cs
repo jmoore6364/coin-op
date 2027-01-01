@@ -26,12 +26,14 @@ public sealed partial class PayrollModule
             .Index(x => x.EntityId)
             .UseOptimisticConcurrency(true);
         opts.Schema.For<PayrollImportSettings>().Identity(x => x.Id);
+        ConfigureIncomeStore(opts);
     }
 
     static partial void MapRoutes(RouteGroupBuilder group)
     {
         MapPayRunRoutes(group);
         MapImportRoutes(group);
+        MapIncomeRoutes(group);
     }
 
     private static void MapPayRunRoutes(RouteGroupBuilder group)

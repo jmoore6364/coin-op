@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using CoinOp.Api;
 using CoinOp.Api.Infrastructure;
+using CoinOp.Contracts.Clients;
 using CoinOp.Contracts.Documents;
 using CoinOp.Contracts.Intake;
 using CoinOp.Contracts.Ledger;
@@ -78,6 +79,10 @@ builder.UseWolverine(opts =>
     opts.PublishMessage<TransactionRecorded>().ToLocalQueue("client-deposits");
     opts.PublishMessage<TransactionMovedToEntity>().ToLocalQueue("client-deposits");
     opts.LocalQueue("client-deposits").Sequential();
+    // Contract payments received and unmatched in Worlds, which Payroll keeps its own copy of to set against payroll (#44).
+    opts.PublishMessage<PaymentReceived>().ToLocalQueue("payroll-income");
+    opts.PublishMessage<PaymentUnmatched>().ToLocalQueue("payroll-income");
+    opts.LocalQueue("payroll-income").Sequential();
 
     // The one extracted service: AI intake runs as its own process behind RabbitMQ.
     var rabbit = builder.Configuration.GetConnectionString("messaging")

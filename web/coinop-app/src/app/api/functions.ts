@@ -273,6 +273,8 @@ export type { GetPayrollStatus$Params as GetPayrollStatus$Params } from './fn/pa
 export { getPayrollStatus as getPayrollStatus } from './fn/payroll/get-payroll-status';
 export type { GetPayrollTotals$Params as GetPayrollTotals$Params } from './fn/payroll/get-payroll-totals';
 export { getPayrollTotals as getPayrollTotals } from './fn/payroll/get-payroll-totals';
+export type { GetIncomeVersusPayroll$Params as GetIncomeVersusPayroll$Params } from './fn/payroll/get-income-versus-payroll';
+export { getIncomeVersusPayroll as getIncomeVersusPayroll } from './fn/payroll/get-income-versus-payroll';
 export type { ListPayRuns$Params as ListPayRuns$Params } from './fn/payroll/list-pay-runs';
 export { listPayRuns as listPayRuns } from './fn/payroll/list-pay-runs';
 export type { CreatePayRun$Params as CreatePayRun$Params } from './fn/payroll/create-pay-run';
