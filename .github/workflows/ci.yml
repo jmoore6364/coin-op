@@ -60,6 +60,11 @@ jobs:
       - name: Build
         run: dotnet build CoinOp.slnx --no-restore --configuration Release
 
+      # The committed Wolverine handler code (#53) must match the handlers: docs/generated-code.md.
+      - name: Pre-generated Wolverine code is up to date
+        shell: pwsh
+        run: ./scripts/codegen.ps1 -Check
+
       # Integration tests start Postgres with Testcontainers; the runner has Docker.
       # The OpenAPI snapshot test fails here if the API changed without updating the snapshot.
       - name: Test

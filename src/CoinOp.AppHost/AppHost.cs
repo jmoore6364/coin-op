@@ -38,6 +38,10 @@ var api = builder.AddDotnetProject("api", "../CoinOp.Api/CoinOp.Api.csproj")
     .WithReference(documents).WaitFor(documents)
     .WithHttpHealthCheck("/health");
 
+// A preview loads the pre-generated Wolverine code (#53, docs/generated-code.md), as a deployment would: it fails to
+// start if that code is stale, so run scripts/codegen.ps1 after adding or changing a handler. Your own run generates it.
+if (preview) api.WithEnvironment("CoinOp__GeneratedCode", "Static");
+
 // COINOP_SAMPLE_DATA=1 (set by the Playwright tests) makes the API skip appsettings.Local.json, so
 // tests, screenshots and traces show the committed sample data, never the owner's real names.
 if (builder.Configuration["COINOP_SAMPLE_DATA"] == "1")
@@ -54,6 +58,7 @@ if (builder.Configuration["COINOP_SAMPLE_DATA"] == "1")
 var intake = builder.AddDotnetProject("intake", "../CoinOp.Intake.Worker/CoinOp.Intake.Worker.csproj")
     .WithReference(messaging).WaitFor(messaging)
     .WithReference(api);
+if (preview) intake.WithEnvironment("CoinOp__GeneratedCode", "Static");
 // Previews and the Playwright tests read with made-up figures: never a call to the Claude API.
 if (builder.Configuration["COINOP_SAMPLE_DATA"] == "1")
 {

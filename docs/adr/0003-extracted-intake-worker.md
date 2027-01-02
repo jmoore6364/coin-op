@@ -10,4 +10,6 @@ that may pass (the Claude API busy or not reached) is retried with a cooldown, t
 and answered as not read (#52, docs/document-intake.md).
 
 Production note: Wolverine 7 expects pre-generated handler code outside Development
-(`dotnet run -- codegen write`). Add that to the build before the first deployment.
+(`dotnet run -- codegen write`). Both hosts now commit that code and load it statically outside
+Development and in previews (#53): run `scripts/codegen.ps1` after adding or changing a handler
+(docs/generated-code.md).

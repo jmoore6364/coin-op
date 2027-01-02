@@ -76,6 +76,12 @@ UPDATE_OPENAPI_SNAPSHOT=1 dotnet test --project tests/CoinOp.Api.IntegrationTest
 cd web/coinop-app && npm run api
 ```
 
+## Changing a message handler
+
+The Wolverine handler code of the API and the intake worker is pre-generated and committed. After adding, removing or
+changing a handler, run `./scripts/codegen.ps1` and commit the files under `Internal/Generated`; a test, CI and the
+preview fail when it is stale. See [docs/generated-code.md](docs/generated-code.md).
+
 ## Decisions
 
 See `docs/adr`.

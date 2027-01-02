@@ -9,6 +9,8 @@ using CoinOp.SharedKernel.Files;
 using CoinOp.SharedKernel.Modules;
 using CoinOp.SharedKernel.Persistence;
 using CoinOp.SharedKernel.Tenancy;
+using JasperFx;
+using JasperFx.CodeGeneration;
 using JasperFx.Resources;
 using Microsoft.AspNetCore.DataProtection;
 using Marten;
@@ -55,6 +57,21 @@ foreach (var module in modules)
 }
 
 builder.Services.AddResourceSetupOnStartup();
+
+// Wolverine handler code is pre-generated into Internal/Generated (#53, docs/generated-code.md) and
+// loaded from this assembly outside Development, so a deployed API never compiles code at start-up. Development and the
+// tests generate it at run time. CoinOp:GeneratedCode (Dynamic, Auto or Static) overrides that; previews use Static.
+builder.Services.CritterStackDefaults(x =>
+{
+    x.Production.GeneratedCodeMode = TypeLoadMode.Static;
+    x.Production.AssertAllPreGeneratedTypesExist = true;
+    x.Production.SourceCodeWritingEnabled = false;
+    if (Enum.TryParse<TypeLoadMode>(builder.Configuration["CoinOp:GeneratedCode"], ignoreCase: true, out var mode))
+    {
+        x.Development.GeneratedCodeMode = x.Production.GeneratedCodeMode = mode;
+        x.Development.AssertAllPreGeneratedTypesExist = x.Production.AssertAllPreGeneratedTypesExist = mode == TypeLoadMode.Static;
+    }
+});
 
 builder.UseWolverine(opts =>
 {
@@ -129,7 +146,11 @@ foreach (var module in modules)
     module.MapEndpoints(app);
 }
 
+// `dotnet run -- codegen write` (scripts/codegen.ps1) writes the generated code. Without a command (only options, such as the
+// --environment the test host passes) the API just runs, as before.
+if (args is [var command, ..] && !command.StartsWith('-')) return await app.RunJasperFxCommands(args);
 app.Run();
+return 0;
 
 /// <summary>Exposed for WebApplicationFactory in integration tests.</summary>
 public partial class Program;

@@ -6,6 +6,8 @@ using CoinOp.Intake.Worker;
 using CoinOp.Intake.Worker.Documents;
 using CoinOp.Intake.Worker.Receipts;
 using CoinOp.Intake.Worker.Statements;
+using JasperFx;
+using JasperFx.CodeGeneration;
 using Wolverine;
 using Wolverine.RabbitMQ;
 
@@ -65,6 +67,20 @@ else
 // Retries (#52): a failure that may pass is tried again with these cooldowns, then dead-lettered and answered as not read.
 var retryOptions = builder.Configuration.GetSection(IntakeRetryOptions.Section).Get<IntakeRetryOptions>() ?? new();
 
+// Handler code is pre-generated into Internal/Generated (#53, docs/generated-code.md), as in the API: loaded from this
+// assembly outside Development, generated at run time in Development. CoinOp:GeneratedCode overrides that; previews use Static.
+builder.Services.CritterStackDefaults(x =>
+{
+    x.Production.GeneratedCodeMode = TypeLoadMode.Static;
+    x.Production.AssertAllPreGeneratedTypesExist = true;
+    x.Production.SourceCodeWritingEnabled = false;
+    if (Enum.TryParse<TypeLoadMode>(builder.Configuration["CoinOp:GeneratedCode"], ignoreCase: true, out var mode))
+    {
+        x.Development.GeneratedCodeMode = x.Production.GeneratedCodeMode = mode;
+        x.Development.AssertAllPreGeneratedTypesExist = x.Production.AssertAllPreGeneratedTypesExist = mode == TypeLoadMode.Static;
+    }
+});
+
 builder.UseWolverine(opts =>
 {
     IntakeFailurePolicies.Apply(opts, retryOptions);
@@ -82,4 +98,8 @@ builder.UseWolverine(opts =>
     opts.PublishMessage<StatementPdfRead>().ToRabbitQueue(IntakeQueues.Results);
 });
 
-builder.Build().Run();
+// `dotnet run -- codegen write` (scripts/codegen.ps1) writes the generated code. Without a command the worker just runs.
+var worker = builder.Build();
+if (args is [var command, ..] && !command.StartsWith('-')) return await worker.RunJasperFxCommands(args);
+worker.Run();
+return 0;
