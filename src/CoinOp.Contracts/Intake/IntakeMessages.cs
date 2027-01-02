@@ -57,8 +57,19 @@ public sealed record SuggestedDeadline(string Title, DateOnly DueOn, string Reas
 /// <summary>The one rule for masking field values (#48), on both sides of the queue.</summary>
 public static class IntakeFields
 {
-    /// <summary>A field whose name ends in "Cents" is an amount: a whole number of cents, not an identifier.</summary>
-    public static bool IsAmount(string name) => name.EndsWith("Cents", StringComparison.Ordinal);
+    /// <summary>
+    /// The amount fields the worker reads (a whole number of cents, not an identifier). Only these keep a plain number as it
+    /// is: any other name, even one ending in "Cents", is masked like text (#49), so a worker bug cannot store a whole number
+    /// under a made-up amount name. The worker's tests check every cents field it reads is listed here.
+    /// </summary>
+    public static readonly IReadOnlySet<string> AmountNames =
+        new HashSet<string>(["amountCents", "hourlyRateCents", "totalCents"], StringComparer.Ordinal);
+
+    /// <summary>The most digits a plain amount may have: ten, as the worker allows at most ten million dollars.</summary>
+    public const int MaxAmountDigits = 10;
+
+    /// <summary>A field that holds an amount: a whole number of cents, not an identifier.</summary>
+    public static bool IsAmount(string name) => AmountNames.Contains(name);
 
     /// <summary>
     /// The value as it may be stored and shown: an amount field that is a plain non-negative whole number stays as it is (a
@@ -66,7 +77,7 @@ public static class IntakeFields
     /// last four digits of any number survive.
     /// </summary>
     public static string MaskValue(string name, string value) =>
-        IsAmount(name) && value.Length <= 12 && value.All(char.IsAsciiDigit) && value.Length > 0
+        IsAmount(name) && value.Length is > 0 and <= MaxAmountDigits && value.All(char.IsAsciiDigit)
             ? value
             : AccountNumbers.Mask(value)!;
 }

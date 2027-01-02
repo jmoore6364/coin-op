@@ -42,6 +42,7 @@ import {
   ID_NUMBER_IN_HOLDER,
   ID_NUMBER_IN_TITLE,
   INTAKE_LABEL,
+  INTAKE_MASKED_NOTE,
   intakeFieldLabel,
   intakeKindLabel,
   intakePill,
@@ -108,6 +109,7 @@ export class InventoryPage {
   protected readonly intakeFieldLabel = intakeFieldLabel;
   protected readonly formatIntakeValue = formatIntakeValue;
   protected readonly confidenceLabel = confidenceLabel;
+  protected readonly maskedNote = INTAKE_MASKED_NOTE;
 
   protected readonly documents = signal<VaultDocumentResponse[]>([]);
   /** True until the player's first list arrives, so the count is never read from an empty list. */

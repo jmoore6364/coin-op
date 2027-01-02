@@ -5,7 +5,8 @@ import { startInArcadeMode } from './arcade-mode';
 // read link. In the e2e AppHost the worker uses its sample document reader (made-up fields, never a call to the Claude API),
 // which takes the kind from the file name: the status goes from "Waiting to be read" to "Read - needs review" on its own, and
 // "What was read" shows the fields and suggested deadlines. A file that looks like a personal ID keeps nothing read, and
-// personal IDs are never sent. Made-up files only.
+// personal IDs are never sent. Long numbers read (an SSN, an account number) keep only their last four digits (#49).
+// Made-up files and numbers only.
 
 const PDF = Buffer.from('%PDF-1.4\n% Sample W-9 for Acme LLC\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n', 'ascii');
 
@@ -20,11 +21,11 @@ async function switchPlayer(page: Page, name: string): Promise<void> {
 
 startInArcadeMode();
 
-async function upload(page: Page, type: string, title: string, fileName: string): Promise<void> {
+async function upload(page: Page, type: string, title: string, fileName: string, buffer: Buffer = PDF): Promise<void> {
   const form = page.getByRole('form', { name: 'Upload a document' });
   await form.getByLabel('Type').selectOption({ label: type });
   await form.getByLabel('Title').fill(title);
-  await form.getByLabel('Choose a document file').setInputFiles({ name: fileName, mimeType: 'application/pdf', buffer: PDF });
+  await form.getByLabel('Choose a document file').setInputFiles({ name: fileName, mimeType: 'application/pdf', buffer });
   const uploaded = page.waitForResponse((r) => /\/api\/documents\/vault\?/.test(r.url()) && r.request().method() === 'POST');
   await form.getByRole('button', { name: 'UPLOAD' }).click();
   // Sent to the worker as it was saved.
@@ -138,4 +139,40 @@ test('a personal ID is never sent to be read', async ({ page }) => {
   const row = list.getByRole('row', { name: title, exact: true });
   await expect(row.getByTestId('vault-intake')).toHaveText('Skipped (personal ID)');
   await expect(row.getByRole('button', { name: `Read ${title} again` })).toHaveCount(0);
+});
+
+test('an SSN or account number read from a document shows only its last four digits', async ({ page }) => {
+  test.setTimeout(90_000);
+  const title = `Sample letter ${tag()}`;
+  // The sample reader takes an Other document's title from this line, as if it had read it from the page. Made-up numbers:
+  // 000 is never the first group of an SSN.
+  const letter = Buffer.from(
+    '%PDF-1.4\n% COINOP-TITLE: Sample letter SSN 000-45-6789 acct 0001234567\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n' +
+      '2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n',
+    'ascii',
+  );
+  await page.goto('/inventory');
+  await switchPlayer(page, 'Acme LLC');
+  const list = page.getByRole('region', { name: 'Documents' });
+  await expect(list).toHaveAttribute('aria-busy', 'false');
+  await upload(page, 'Other', title, 'sample-letter.pdf', letter);
+
+  const row = list.getByRole('row', { name: title, exact: true });
+  await expect(row.getByTestId('vault-intake')).toHaveText('Read - needs review', { timeout: 30_000 });
+  await row.getByRole('button', { name: `What was read from ${title}` }).click();
+  const reading = list.getByRole('region', { name: `What was read from ${title}` });
+  await expect(reading.getByTestId('vault-read-value').first()).toHaveText('Sample letter SSN •••-••-6789 acct ••••••4567');
+  await expect(reading.getByTestId('vault-read-masked')).toContainText('keep only their last four digits');
+  // The whole numbers are nowhere on the page, nor in what the API sent.
+  await expect(page.locator('body')).not.toContainText('000-45-6789');
+  await expect(page.locator('body')).not.toContainText('0001234567');
+
+  const me = await (await page.request.get('/api/me')).json();
+  const acme = me.entities.find((e: { name: string }) => e.name === 'Acme LLC');
+  const listed = await page.request.get(`/api/documents/vault?entityId=${acme.id}`);
+  expect(listed.ok()).toBe(true);
+  const body = await listed.text();
+  expect(body).not.toContain('000-45-6789');
+  expect(body).not.toContain('0001234567');
+  expect(body).toContain('Sample letter SSN •••-••-6789 acct ••••••4567');
 });

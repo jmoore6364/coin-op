@@ -29,6 +29,7 @@ import {
   intakeFieldLabel,
   intakeKindLabel,
   INTAKE_LABEL,
+  INTAKE_MASKED_NOTE,
   intakePill,
   expiryCounts,
   expiryLabel,
@@ -1080,6 +1081,8 @@ describe('InventoryPage what was read (#48)', () => {
     ]);
     expect(panel.querySelector('[data-testid="vault-read-deadline"]')?.textContent).toContain('Contract ends: Sample contract');
     expect(panel.textContent).toContain('90% sure');
+    // Long numbers are masked before they are stored (#49): the panel says so.
+    expect(panel.querySelector('[data-testid="vault-read-masked"]')?.textContent?.trim()).toBe(INTAKE_MASKED_NOTE);
 
     toggle.click();
     fixture.detectChanges();

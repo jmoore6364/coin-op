@@ -330,6 +330,13 @@ export function formatIntakeValue(name: string, value: string): string {
   return CHOICE_LABEL[value] ?? value;
 }
 
+/**
+ * Under what was read (#49): numbers such as an SSN, a tax ID, an ID number or an account, routing or card number are
+ * masked before anything is stored, so only their last four digits show.
+ */
+export const INTAKE_MASKED_NOTE =
+  'Long numbers such as SSNs, tax IDs, ID numbers and account, routing or card numbers keep only their last four digits (shown as ••••).';
+
 /** How sure the worker was, as a whole percent. */
 export function confidenceLabel(confidence: number): string {
   return `${Math.round(Math.min(1, Math.max(0, confidence)) * 100)}% sure`;

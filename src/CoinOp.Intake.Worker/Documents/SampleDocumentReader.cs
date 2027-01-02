@@ -9,12 +9,14 @@ namespace CoinOp.Intake.Worker.Documents;
 /// For previews and the Playwright tests (CoinOp:DocumentIntake:Reader = Sample): made-up fields, never a call to any outside
 /// service. The kind comes from the file name ("contract", "w9", "coi", "invoice", "receipt", "statement", "passport" ...),
 /// else from a marker line in the file ("COINOP-KIND: Contract"), else from the type it was filed as, else Other. A name
-/// containing "unreadable" reads nothing, to show that path too. Dates are counted from today, so they always lie ahead.
-/// The answer goes through the same checks as the real reader's.
+/// containing "unreadable" reads nothing, to show that path too. A line "COINOP-TITLE: ..." gives an Other document's title,
+/// as if it were read from the page (the e2e tests use it to show that numbers read are masked, #49). Dates are counted from
+/// today, so they always lie ahead. The answer goes through the same checks and masking as the real reader's.
 /// </summary>
 public sealed class SampleDocumentReader(TimeProvider clock) : IDocumentReader
 {
     public const string Marker = "COINOP-KIND:";
+    public const string TitleMarker = "COINOP-TITLE:";
 
     private static readonly char[] NonWord = [.. " -_.,()[]".ToCharArray()];
 
@@ -41,7 +43,7 @@ public sealed class SampleDocumentReader(TimeProvider clock) : IDocumentReader
 
         var today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
         var kind = KindOf(file, request.DeclaredType);
-        return Task.FromResult(Check(Sample(kind, today), today));
+        return Task.FromResult(Check(Sample(kind, today, TitleOf(file)), today));
     }
 
     /// <summary>The kind the sample reader gives a file.</summary>
@@ -75,7 +77,17 @@ public sealed class SampleDocumentReader(TimeProvider clock) : IDocumentReader
         };
     }
 
-    private static DocumentExtraction Sample(string kind, DateOnly today)
+    /// <summary>The text of a "COINOP-TITLE:" line in the file, or null. Not masked here: the checks mask it like any value read.</summary>
+    public static string? TitleOf(DocumentFile file)
+    {
+        var text = Encoding.ASCII.GetString(file.Content, 0, Math.Min(file.Content.Length, 4096));
+        var at = text.IndexOf(TitleMarker, StringComparison.OrdinalIgnoreCase);
+        if (at < 0) return null;
+        var line = new string(text[(at + TitleMarker.Length)..].TakeWhile(c => c is not ('\r' or '\n')).ToArray()).Trim();
+        return line.Length == 0 ? null : line;
+    }
+
+    private static DocumentExtraction Sample(string kind, DateOnly today, string? title = null)
     {
         static string D(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         static RawField F(string name, string value, double confidence = 0.9) => new(name, value, confidence);
@@ -129,7 +141,7 @@ public sealed class SampleDocumentReader(TimeProvider clock) : IDocumentReader
                 F(Names.TotalCents, "1250"),
                 F(Names.Currency, "USD"),
             ],
-            IntakeDocumentKinds.Other => [F(Names.Title, "Sample document", 0.6), F(Names.DocumentDate, D(today), 0.6)],
+            IntakeDocumentKinds.Other => [F(Names.Title, title ?? "Sample document", 0.6), F(Names.DocumentDate, D(today), 0.6)],
             _ => [],
         };
         var note = kind == IntakeDocumentKinds.BankStatement ? ClaudeDocumentReader.StatementNote : null;

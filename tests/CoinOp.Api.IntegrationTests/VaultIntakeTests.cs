@@ -264,6 +264,36 @@ public sealed class VaultIntakeTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task An_ssn_or_account_number_a_worker_let_through_is_stored_masked()
+    {
+        // #49: the API masks again before it stores anything read, so a worker bug cannot store a whole number. Made-up numbers.
+        var (document, tracked) = await Upload(Business, Sample("OTHER"), "Other");
+        var request = tracked.Sent.SingleMessage<IntakeRequested>();
+
+        await Complete(new IntakeCompleted(request.RequestId, request.TenantId, request.EntityId, request.DocumentId, IntakeDocumentKinds.Other,
+            [new ExtractedField("title", "Letter for SSN 000-45-6789", 0.9), new ExtractedField("renewalTerms", "Pay to account 000 1234 5678 90, routing 011000015", 0.9),
+             new ExtractedField("ssnCents", "000456789", 0.9), new ExtractedField("totalCents", "000 45 6789", 0.9),
+             new ExtractedField("invoiceNumber", "INV-2027-0042", 0.9), new ExtractedField("amountCents", "125000", 0.9)],
+            [new SuggestedDeadline("Card 4111 - 1111 - 1111 - 1111 expires", new DateOnly(2027, 12, 31), "Tax ID 00-1234567 on file")],
+            DateTimeOffset.UtcNow, IntakeOutcomes.Read, "License A0B1C2D3E4 seen", 0.9));
+
+        var read = await Get(document.Id);
+        read.IntakeStatus.ShouldBe(VaultIntakeStatus.NeedsReview);
+        read.IntakeFields.Select(f => (f.Name, f.Value)).ShouldBe([
+            ("title", "Letter for SSN •••-••-6789"),
+            ("renewalTerms", "Pay to account ••• •••• ••78 90, routing •••••0015"),
+            ("ssnCents", "•••••6789"),
+            ("totalCents", "••• •• 6789"),
+            // Ordinary numbers are kept: an invoice number and a plain amount of cents.
+            ("invoiceNumber", "INV-2027-0042"),
+            ("amountCents", "125000"),
+        ]);
+        read.IntakeDeadlines.ShouldHaveSingleItem().ShouldBe(
+            new VaultSuggestedDeadline("Card •••• - •••• - •••• - 1111 expires", new DateOnly(2027, 12, 31), "Tax ID ••-•••4567 on file"));
+        read.IntakeNote.ShouldBe("License A•B1C2D3E4 seen");
+    }
+
+    [Fact]
     public async Task A_document_that_looks_like_a_personal_id_keeps_nothing_read()
     {
         var (document, tracked) = await Upload(Personal, Sample("SCAN"), "Other");

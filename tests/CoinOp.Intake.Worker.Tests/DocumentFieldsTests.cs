@@ -275,6 +275,20 @@ public sealed class DocumentFieldsTests
     }
 
     [Fact]
+    public async Task A_title_the_sample_reader_reads_from_the_file_is_masked_like_any_value_read()
+    {
+        // Made up: 000 is never an SSN's first group.
+        var file = new DocumentFile("letter.pdf", "application/pdf",
+            Encoding.ASCII.GetBytes("%PDF-1.7\n% COINOP-TITLE: Sample letter SSN 000-45-6789 acct 0001234567\n%%EOF"));
+
+        var reading = await new SampleDocumentReader(new FixedClock()).ReadAsync(file, Request("Other"), TestContext.Current.CancellationToken);
+
+        reading.DocumentKind.ShouldBe(IntakeDocumentKinds.Other);
+        Value(reading, Names.Title).ShouldBe("Sample letter SSN •••-••-6789 acct ••••••4567");
+        DocumentReadings.ToMessage(Request("Other"), reading, Now).Fields.First().Value.ShouldBe("Sample letter SSN •••-••-6789 acct ••••••4567");
+    }
+
+    [Fact]
     public void The_schema_serialises_to_json_the_api_takes()
     {
         // Structured outputs need every object closed and every property required.

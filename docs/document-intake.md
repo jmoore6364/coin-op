@@ -1,4 +1,4 @@
-# Reading Inventory documents (Phase 4, #47, #48)
+# Reading Inventory documents (Phase 4, #47, #48, #49)
 
 Every document uploaded to Inventory, except a personal ID, is sent to the intake worker (`src/CoinOp.Intake.Worker`)
 to be read. The worker has no database: it gets the file through a short-lived read link.
@@ -67,9 +67,23 @@ Levels yet, and nothing is filed until the review queue (later in Phase 4).
 - The model is told never to write out an SSN, EIN or other tax ID, an ID number, or an account, routing or card
   number; a W-9's tax ID is asked for as its last four digits only, and only those are kept.
 - Every text value, title and note is masked with `AccountNumbers.Mask` in the worker and again in the API before
-  it is stored: only the last four digits of any number survive. The one exception is an amount field (a name
-  ending in `Cents`) holding a plain whole number, which is a number of cents, not an identifier
-  (`IntakeFields.MaskValue`).
+  it is stored: only the last four digits of any number survive. The one exception is one of the amount fields the
+  worker reads (`amountCents`, `hourlyRateCents`, `totalCents`: `IntakeFields.AmountNames`) holding a plain whole
+  number of at most ten digits, which is a number of cents, not an identifier (`IntakeFields.MaskValue`). Any other
+  name, even one ending in `Cents`, is masked like text, so a worker bug cannot store a whole number.
+- How numbers are found (#49), in `src/CoinOp.Contracts/Documents/AccountNumbers.cs`:
+  - digits joined by single spaces, dashes (also en and em dashes), dots, slashes or underscores, by two or three
+    spaces or line breaks, or by a dash with spaces around it are one number: `000-45-6789`, `000 45 6789`,
+    `000 - 45 - 6789`, `00-1234567`, `4111  1111  1111  1111` and `0001234567` all keep only their last four digits;
+  - after a label (SSN, social security, EIN, TIN, ITIN, tax ID, account, acct, routing, ABA, card, license, DL,
+    passport, ID), the number that follows keeps only its last four digits even with letters mixed in
+    (`License A0B1C2D3E4` becomes `License A•B1C2D3E4`);
+  - what is left alone: dates (`2027-02-01`, `12/25/2026`), amounts (`1,250.00`, `1234.56`, `Item 1234 56.78`), short
+    numbers of four digits or fewer (`Net 30`, `INV-1042`), and in documents and receipts a reference written letters,
+    a year and up to four digits (`INV-2027-0042`; at most eight digits, fewer than any SSN, tax ID, routing or card
+    number, and never after a label). The ledger's folded style still masks that last shape, so stored statement
+    descriptions and payment matching read as before.
+- **What was read** says so under the fields: long numbers keep only their last four digits, shown as `••••`.
 - Logs carry ids, the outcome and counts only, never what a document says or its file name.
 
 ### What is sent to the Claude API
@@ -100,7 +114,8 @@ key). Fill in the details by hand." Previews and the Playwright tests (`COINOP_S
 reader**: made-up fields, never a call to any outside service. It takes the kind from the file name
 (`contract`, `agreement`, `w9`, `coi`, `insurance`, `invoice`, `receipt`, `statement`, `passport`, `drivers`),
 else from a line `COINOP-KIND: <kind>` in the file, else from the type it was filed as; a name containing
-`unreadable` reads nothing. Tests never call the Claude API.
+`unreadable` reads nothing. A line `COINOP-TITLE: <text>` gives an Other document's title as if it were read from the
+page, and is masked like any value read (the e2e tests use it with made-up numbers). Tests never call the Claude API.
 
 ## Personal IDs
 
