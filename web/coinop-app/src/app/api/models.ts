@@ -146,6 +146,7 @@ export type { VaultAuditEntryResponse } from './models/vault-audit-entry-respons
 export type { VaultDocumentResponse } from './models/vault-document-response';
 export type { VaultDocumentType } from './models/vault-document-type';
 export type { VaultExpiryState } from './models/vault-expiry-state';
+export type { VaultIntakeStatus } from './models/vault-intake-status';
 export type { VaultPacketCheckResponse } from './models/vault-packet-check-response';
 export type { VaultPacketItemResponse } from './models/vault-packet-item-response';
 export type { VaultPacketItemStatus } from './models/vault-packet-item-status';

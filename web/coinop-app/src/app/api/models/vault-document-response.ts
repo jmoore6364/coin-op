@@ -3,6 +3,7 @@
 
 import { VaultDocumentType } from '../models/vault-document-type';
 import { VaultExpiryState } from '../models/vault-expiry-state';
+import { VaultIntakeStatus } from '../models/vault-intake-status';
 import { VaultVersionResponse } from '../models/vault-version-response';
 export interface VaultDocumentResponse {
   contentType: string;
@@ -15,6 +16,8 @@ export interface VaultDocumentResponse {
   fileUrl: string;
   holderLabel: (string | null);
   id: string;
+  intakeNote: (string | null);
+  intakeStatus: (null | VaultIntakeStatus);
   isIdDocument: boolean;
   length: number;
   powerUpPosition: (number | null);

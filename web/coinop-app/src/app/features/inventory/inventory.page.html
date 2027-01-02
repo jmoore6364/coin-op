@@ -147,7 +147,7 @@
       <thead>
         <tr class="text-left text-[11px] tracking-wider uppercase text-ink2">
           <th class="px-2 py-1.5 border-b-2 border-line font-semibold">Title</th>
-          <th class="w-32 px-2 py-1.5 border-b-2 border-line font-semibold">Type</th>
+          <th class="w-44 px-2 py-1.5 border-b-2 border-line font-semibold">Type</th>
           <th class="w-36 px-2 py-1.5 border-b-2 border-line font-semibold">Expires</th>
           <th class="w-40 px-2 py-1.5 border-b-2 border-line font-semibold">Current version</th>
           <th class="w-72 px-2 py-1.5 border-b-2 border-line font-semibold"><span class="sr-only">Actions</span></th>
@@ -168,7 +168,17 @@
                 <span class="block text-[12px] text-ink3 font-normal truncate" data-testid="vault-holder">Holder: {{ d.holderLabel }}</span>
               }
             </td>
-            <td class="px-2 py-2.5 border-b border-line truncate" data-testid="vault-type">{{ typeLabel[d.type] }}</td>
+            <td class="px-2 py-2.5 border-b border-line min-w-0">
+              <span class="block truncate" data-testid="vault-type">{{ typeLabel[d.type] }}</span>
+              @if (d.intakeStatus; as status) {
+                <span class="pill block w-fit max-w-full truncate mt-1" [class]="intakePill(status)" [title]="d.intakeNote ?? intakeLabel[status]" data-testid="vault-intake">
+                  {{ intakeLabel[status] }}
+                </span>
+                @if (d.intakeNote && status !== 'Waiting') {
+                  <span class="block text-[12px] text-ink3 truncate mt-0.5" [title]="d.intakeNote" data-testid="vault-intake-note">{{ d.intakeNote }}</span>
+                }
+              }
+            </td>
             <td class="px-2 py-2.5 border-b border-line whitespace-nowrap" data-testid="vault-expiry">
               @if (d.expiresOn) {
                 <span class="tabular-nums">{{ formatDay(d.expiresOn) }}</span>
@@ -193,6 +203,9 @@
                 <a class="btn" [href]="d.fileUrl" download [attr.aria-label]="'Download ' + d.title">Download</a>
                 <button type="button" class="btn" (click)="startVersion(d)" [attr.aria-label]="'Upload a new version of ' + d.title">New version</button>
                 <button type="button" class="btn" (click)="startExpiry(d)" [attr.aria-label]="'Change the expiry date of ' + d.title">Expiry</button>
+                @if (canReadAgain(d)) {
+                  <button type="button" class="btn" [disabled]="busy()" (click)="readAgain(d)" [attr.aria-label]="'Read ' + d.title + ' again'">Read again</button>
+                }
                 @if (d.versions.length > 1) {
                   <button
                     type="button"

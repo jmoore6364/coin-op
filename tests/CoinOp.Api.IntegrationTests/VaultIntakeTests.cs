@@ -1,0 +1,246 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using CoinOp.Contracts.Intake;
+using CoinOp.Documents;
+using Microsoft.Extensions.DependencyInjection;
+using Wolverine;
+using Wolverine.Tracking;
+
+namespace CoinOp.Api.IntegrationTests;
+
+// AI intake of Inventory documents (#47). The worker is not running here: tests play its part by fetching through the read
+// link and sending IntakeCompleted back. Never calls the Claude API. Made-up files only.
+[Collection(ApiCollection.Name)]
+public sealed class VaultIntakeTests(ApiFactory factory)
+{
+    private static readonly Guid Business = Guid.Parse("0b9f6a52-3c1d-4b8e-9a51-0c0f1e7d2a01");
+    private static readonly Guid Personal = Guid.Parse("0b9f6a52-3c1d-4b8e-9a51-0c0f1e7d2a02");
+    private CancellationToken Ct => TestContext.Current.CancellationToken;
+    private readonly HttpClient _client = factory.CreateClient();
+
+    private static byte[] Sample(string marker) => Encoding.ASCII.GetBytes($"%PDF-1.7\n% SAMPLE {marker} for Acme LLC\n%%EOF\n");
+
+    private static MultipartFormDataContent Form(byte[] bytes, string? type, string fileName = "sample.pdf")
+    {
+        var form = new MultipartFormDataContent();
+        if (type is not null) form.Add(new StringContent(type), "type");
+        var file = new ByteArrayContent(bytes);
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        file.Headers.ContentDisposition = new ContentDispositionHeaderValue("form-data") { Name = "\"file\"", FileNameStar = fileName };
+        form.Add(file);
+        return form;
+    }
+
+    /// <summary>Runs <paramref name="action"/> and returns what it sent, once every message has been handled.</summary>
+    private Task<ITrackedSession> Tracked(Func<Task> action) =>
+        factory.Host.TrackActivity().Timeout(TimeSpan.FromSeconds(30)).ExecuteAndWaitAsync((IMessageContext _) => action());
+
+    private async Task<(VaultDocumentResponse Document, ITrackedSession Tracked)> Upload(Guid entity, byte[] bytes, string type = "W9")
+    {
+        VaultDocumentResponse document = null!;
+        var tracked = await Tracked(async () =>
+        {
+            var response = await _client.PostAsync($"/api/documents/vault?entityId={entity}", Form(bytes, type), Ct);
+            response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync(Ct));
+            document = (await response.Content.ReadFromJsonAsync<VaultDocumentResponse>(Ct))!;
+        });
+        return (document, tracked);
+    }
+
+    private async Task<VaultDocumentResponse> Get(Guid id, Guid entity = default)
+    {
+        var list = await _client.GetFromJsonAsync<List<VaultDocumentResponse>>($"/api/documents/vault?entityId={(entity == default ? Business : entity)}", Ct);
+        return list!.Single(d => d.Id == id);
+    }
+
+    private static IntakeCompleted Answer(IntakeRequested request, string outcome, string? note = null, int fields = 0) =>
+        new(request.RequestId, request.TenantId, request.EntityId, request.DocumentId, fields > 0 ? "W9" : IntakeDocumentKinds.Unknown,
+            Enumerable.Range(0, fields).Select(i => new ExtractedField($"field{i}", "Sample", 0.9)).ToList(), [], DateTimeOffset.UtcNow, outcome, note);
+
+    private Task<ITrackedSession> Complete(IntakeCompleted answer) =>
+        factory.Host.TrackActivity().Timeout(TimeSpan.FromSeconds(30)).InvokeMessageAndWaitAsync(answer);
+
+    private async Task<(HttpResponseMessage Response, ITrackedSession Tracked)> ReadAgain(Guid id, Guid entity)
+    {
+        HttpResponseMessage response = null!;
+        var tracked = await Tracked(async () => response = await _client.PostAsync($"/api/documents/vault/{id}/read-again?entityId={entity}", null, Ct));
+        return (response, tracked);
+    }
+
+    [Fact]
+    public async Task An_upload_sends_IntakeRequested_with_a_link_that_serves_the_decrypted_file()
+    {
+        var bytes = Sample("W-9 FORM");
+        var (document, tracked) = await Upload(Business, bytes);
+
+        document.IntakeStatus.ShouldBe(VaultIntakeStatus.Waiting);
+        var request = tracked.Sent.SingleMessage<IntakeRequested>();
+        request.DocumentId.ShouldBe(document.Id);
+        request.EntityId.ShouldBe(Business);
+        request.TenantId.ShouldBe("local");
+        request.DeclaredType.ShouldBe("W9");
+        request.ContentType.ShouldBe("application/pdf");
+        request.ReadLink.ShouldNotBeNull().ShouldStartWith($"/api/documents/vault/{document.Id}/read-file?token=");
+        request.ReadLinkExpiresAt.ShouldNotBeNull().ShouldBeInRange(DateTimeOffset.UtcNow.AddMinutes(55), DateTimeOffset.UtcNow.AddMinutes(61));
+
+        // No sign-in needed: the token is the permission. What comes out is the file itself, not the stored ciphertext.
+        var response = await factory.CreateClient().GetAsync(request.ReadLink, Ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.ShouldBe("application/pdf");
+        response.Headers.GetValues("X-Content-Type-Options").ShouldBe(["nosniff"]);
+        (await response.Content.ReadAsByteArrayAsync(Ct)).ShouldBe(bytes);
+    }
+
+    [Fact]
+    public async Task The_answer_moves_the_status_on_and_the_note_is_masked()
+    {
+        var (document, tracked) = await Upload(Business, Sample("CONTRACT"), "Contract");
+        var request = tracked.Sent.SingleMessage<IntakeRequested>();
+
+        await Complete(Answer(request, IntakeOutcomes.NotRead, "Could not read page 4111111111111111"));
+
+        var read = await Get(document.Id);
+        read.IntakeStatus.ShouldBe(VaultIntakeStatus.CouldNotRead);
+        read.IntakeNote.ShouldBe("Could not read page ••••••••••••1111");
+
+        // A repeated or late answer to the same request changes nothing.
+        await Complete(Answer(request, IntakeOutcomes.Read, fields: 2));
+        (await Get(document.Id)).IntakeStatus.ShouldBe(VaultIntakeStatus.CouldNotRead);
+
+        // It stays out of the intake worker test's results on Home, which would otherwise fill up with documents.
+        var results = await _client.GetFromJsonAsync<List<IntakeResultResponse>>("/api/documents/intake-results", Ct);
+        results!.ShouldNotContain(r => r.DocumentId == document.Id);
+    }
+
+    [Fact]
+    public async Task Read_again_sends_a_fresh_link_and_only_the_newest_answer_counts()
+    {
+        var (document, tracked) = await Upload(Business, Sample("AGREEMENT"), "Agreement");
+        var first = tracked.Sent.SingleMessage<IntakeRequested>();
+        await Complete(Answer(first, IntakeOutcomes.NotRead, "Nothing could be read."));
+
+        var (response, again) = await ReadAgain(document.Id, Business);
+        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        (await response.Content.ReadFromJsonAsync<VaultDocumentResponse>(Ct))!.IntakeStatus.ShouldBe(VaultIntakeStatus.Waiting);
+        var second = again.Sent.SingleMessage<IntakeRequested>();
+        second.RequestId.ShouldNotBe(first.RequestId);
+        second.ReadLink.ShouldNotBe(first.ReadLink);
+        (await _client.GetAsync(second.ReadLink, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await Get(document.Id)).IntakeNote.ShouldBeNull();
+
+        // An answer to the older request is ignored; the newest one is applied.
+        await Complete(Answer(first, IntakeOutcomes.Read, fields: 1));
+        (await Get(document.Id)).IntakeStatus.ShouldBe(VaultIntakeStatus.Waiting);
+        await Complete(Answer(second, IntakeOutcomes.Read, fields: 3));
+        (await Get(document.Id)).IntakeStatus.ShouldBe(VaultIntakeStatus.NeedsReview);
+    }
+
+    [Fact]
+    public async Task A_new_version_is_sent_with_a_link_to_that_version()
+    {
+        var (document, _) = await Upload(Business, Sample("COI 2026"), "CertificateOfInsurance");
+        var v2 = Sample("COI 2027");
+
+        HttpResponseMessage response = null!;
+        var tracked = await Tracked(async () => response = await _client.PostAsync(
+            $"/api/documents/vault/{document.Id}/versions?entityId={Business}", Form(v2, null, "coi-2027.pdf"), Ct));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        (await response.Content.ReadFromJsonAsync<VaultDocumentResponse>(Ct))!.IntakeStatus.ShouldBe(VaultIntakeStatus.Waiting);
+        var request = tracked.Sent.SingleMessage<IntakeRequested>();
+        request.FileName.ShouldBe("coi-2027.pdf");
+        (await (await _client.GetAsync(request.ReadLink, Ct)).Content.ReadAsByteArrayAsync(Ct)).ShouldBe(v2);
+    }
+
+    [Fact]
+    public async Task A_personal_id_is_never_sent_and_is_skipped()
+    {
+        var (document, tracked) = await Upload(Personal, Sample("PASSPORT"), "Passport");
+
+        tracked.Sent.MessagesOf<IntakeRequested>().ShouldBeEmpty();
+        document.IntakeStatus.ShouldBe(VaultIntakeStatus.Skipped);
+        (await Get(document.Id, Personal)).IntakeStatus.ShouldBe(VaultIntakeStatus.Skipped);
+
+        // Nor on Read again, nor through a link made for it anyway.
+        var (response, again) = await ReadAgain(document.Id, Personal);
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        again.Sent.MessagesOf<IntakeRequested>().ShouldBeEmpty();
+        var (link, _) = factory.Services.GetRequiredService<VaultReadLinks>().Create("local", Personal, document.Id, 1);
+        (await _client.GetAsync(link, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        // And a new version of it is not sent either.
+        var version = await Tracked(async () => (await _client.PostAsync($"/api/documents/vault/{document.Id}/versions?entityId={Personal}",
+            Form(Sample("PASSPORT RENEWED"), null), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK));
+        version.Sent.MessagesOf<IntakeRequested>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_changed_borrowed_expired_or_other_tenants_link_is_refused()
+    {
+        var (document, tracked) = await Upload(Business, Sample("FORMATION"), "Formation");
+        var (other, _) = await Upload(Business, Sample("GOOD STANDING"), "GoodStanding");
+        var link = tracked.Sent.SingleMessage<IntakeRequested>().ReadLink!;
+        var anonymous = factory.CreateClient();
+
+        (await anonymous.GetAsync(link + "x", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await anonymous.GetAsync($"/api/documents/vault/{document.Id}/read-file", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        // A link is for one document only.
+        var token = link[(link.IndexOf("?token=", StringComparison.Ordinal) + 7)..];
+        (await anonymous.GetAsync($"/api/documents/vault/{other.Id}/read-file?token={token}", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        var links = factory.Services.GetRequiredService<VaultReadLinks>();
+        // Already run out when made: no waiting on the real clock.
+        var (expired, expiresAt) = links.Create("local", Business, document.Id, 1, TimeSpan.FromMinutes(-1));
+        expiresAt.ShouldBeLessThan(DateTimeOffset.UtcNow);
+        (await anonymous.GetAsync(expired, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        // A link made for another tenant finds nothing of this one; nor one for another entity or a version that is not there.
+        (await anonymous.GetAsync(links.Create("someone-else", Business, document.Id, 1).Url, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await anonymous.GetAsync(links.Create("local", Personal, document.Id, 1).Url, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await anonymous.GetAsync(links.Create("local", Business, document.Id, 9).Url, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        // A deleted document is no longer served.
+        (await _client.DeleteAsync($"/api/documents/vault/{document.Id}?entityId={Business}", Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await anonymous.GetAsync(link, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task A_run_out_link_is_sent_again_once_then_the_document_could_not_be_read()
+    {
+        var (document, tracked) = await Upload(Business, Sample("LICENSE"), "License");
+        var first = tracked.Sent.SingleMessage<IntakeRequested>();
+
+        var retried = await Complete(Answer(first, IntakeOutcomes.LinkExpired, "The file link ran out."));
+        var second = retried.Sent.SingleMessage<IntakeRequested>();
+        second.DocumentId.ShouldBe(document.Id);
+        second.RequestId.ShouldNotBe(first.RequestId);
+        (await Get(document.Id)).IntakeStatus.ShouldBe(VaultIntakeStatus.Waiting);
+
+        var gaveUp = await Complete(Answer(second, IntakeOutcomes.LinkExpired, "The file link ran out."));
+        gaveUp.Sent.MessagesOf<IntakeRequested>().ShouldBeEmpty();
+        var read = await Get(document.Id);
+        read.IntakeStatus.ShouldBe(VaultIntakeStatus.CouldNotRead);
+        read.IntakeNote.ShouldBe(VaultIntake.LinkRanOut);
+
+        // Read again by hand starts over, with its own retry.
+        var (response, again) = await ReadAgain(document.Id, Business);
+        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        var third = again.Sent.SingleMessage<IntakeRequested>();
+        (await Complete(Answer(third, IntakeOutcomes.LinkExpired))).Sent.MessagesOf<IntakeRequested>().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task Read_again_refuses_other_players_and_unknown_documents()
+    {
+        var (document, _) = await Upload(Business, Sample("OTHER"), "Other");
+
+        (await _client.PostAsync($"/api/documents/vault/{document.Id}/read-again?entityId={Guid.NewGuid()}", null, Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await _client.PostAsync($"/api/documents/vault/{Guid.NewGuid()}/read-again?entityId={Business}", null, Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        // Another player's document, asked for under this one.
+        (await _client.PostAsync($"/api/documents/vault/{document.Id}/read-again?entityId={Personal}", null, Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+}

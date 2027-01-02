@@ -37,6 +37,8 @@ startInArcadeMode();
 clearOfMidnight();
 
 test('home lists what needs you this week from both players, each opening with its player selected', async ({ page }) => {
+  // It sets up and cleans up items in four areas for two players: more than the default 30 seconds on a slow machine.
+  test.setTimeout(60_000);
   const stamp = Date.now();
   const acmeLevel = `E2E Week task ${stamp}`;
   const acmeLater = `E2E Later task ${stamp}`;

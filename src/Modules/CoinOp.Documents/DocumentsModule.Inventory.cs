@@ -14,6 +14,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Wolverine;
 
 namespace CoinOp.Documents;
 
@@ -31,6 +32,8 @@ public sealed partial class DocumentsModule
     {
         services.AddSingleton(sp => VaultKeyRing.FromConfiguration(
             configuration, sp.GetRequiredService<IHostEnvironment>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger<VaultKeyRing>()));
+        // AI intake (#47): the read links the intake worker fetches a document's file through.
+        services.AddSingleton<VaultReadLinks>();
     }
 
     private static void ConfigureInventory(StoreOptions opts)
@@ -42,6 +45,7 @@ public sealed partial class DocumentsModule
     private static void MapInventoryRoutes(RouteGroupBuilder group)
     {
         var vault = group.MapGroup("/vault");
+        MapVaultIntakeRoutes(vault);
 
         vault.MapGet("/", async Task<Results<Ok<List<VaultDocumentResponse>>, ProblemHttpResult>> (
             Guid entityId, ICurrentUser user, IVaultStore store, TimeProvider clock, CancellationToken ct) =>
@@ -60,7 +64,7 @@ public sealed partial class DocumentsModule
 
         vault.MapPost("/", async Task<Results<Created<VaultDocumentResponse>, ValidationProblem, ProblemHttpResult>> (
             Guid entityId, IFormFile? file, [FromForm] VaultDocumentType? type, [FromForm] string? title, [FromForm] DateOnly? expiresOn,
-            [FromForm] string? holderLabel, ICurrentUser user, IVaultStore store, IFileStore files, VaultKeyRing keys, TimeProvider clock, CancellationToken ct) =>
+            [FromForm] string? holderLabel, ICurrentUser user, IFileStore files, VaultKeyRing keys, IMessageBus bus, TimeProvider clock, CancellationToken ct) =>
         {
             if (!user.CanAccess(new EntityId(entityId))) return NotYourPlayer();
 
@@ -93,10 +97,9 @@ public sealed partial class DocumentsModule
 
             try
             {
-                await using var session = store.LightweightSession(tenant);
-                session.Store(document);
-                session.Insert(AuditEntry(document, VaultAuditAction.Uploaded, user.UserId, now, version.Number));
-                await session.SaveChangesAsync(ct);
+                // Saved and sent to AI intake (#47) in one transaction: IntakeRequested goes out through the outbox.
+                var saved = await bus.InvokeForTenantAsync<VaultDocumentResponse>(tenant, new RecordVaultDocument(document, user.UserId), ct);
+                return TypedResults.Created($"/api/documents/vault/{document.Id}?entityId={entityId}", saved);
             }
             catch
             {
@@ -104,7 +107,6 @@ public sealed partial class DocumentsModule
                 await files.DeleteAsync(version.FileKey, CancellationToken.None);
                 throw;
             }
-            return TypedResults.Created($"/api/documents/vault/{document.Id}?entityId={entityId}", VaultDocumentResponse.From(document, Today(clock)));
         })
         .DisableAntiforgery()
         // A little over the file limit, for the form around it.
@@ -125,12 +127,16 @@ public sealed partial class DocumentsModule
         // A new file for the document: it becomes the current version. A new expiry date (a renewed certificate) may come with it.
         vault.MapPost("/{id:guid}/versions", async Task<Results<Ok<VaultDocumentResponse>, ValidationProblem, NotFound, ProblemHttpResult>> (
             Guid id, Guid entityId, IFormFile? file, [FromForm] DateOnly? expiresOn,
-            ICurrentUser user, IVaultStore store, IFileStore files, VaultKeyRing keys, TimeProvider clock, CancellationToken ct) =>
+            ICurrentUser user, IVaultStore store, IFileStore files, VaultKeyRing keys, IMessageBus bus, TimeProvider clock, CancellationToken ct) =>
         {
             if (!user.CanAccess(new EntityId(entityId))) return NotYourPlayer();
 
-            await using var session = store.LightweightSession(user.TenantId.Value);
-            if (await LoadLive(session, id, entityId, ct) is not { } document) return TypedResults.NotFound();
+            VaultDocument? document;
+            await using (var session = store.QuerySession(user.TenantId.Value))
+            {
+                document = await LoadLive(session, id, entityId, ct);
+            }
+            if (document is null) return TypedResults.NotFound();
 
             var errors = new Dictionary<string, string[]>();
             var contentType = await CheckVaultFile(file, errors, ct);
@@ -140,27 +146,30 @@ public sealed partial class DocumentsModule
             var name = KeptFileName(document.Type, file!.FileName);
             var now = clock.GetUtcNow();
             var version = await StoreVersion(files, keys, user.TenantId, document, document.Current.Number + 1, file, name, contentType, now, ct);
-            document.Versions.Add(version);
-            if (expiresOn is not null) document.ExpiresOn = expiresOn;
 
+            VaultVersionRecorded recorded;
             try
             {
-                session.Store(document);
-                session.Insert(AuditEntry(document, VaultAuditAction.NewVersion, user.UserId, now, version.Number));
-                await session.SaveChangesAsync(ct);
+                // Saved and sent to AI intake (#47) in one transaction, like a new document.
+                recorded = await bus.InvokeForTenantAsync<VaultVersionRecorded>(user.TenantId.Value,
+                    new RecordVaultVersion(document.Id, entityId, version, expiresOn, user.UserId), ct);
             }
             catch (JasperFx.ConcurrencyException)
             {
-                await files.DeleteAsync(version.FileKey, CancellationToken.None);
-                return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict,
-                    title: "The document changed while this file was uploading. Reload it and upload again.");
+                recorded = new VaultVersionRecorded(null);
             }
             catch
             {
                 await files.DeleteAsync(version.FileKey, CancellationToken.None);
                 throw;
             }
-            return TypedResults.Ok(VaultDocumentResponse.From(document, Today(clock)));
+            if (recorded.Document is not { } saved)
+            {
+                await files.DeleteAsync(version.FileKey, CancellationToken.None);
+                return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict,
+                    title: "The document changed while this file was uploading. Reload it and upload again.");
+            }
+            return TypedResults.Ok(saved);
         })
         .DisableAntiforgery()
         .WithMetadata(new RequestSizeLimitAttribute(VaultFiles.MaxBytes + 1024 * 1024))
@@ -390,6 +399,15 @@ public sealed class VaultDocument : ITenanted
     public int? PowerUpPosition { get; set; }
     /// <summary>The expiry date DocumentExpiring last went out for (#29), so it goes out once per date.</summary>
     public DateOnly? ExpiringNoticeSentFor { get; set; }
+    /// <summary>Where it is in AI intake (#47); null for a document uploaded before intake.</summary>
+    public VaultIntakeStatus? IntakeStatus { get; set; }
+    /// <summary>The request the document is waiting on: an answer to any other request is ignored.</summary>
+    public Guid? IntakeRequestId { get; set; }
+    /// <summary>Why nothing was read, in plain words (masked). Never what the document says.</summary>
+    public string? IntakeNote { get; set; }
+    public DateTimeOffset? IntakeUpdatedAt { get; set; }
+    /// <summary>How many times it was sent again on its own after a read link ran out (at most <see cref="VaultIntake.MaxLinkRetries"/>).</summary>
+    public int IntakeLinkRetries { get; set; }
 
     [JsonIgnore]
     public VaultFileVersion Current => Versions[^1];
@@ -431,7 +449,9 @@ public sealed record VaultDocumentResponse(
     VaultExpiryState Expiry,
     int? DaysToExpiry,
     bool IsIdDocument,
-    string? HolderLabel)
+    string? HolderLabel,
+    VaultIntakeStatus? IntakeStatus,
+    string? IntakeNote)
 {
     /// <param name="today">For <see cref="Expiry"/> and <see cref="DaysToExpiry"/> (#29).</param>
     public static VaultDocumentResponse From(VaultDocument d, DateOnly today)
@@ -447,7 +467,10 @@ public sealed record VaultDocumentResponse(
             VaultExpiry.StateOf(d.ExpiresOn, today),
             VaultExpiry.DaysLeft(d.ExpiresOn, today),
             VaultIdDocuments.IsIdDocument(d.Type),
-            d.HolderLabel);
+            d.HolderLabel,
+            // An ID document is never read (#47), even one uploaded before intake.
+            VaultIdDocuments.IsIdDocument(d.Type) ? VaultIntakeStatus.Skipped : d.IntakeStatus,
+            d.IntakeNote);
     }
 
     private static string UrlOf(VaultDocument d, int? version) =>

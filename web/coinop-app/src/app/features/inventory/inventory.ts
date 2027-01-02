@@ -3,6 +3,7 @@
 import type { VaultAuditAction } from '../../api/models/vault-audit-action';
 import type { VaultDocumentType } from '../../api/models/vault-document-type';
 import type { VaultExpiryState } from '../../api/models/vault-expiry-state';
+import type { VaultIntakeStatus } from '../../api/models/vault-intake-status';
 import type { VaultShareLinkState } from '../../api/models/vault-share-link-state';
 
 /** Same limit as the API. */
@@ -219,4 +220,35 @@ export function applyPowerUps<T extends { id: string; powerUpPosition: number | 
     const next = position.get(d.id) ?? null;
     return d.powerUpPosition === next ? d : { ...d, powerUpPosition: next };
   });
+}
+
+// AI intake (#47). Every upload that is not a personal ID is sent to be read; the API says where each document stands.
+
+export type IntakeStatus = NonNullable<VaultIntakeStatus>;
+
+export const INTAKE_LABEL: Record<IntakeStatus, string> = {
+  Waiting: 'Waiting to be read',
+  NeedsReview: 'Read - needs review',
+  Filed: 'Filed',
+  Rejected: 'Rejected',
+  CouldNotRead: "Couldn't read",
+  Skipped: 'Skipped (personal ID)',
+};
+
+/** The pill class for an intake status: a read document wants a look, one that could not be read is a problem. */
+export function intakePill(status: IntakeStatus): string {
+  if (status === 'NeedsReview') return 'pill-warn';
+  if (status === 'Filed') return 'pill-good';
+  if (status === 'CouldNotRead') return 'pill-crit';
+  return 'pill-idle';
+}
+
+/** Whether any document is still waiting for the intake worker, so the list should be looked at again shortly. */
+export function anyWaiting(documents: readonly { intakeStatus: VaultIntakeStatus }[]): boolean {
+  return documents.some((d) => d.intakeStatus === 'Waiting');
+}
+
+/** Whether the document can be sent to be read again: never a personal ID. */
+export function canReadAgain(d: { isIdDocument: boolean }): boolean {
+  return !d.isIdDocument;
 }

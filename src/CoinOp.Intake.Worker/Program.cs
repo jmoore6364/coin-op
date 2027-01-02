@@ -3,6 +3,7 @@ using CoinOp.Contracts.Documents;
 using CoinOp.Contracts.Intake;
 using CoinOp.Contracts.Ledger;
 using CoinOp.Intake.Worker;
+using CoinOp.Intake.Worker.Documents;
 using CoinOp.Intake.Worker.Receipts;
 using CoinOp.Intake.Worker.Statements;
 using Wolverine;
@@ -11,7 +12,6 @@ using Wolverine.RabbitMQ;
 var builder = Host.CreateApplicationBuilder(args);
 builder.AddServiceDefaults();
 
-builder.Services.AddSingleton<IDocumentExtractor, StubDocumentExtractor>();
 builder.Services.AddSingleton(TimeProvider.System);
 
 // Receipts (#19): read with the Claude API when a key is configured (user secrets or ANTHROPIC_API_KEY), with
@@ -46,6 +46,11 @@ else if (apiKey is not null)
     builder.Services.AddSingleton<IStatementReader, ClaudeStatementReader>();
 else
     builder.Services.AddSingleton<IStatementReader, NoKeyStatementReader>();
+
+// Inventory documents (#47): fetched through their read link. Extraction comes with #48; until then every document comes
+// back as Unknown with no fields.
+builder.Services.AddSingleton<IDocumentFileSource, HttpDocumentFileSource>();
+builder.Services.AddSingleton<IDocumentReader, NoDocumentReader>();
 
 builder.UseWolverine(opts =>
 {

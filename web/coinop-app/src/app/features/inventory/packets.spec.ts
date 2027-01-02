@@ -61,6 +61,8 @@ function doc(id: string, title: string, type: VaultDocumentResponse['type'] = 'W
     daysToExpiry: null,
     isIdDocument: type === 'Passport' || type === 'DriversLicense' || type === 'StateId' || type === 'GovernmentId',
     holderLabel: null,
+    intakeStatus: null,
+    intakeNote: null,
   };
 }
 

@@ -85,22 +85,51 @@ public sealed class IntakeResult
     public DateTimeOffset CompletedAt { get; set; }
 }
 
-/// <summary>Handles results coming back from the extracted intake worker.</summary>
+/// <summary>
+/// Handles results coming back from the extracted intake worker: for an Inventory document (#47) waiting on this very request,
+/// moves its intake status on; anything else (the Phase 0 ping) is kept as a result for the intake worker test on Home. A link
+/// that ran out is sent again once with a fresh link. Repeated or older answers change nothing.
+/// </summary>
 public static class IntakeCompletedHandler
 {
-    public static async Task Handle(IntakeCompleted message, IVaultStore store, CancellationToken ct)
+    public static async Task Handle(IntakeCompleted message, IVaultStore store, IMessageBus bus, CancellationToken ct)
     {
-        await using var session = store.LightweightSession(message.TenantId);
-        session.Store(new IntakeResult
+        var sendAgain = false;
+        await using (var session = store.LightweightSession(message.TenantId))
         {
-            Id = message.RequestId,
-            EntityId = message.EntityId,
-            DocumentId = message.DocumentId,
-            DocumentKind = message.DocumentKind,
-            FieldCount = message.Fields.Count,
-            SuggestedDeadlineCount = message.SuggestedDeadlines.Count,
-            CompletedAt = message.CompletedAt,
-        });
-        await session.SaveChangesAsync(ct);
+            var document = await session.LoadAsync<VaultDocument>(message.DocumentId, ct);
+            if (document is null)
+            {
+                // Not an Inventory document (the Phase 0 ping): the result is kept for the intake worker test on Home.
+                session.Store(new IntakeResult
+                {
+                    Id = message.RequestId,
+                    EntityId = message.EntityId,
+                    DocumentId = message.DocumentId,
+                    DocumentKind = message.DocumentKind,
+                    FieldCount = message.Fields.Count,
+                    SuggestedDeadlineCount = message.SuggestedDeadlines.Count,
+                    CompletedAt = message.CompletedAt,
+                });
+            }
+            else if (VaultIntake.IsAwaited(document, message))
+            {
+                if (VaultIntake.StatusAfter(message.Outcome, document.IntakeLinkRetries) is { } status)
+                {
+                    document.IntakeStatus = status;
+                    document.IntakeNote = VaultIntake.NoteAfter(message.Outcome, message.Note);
+                    document.IntakeUpdatedAt = message.CompletedAt;
+                    session.Store(document);
+                }
+                else
+                {
+                    sendAgain = true;
+                }
+            }
+            await session.SaveChangesAsync(ct);
+        }
+
+        if (sendAgain)
+            await bus.InvokeForTenantAsync<VaultDocumentResponse>(message.TenantId, new SendVaultDocumentToIntake(message.DocumentId, Retry: true), ct);
     }
 }

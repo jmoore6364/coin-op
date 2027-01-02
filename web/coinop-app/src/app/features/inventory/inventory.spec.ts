@@ -8,6 +8,7 @@ import { setVaultDocumentExpiry } from '../../api/fn/documents/set-vault-documen
 import { revokeVaultShareLink } from '../../api/fn/documents/revoke-vault-share-link';
 import { listVaultDocuments } from '../../api/fn/documents/list-vault-documents';
 import { pinVaultPowerUp } from '../../api/fn/documents/pin-vault-power-up';
+import { readVaultDocumentAgain } from '../../api/fn/documents/read-vault-document-again';
 import { unpinVaultPowerUp } from '../../api/fn/documents/unpin-vault-power-up';
 import { uploadVaultDocument } from '../../api/fn/documents/upload-vault-document';
 import { uploadVaultDocumentVersion } from '../../api/fn/documents/upload-vault-document-version';
@@ -18,8 +19,12 @@ import { SessionStore } from '../../core/session.store';
 import { deferred, Deferred, FakeApi, settle } from '../../testing/fake-api';
 import {
   actorLabel,
+  anyWaiting,
   applyPowerUps,
   AUDIT_LABEL,
+  canReadAgain,
+  INTAKE_LABEL,
+  intakePill,
   expiryCounts,
   expiryLabel,
   expiryPill,
@@ -167,6 +172,8 @@ function doc(entityId: string, id: string, title: string, version = 1, powerUpPo
     daysToExpiry: null,
     isIdDocument: false,
     holderLabel: null,
+    intakeStatus: null,
+    intakeNote: null,
   };
 }
 
@@ -891,5 +898,94 @@ describe('InventoryPage ID documents (#30)', () => {
     expect((el.querySelector('[data-testid="vault-link-url"]') as HTMLInputElement).value).toContain('/api/documents/shared/tok_en-id');
     // The yes is for one link: the next one asks again.
     expect((el.querySelector('[data-testid="vault-share-id-confirm"]') as HTMLInputElement).checked).toBe(false);
+  });
+});
+
+describe('intake helpers (#47)', () => {
+  it('labels every status and colours the ones that want attention', () => {
+    expect(INTAKE_LABEL.Waiting).toBe('Waiting to be read');
+    expect(INTAKE_LABEL.NeedsReview).toBe('Read - needs review');
+    expect(INTAKE_LABEL.CouldNotRead).toBe("Couldn't read");
+    expect(INTAKE_LABEL.Skipped).toBe('Skipped (personal ID)');
+    expect(intakePill('NeedsReview')).toBe('pill-warn');
+    expect(intakePill('CouldNotRead')).toBe('pill-crit');
+    expect(intakePill('Filed')).toBe('pill-good');
+    expect(intakePill('Waiting')).toBe('pill-idle');
+  });
+
+  it('looks again only while a document waits, and never reads a personal ID again', () => {
+    expect(anyWaiting([{ intakeStatus: 'CouldNotRead' }, { intakeStatus: null }])).toBe(false);
+    expect(anyWaiting([{ intakeStatus: 'NeedsReview' }, { intakeStatus: 'Waiting' }])).toBe(true);
+    expect(canReadAgain({ isIdDocument: false })).toBe(true);
+    expect(canReadAgain({ isIdDocument: true })).toBe(false);
+  });
+});
+
+describe('InventoryPage intake (#47)', () => {
+  let api: FakeApi;
+  let sent: unknown[];
+
+  const unread = { ...doc('b', 'd1', 'Sample W-9'), intakeStatus: 'CouldNotRead' as const, intakeNote: 'Automatic reading of documents is not set up yet.' };
+  const passport = { ...idDoc('b', 'd2', 'Owner passport'), intakeStatus: 'Skipped' as const };
+  const old = doc('b', 'd3', 'Older contract');
+
+  beforeEach(async () => {
+    localStorage.clear();
+    sent = [];
+    api = new FakeApi()
+      .on(listVaultDocuments, () => [unread, passport, old])
+      .on(readVaultDocumentAgain, (p) => {
+        sent.push(p);
+        return { ...unread, intakeStatus: 'Waiting', intakeNote: null };
+      });
+    await TestBed.configureTestingModule({
+      imports: [InventoryPage],
+      providers: [{ provide: Api, useValue: api }],
+    }).compileComponents();
+    const session = TestBed.inject(SessionStore);
+    session.me.set({ displayName: 'Owner', tenantId: 't', entities: [BUSINESS, PERSONAL] });
+    session.selectPlayer(BUSINESS.id);
+  });
+
+  async function render() {
+    const fixture = TestBed.createComponent(InventoryPage);
+    fixture.detectChanges();
+    await settle();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  const row = (el: HTMLElement, title: string) => el.querySelector(`tr[aria-label="${title}"]`) as HTMLElement;
+  const pill = (el: HTMLElement, title: string) => row(el, title).querySelector('[data-testid="vault-intake"]');
+
+  it('shows each document intake status as a pill, with the reason nothing was read', async () => {
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(pill(el, 'Sample W-9')?.textContent?.trim()).toBe("Couldn't read");
+    expect(pill(el, 'Sample W-9')?.classList).toContain('pill-crit');
+    expect(row(el, 'Sample W-9').querySelector('[data-testid="vault-intake-note"]')?.textContent?.trim()).toBe(
+      'Automatic reading of documents is not set up yet.',
+    );
+    expect(pill(el, 'Owner passport')?.textContent?.trim()).toBe('Skipped (personal ID)');
+    // Uploaded before intake: no pill.
+    expect(pill(el, 'Older contract')).toBeNull();
+    fixture.destroy();
+  });
+
+  it('reads a document again, but offers no Read again for a personal ID', async () => {
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(el.querySelector('button[aria-label="Read Owner passport again"]')).toBeNull();
+    (el.querySelector('button[aria-label="Read Sample W-9 again"]') as HTMLButtonElement).click();
+    await settle();
+    fixture.detectChanges();
+
+    expect(sent).toEqual([{ id: 'd1', entityId: 'b' }]);
+    expect(pill(el, 'Sample W-9')?.textContent?.trim()).toBe('Waiting to be read');
+    expect(row(el, 'Sample W-9').querySelector('[data-testid="vault-intake-note"]')).toBeNull();
+    // Destroying the page stops looking again for the answer.
+    fixture.destroy();
   });
 });

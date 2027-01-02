@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Api } from '../../api/api';
@@ -10,6 +10,7 @@ import { setVaultDocumentExpiry } from '../../api/fn/documents/set-vault-documen
 import { revokeVaultShareLink } from '../../api/fn/documents/revoke-vault-share-link';
 import { listVaultDocuments } from '../../api/fn/documents/list-vault-documents';
 import { pinVaultPowerUp } from '../../api/fn/documents/pin-vault-power-up';
+import { readVaultDocumentAgain } from '../../api/fn/documents/read-vault-document-again';
 import { unpinVaultPowerUp } from '../../api/fn/documents/unpin-vault-power-up';
 import { uploadVaultDocument } from '../../api/fn/documents/upload-vault-document';
 import { uploadVaultDocumentVersion } from '../../api/fn/documents/upload-vault-document-version';
@@ -24,8 +25,10 @@ import { formatDay } from '../lives/money';
 import { formatSize, formatUploaded } from '../receipts/receipts';
 import {
   actorLabel,
+  anyWaiting,
   applyPowerUps,
   AUDIT_LABEL,
+  canReadAgain,
   DEFAULT_LINK_DAYS,
   EXPIRING_DAYS,
   expiryCounts,
@@ -35,6 +38,8 @@ import {
   ID_LINK_HOURS,
   ID_NUMBER_IN_HOLDER,
   ID_NUMBER_IN_TITLE,
+  INTAKE_LABEL,
+  intakePill,
   isIdType,
   LINK_STATE_LABEL,
   looksLikeIdNumber,
@@ -53,6 +58,9 @@ import {
   versionLabel,
 } from './inventory';
 import { PacketsPanel } from './packets.panel';
+
+/** How often the list is looked at again while a document waits for the intake worker (#47). */
+const READING_POLL_MS = 3000;
 
 /**
  * Inventory (Documents, #25): the document vault of the selected player. Each document has a type, a title and an optional
@@ -87,6 +95,9 @@ export class InventoryPage {
   protected readonly linkStateLabel = LINK_STATE_LABEL;
   protected readonly linkStatePill = linkStatePill;
   protected readonly maxLinkDays = MAX_LINK_DAYS;
+  protected readonly intakeLabel = INTAKE_LABEL;
+  protected readonly intakePill = intakePill;
+  protected readonly canReadAgain = canReadAgain;
 
   protected readonly documents = signal<VaultDocumentResponse[]>([]);
   /** True until the player's first list arrives, so the count is never read from an empty list. */
@@ -166,20 +177,37 @@ export class InventoryPage {
       this.powerUpLink.set(null);
       if (entity) void this.load(entity.id, true);
     });
+    inject(DestroyRef).onDestroy(() => this.stopPolling());
+  }
+
+  private poll: ReturnType<typeof setTimeout> | null = null;
+
+  private stopPolling(): void {
+    if (this.poll) clearTimeout(this.poll);
+    this.poll = null;
+  }
+
+  /** Documents waiting for the intake worker (#47) change on their own: look again shortly. */
+  private pollIfWaiting(entityId: string): void {
+    this.stopPolling();
+    if (anyWaiting(this.documents())) this.poll = setTimeout(() => void this.load(entityId, false, true), READING_POLL_MS);
   }
 
   /** Drops documents for a player that is no longer selected, or an older reload. */
   private readonly documentsLoad = new LatestRequest();
 
-  /** fresh: another player's list is on screen, so clear it while this one loads. */
-  private async load(entityId: string, fresh = false): Promise<void> {
+  /** fresh: another player's list is on screen, so clear it while this one loads. quiet: a look again while reading, not shown as loading. */
+  private async load(entityId: string, fresh = false, quiet = false): Promise<void> {
     const isCurrent = this.documentsLoad.start();
+    this.stopPolling();
     if (fresh) this.documents.set([]);
-    this.loading.set(true);
+    if (!quiet) this.loading.set(true);
     this.error.set(null);
     try {
       const list = await this.api.invoke(listVaultDocuments, { entityId });
-      if (isCurrent()) this.documents.set(list);
+      if (!isCurrent() || this.session.activeEntity()?.id !== entityId) return;
+      this.documents.set(list);
+      this.pollIfWaiting(entityId);
     } catch {
       if (isCurrent()) this.error.set('Could not load documents.');
     } finally {
@@ -270,10 +298,29 @@ export class InventoryPage {
         entityId: d.entityId,
         body: { file: this.versionFile()!, expiresOn: this.versionExpiry() || undefined },
       });
+      if (this.session.activeEntity()?.id !== d.entityId) return;
       this.documents.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
       this.closeRowForms();
+      this.pollIfWaiting(d.entityId);
     } catch (e) {
       this.versionError.set(problemText(e, 'The upload failed. Try again.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** Sends the document to the intake worker again (#47), with a fresh read link. */
+  protected async readAgain(d: VaultDocumentResponse): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.rowError.set(null);
+    try {
+      const sent = await this.api.invoke(readVaultDocumentAgain, { id: d.id, entityId: d.entityId });
+      if (this.session.activeEntity()?.id !== d.entityId) return;
+      this.documents.update((list) => list.map((x) => (x.id === sent.id ? sent : x)));
+      this.pollIfWaiting(d.entityId);
+    } catch (e) {
+      if (this.session.activeEntity()?.id === d.entityId) this.rowError.set(problemText(e, 'Could not send it to be read. Try again.'));
     } finally {
       this.busy.set(false);
     }

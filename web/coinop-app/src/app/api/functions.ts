@@ -199,6 +199,8 @@ export type { ConnectMailbox$Params as ConnectMailbox$Params } from './fn/docume
 export { connectMailbox as connectMailbox } from './fn/documents/connect-mailbox';
 export type { PickUpMail$Params as PickUpMail$Params } from './fn/documents/pick-up-mail';
 export { pickUpMail as pickUpMail } from './fn/documents/pick-up-mail';
+export type { ReadVaultDocumentAgain$Params as ReadVaultDocumentAgain$Params } from './fn/documents/read-vault-document-again';
+export { readVaultDocumentAgain as readVaultDocumentAgain } from './fn/documents/read-vault-document-again';
 export type { ListVaultDocuments$Params as ListVaultDocuments$Params } from './fn/documents/list-vault-documents';
 export { listVaultDocuments as listVaultDocuments } from './fn/documents/list-vault-documents';
 export type { UploadVaultDocument$Params as UploadVaultDocument$Params } from './fn/documents/upload-vault-document';

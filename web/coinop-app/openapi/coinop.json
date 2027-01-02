@@ -4086,6 +4086,49 @@
         }
       }
     },
+    "/api/documents/vault/{id}/read-again": {
+      "post": {
+        "tags": [
+          "Documents"
+        ],
+        "operationId": "ReadVaultDocumentAgain",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultDocumentResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
     "/api/documents/vault": {
       "get": {
         "tags": [
@@ -10521,7 +10564,9 @@
           "expiry",
           "daysToExpiry",
           "isIdDocument",
-          "holderLabel"
+          "holderLabel",
+          "intakeStatus",
+          "intakeNote"
         ],
         "type": "object",
         "properties": {
@@ -10602,6 +10647,22 @@
               "null",
               "string"
             ]
+          },
+          "intakeStatus": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VaultIntakeStatus"
+              }
+            ]
+          },
+          "intakeNote": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -10627,6 +10688,17 @@
           "Current",
           "Expiring",
           "Expired"
+        ]
+      },
+      "VaultIntakeStatus": {
+        "enum": [
+          "Waiting",
+          "NeedsReview",
+          "Filed",
+          "Rejected",
+          "CouldNotRead",
+          "Skipped",
+          null
         ]
       },
       "VaultPacketCheckResponse": {

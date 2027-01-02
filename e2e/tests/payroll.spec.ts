@@ -130,7 +130,10 @@ test('a payroll export is imported through a column mapping, ignored columns are
   await page.goto('/home');
   await switchPlayer(page, 'Acme LLC');
   await page.goto('/payroll');
+  // The saved mapping loads into the form when the panel opens: wait for it, so it cannot overwrite what is typed below.
+  const settings = page.waitForResponse((r) => r.url().includes('/api/payroll/imports/settings') && r.request().method() === 'GET');
   await page.getByRole('button', { name: 'IMPORT CSV' }).click();
+  await settings;
   const panel = page.getByRole('region', { name: 'Import pay runs into Acme LLC' });
   await expect(panel.getByLabel('Gross pay column')).toHaveValue('Gross Pay');
 

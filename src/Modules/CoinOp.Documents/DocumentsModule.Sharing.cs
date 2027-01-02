@@ -169,7 +169,7 @@ public sealed partial class DocumentsModule
     private static string SharedFileUrl(string token) => $"/api/documents/shared/{token}";
 
     /// <summary>A new audit log entry for the document. Insert it (never Store): the log is append-only.</summary>
-    private static VaultAuditEntry AuditEntry(VaultDocument document, VaultAuditAction action, string actor, DateTimeOffset at,
+    internal static VaultAuditEntry AuditEntry(VaultDocument document, VaultAuditAction action, string actor, DateTimeOffset at,
         int? version = null, Guid? linkId = null, Guid? packetId = null) => new()
     {
         Id = Guid.CreateVersion7(),
