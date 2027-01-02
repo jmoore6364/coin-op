@@ -44,8 +44,9 @@ Notes:
   Console organization the key belongs to.
 - HEIC photos cannot be read by the API yet, and photos over 5 MB are not sent: those are left for manual entry.
 - The request uses server-side refusal fallbacks (`fallbacks: "default"`), so a refusal in a category with a
-  recommended fallback model is answered by that model in the same call. A refusal or an API error leaves the
-  receipt for manual entry.
+  recommended fallback model is answered by that model in the same call. A refusal or a request the API turns down
+  leaves the receipt for manual entry. The API being busy or not reached (429, 5xx, the network, a timeout) is tried
+  again a few times first, then the receipt is left for manual entry with the reason (#52, docs/document-intake.md).
 
 ## Settings (`CoinOp:Receipts` in the worker's configuration)
 

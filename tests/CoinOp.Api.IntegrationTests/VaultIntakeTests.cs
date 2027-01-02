@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -149,6 +150,47 @@ public sealed class VaultIntakeTests(ApiFactory factory)
         var read = await Get(document.Id);
         read.IntakeStatus.ShouldBe(VaultIntakeStatus.NeedsReview);
         read.IntakeFields.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task The_upload_trace_travels_with_IntakeRequested_to_the_worker()
+    {
+        // #52: one trace from the upload to the answer. The request's W3C trace context is the parent of the outbox message.
+        var trace = ActivityTraceId.CreateRandom();
+        ITrackedSession tracked = null!;
+        tracked = await Tracked(async () =>
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/documents/vault?entityId={Business}") { Content = Form(Sample("TRACE"), "W9") };
+            request.Headers.Add("traceparent", $"00-{trace}-{ActivitySpanId.CreateRandom()}-01");
+            var response = await _client.SendAsync(request, Ct);
+            response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync(Ct));
+        });
+
+        var sent = tracked.Sent.Envelopes().Single(e => e.Message is IntakeRequested);
+        sent.ParentId.ShouldNotBeNull();
+        ActivityContext.Parse(sent.ParentId!, null).TraceId.ShouldBe(trace);
+    }
+
+    [Fact]
+    public async Task After_the_workers_last_try_the_document_could_not_be_read_with_the_reason_and_can_be_read_again()
+    {
+        // #52: the worker tried, dead-lettered the request and answered NotRead with a plain reason.
+        var (document, tracked) = await Upload(Business, Sample("RETRIES"), "W9");
+        var request = tracked.Sent.SingleMessage<IntakeRequested>();
+        const string reason = "The Claude API was busy or could not be reached, even after several tries. Use Read again.";
+
+        await Complete(Answer(request, IntakeOutcomes.NotRead, reason));
+        // A redelivered answer changes nothing.
+        await Complete(Answer(request, IntakeOutcomes.NotRead, reason));
+
+        var unread = await Get(document.Id);
+        unread.IntakeStatus.ShouldBe(VaultIntakeStatus.CouldNotRead);
+        unread.IntakeNote.ShouldBe(reason);
+
+        var (response, again) = await ReadAgain(document.Id, Business);
+        response.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        again.Sent.SingleMessage<IntakeRequested>().RequestId.ShouldNotBe(request.RequestId);
+        (await Get(document.Id)).IntakeStatus.ShouldBe(VaultIntakeStatus.Waiting);
     }
 
     [Fact]

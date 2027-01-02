@@ -26,13 +26,15 @@ public sealed class ReceiptReceivedHandler(
         catch (HttpRequestException e)
         {
             logger.LogWarning("Could not fetch receipt {ReceiptId}: {Status}", receipt.ReceiptId, e.StatusCode);
+            // The API busy or not reached: Wolverine tries again with a cooldown, then gives up (#52).
+            if (IntakeFailures.FetchFailure(e) is { } retry) throw retry;
             reading = ReceiptReading.Manual("The receipt file could not be fetched. Use Read again.");
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {
             // A timeout (fetching the file or reading it), not the worker shutting down: that cancellation still goes up.
             logger.LogWarning("Reading receipt {ReceiptId} timed out", receipt.ReceiptId);
-            reading = ReceiptReading.Manual("Reading the receipt took too long. Use Read again.");
+            throw IntakeFailures.Timeout();
         }
 
         var read = ReceiptReadings.ToMessage(receipt, reading, clock.GetUtcNow());

@@ -45,8 +45,9 @@ Notes:
   belongs to.
 - A very long statement can be too long to read in one reply: it is marked unreadable with a note. Import a CSV or
   OFX file instead, or split the PDF.
-- The request uses server-side refusal fallbacks (`fallbacks: "default"`). A refusal or an API error leaves the
-  statement unreadable with a note.
+- The request uses server-side refusal fallbacks (`fallbacks: "default"`). A refusal or a request the API turns down
+  leaves the statement unreadable with a note. The API being busy or not reached (429, 5xx, the network, a timeout)
+  is tried again a few times first, then the statement is unreadable with the reason (#52, docs/document-intake.md).
 
 ## Settings (`CoinOp:Statements` in the worker's configuration)
 

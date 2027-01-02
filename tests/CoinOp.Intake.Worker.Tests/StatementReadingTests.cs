@@ -143,14 +143,14 @@ public sealed class StatementReadingTests
     }
 
     [Fact]
-    public async Task A_timeout_is_unreadable_but_shutting_down_still_cancels()
+    public async Task A_timeout_is_tried_again_but_shutting_down_still_cancels()
     {
         var handler = new StatementPdfReceivedHandler(new TimingOutFiles(), new FakeReader(StatementReading.Unreadable("never")),
             new FixedClock(Now), NullLogger<StatementPdfReceivedHandler>.Instance);
 
-        var read = await handler.Handle(Statement(), TestContext.Current.CancellationToken);
-        read.Outcome.ShouldBe(StatementPdfRead.Unreadable);
-        read.Note.ShouldBe("Reading the statement took too long. Use Read again.");
+        // #52: Wolverine tries it again, and tells the API only after the last try.
+        var e = await Should.ThrowAsync<IntakeUnavailableException>(() => handler.Handle(Statement(), TestContext.Current.CancellationToken));
+        e.Reason.ShouldBe(IntakeFailures.TookTooLong);
 
         using var stopping = new CancellationTokenSource();
         await stopping.CancelAsync();

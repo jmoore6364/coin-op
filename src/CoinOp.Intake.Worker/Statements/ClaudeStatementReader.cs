@@ -64,6 +64,7 @@ public sealed class ClaudeStatementReader(AnthropicClient client, StatementReadi
         if (file.Content.Length == 0 || file.Content.Length > MaxPdfBytes)
             return StatementReading.Unreadable("This PDF is too big to read automatically (10 MB at most).");
 
+        using var span = IntakeTelemetry.StartClaudeCall("read-statement", options.Model);
         try
         {
             var parameters = new MessageCreateParams
@@ -94,6 +95,7 @@ public sealed class ClaudeStatementReader(AnthropicClient client, StatementReadi
                 ],
             };
             var response = await client.Beta.Messages.CreateStreaming(parameters, ct).Aggregate();
+            IntakeTelemetry.Answered(span, response);
 
             var stop = response.StopReason?.Raw();
             if (stop != "end_turn")
@@ -110,8 +112,11 @@ public sealed class ClaudeStatementReader(AnthropicClient client, StatementReadi
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             // The type only: an exception message could carry request details.
+            IntakeTelemetry.Failed(span, e);
             logger.LogWarning("Statement reading failed: {Error}", e.GetType().Name);
-            return StatementReading.Unreadable("The Claude API could not be reached. Use Read again later.");
+            // A failure that may pass is tried again by Wolverine (#52).
+            if (IntakeFailures.ClaudeFailure(e, ct) is { } retry) throw retry;
+            return StatementReading.Unreadable("The Claude API turned the request down. Use Read again later.");
         }
     }
 

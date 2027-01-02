@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using CoinOp.Contracts.Intake;
@@ -9,12 +10,19 @@ namespace CoinOp.Intake.Worker.Documents;
 /// For previews and the Playwright tests (CoinOp:DocumentIntake:Reader = Sample): made-up fields, never a call to any outside
 /// service. The kind comes from the file name ("contract", "w9", "coi", "invoice", "receipt", "statement", "passport" ...),
 /// else from a marker line in the file ("COINOP-KIND: Contract"), else from the type it was filed as, else Other. A name
-/// containing "unreadable" reads nothing, to show that path too. A line "COINOP-TITLE: ..." gives an Other document's title,
+/// containing "unreadable" reads nothing, to show that path too. A name containing "outage" acts out the Claude API being
+/// down (#52): the first request for that document fails on every try, so it is dead-lettered and shown as "Couldn't read";
+/// Read again (a new request) then reads it as usual. A line "COINOP-TITLE: ..." gives an Other document's title,
 /// as if it were read from the page (the e2e tests use it to show that numbers read are masked, #49). Dates are counted from
 /// today, so they always lie ahead. The answer goes through the same checks and masking as the real reader's.
 /// </summary>
 public sealed class SampleDocumentReader(TimeProvider clock) : IDocumentReader
 {
+    public const string OutageWord = "outage";
+
+    /// <summary>The first request seen for each "outage" document: that one fails, any later one is read.</summary>
+    private readonly ConcurrentDictionary<Guid, Guid> _outages = new();
+
     public const string Marker = "COINOP-KIND:";
     public const string TitleMarker = "COINOP-TITLE:";
 
@@ -38,6 +46,10 @@ public sealed class SampleDocumentReader(TimeProvider clock) : IDocumentReader
 
     public Task<DocumentReading> ReadAsync(DocumentFile file, IntakeRequested request, CancellationToken ct)
     {
+        if (file.FileName.Contains(OutageWord, StringComparison.OrdinalIgnoreCase)
+            && _outages.GetOrAdd(request.DocumentId, request.RequestId) == request.RequestId)
+            throw new IntakeUnavailableException(IntakeFailures.ClaudeUnavailable, "SampleOutage");
+
         if (file.FileName.Contains("unreadable", StringComparison.OrdinalIgnoreCase))
             return Task.FromResult(DocumentReading.Nothing("The sample reader could not read this one."));
 

@@ -62,6 +62,8 @@ if (builder.Configuration["COINOP_SAMPLE_DATA"] == "1")
     intake.WithEnvironment("CoinOp__Statements__Reader", "Sample");
     // ... and Inventory documents (#48) with made-up fields, the kind taken from the file name.
     intake.WithEnvironment("CoinOp__DocumentIntake__Reader", "Sample");
+    // ... and retries (#52) a second or so apart, so a sample "outage" gives up quickly.
+    intake.WithEnvironment("CoinOp__Intake__Retries__DelaysSeconds", "0.5,1,1");
 }
 
 builder.AddJavaScriptApp("web", "../../web/coinop-app", "start")

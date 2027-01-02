@@ -38,7 +38,16 @@ public static class EvalRunner
             var request = new IntakeRequested(Guid.NewGuid(), "eval", Guid.NewGuid(), Guid.NewGuid(), file.FileName, file.ContentType, now,
                 ReadLink: "local-file", ReadLinkExpiresAt: now.AddHours(1), DeclaredType: sample.Expected.DeclaredType);
             var handler = new IntakeRequestedHandler(new OneFile(file), reader, clock, NullLogger<IntakeRequestedHandler>.Instance);
-            var answer = await handler.Answer(request, ct);
+            IntakeCompleted answer;
+            try
+            {
+                answer = await handler.Answer(request, ct);
+            }
+            catch (IntakeUnavailableException e)
+            {
+                // The worker would retry this (#52); here the sample simply counts as not read, with the reason.
+                answer = (IntakeCompleted)IntakeFailures.GiveUp(request, e.Reason, clock.GetUtcNow())!;
+            }
             scores.Add(EvalScoring.Score(sample.Name, sample.Expected, answer));
         }
         return scores;

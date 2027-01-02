@@ -5,7 +5,8 @@ import { startInArcadeMode } from './arcade-mode';
 // read link. In the e2e AppHost the worker uses its sample document reader (made-up fields, never a call to the Claude API),
 // which takes the kind from the file name: the status goes from "Waiting to be read" to "Read - needs review" on its own, and
 // "What was read" shows the fields and suggested deadlines. A file that looks like a personal ID keeps nothing read, and
-// personal IDs are never sent. Long numbers read (an SSN, an account number) keep only their last four digits (#49).
+// personal IDs are never sent. Long numbers read (an SSN, an account number) keep only their last four digits (#49). When
+// the Claude API stays down, the worker retries, then gives up and says why (#52).
 // Made-up files and numbers only.
 
 const PDF = Buffer.from('%PDF-1.4\n% Sample W-9 for Acme LLC\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n', 'ascii');
@@ -102,6 +103,30 @@ test('a contract suggests its notice and end dates; an unreadable file says why'
   await expect(other.getByTestId('vault-intake')).toHaveText("Couldn't read", { timeout: 30_000 });
   await expect(other.getByTestId('vault-intake-note')).toHaveText('The sample reader could not read this one.');
   await expect(other.getByRole('button', { name: `What was read from ${unreadable}` })).toHaveCount(0);
+});
+
+test('when the Claude API stays down the worker gives up after its retries, says why, and Read again reads it', async ({ page }) => {
+  // #52: the sample reader acts out an outage for a file named "outage": every try of the first request fails, the request
+  // is dead-lettered and the document shows "Couldn't read" with the reason. Read again (a new request) is read as usual.
+  test.setTimeout(90_000);
+  const title = `Sample W-9 outage ${Date.now()}`;
+  await page.goto('/inventory');
+  const list = page.getByRole('region', { name: 'Documents' });
+  await expect(list).toHaveAttribute('aria-busy', 'false');
+  await upload(page, 'W-9', title, 'sample-outage-w9.pdf');
+
+  const row = list.getByRole('row', { name: title, exact: true });
+  await expect(row.getByTestId('vault-intake')).toHaveText("Couldn't read", { timeout: 30_000 });
+  await expect(row.getByTestId('vault-intake-note')).toHaveText(
+    'The Claude API was busy or could not be reached, even after several tries. Use Read again.',
+  );
+  await expect(row.getByRole('button', { name: `What was read from ${title}` })).toHaveCount(0);
+
+  const sent = page.waitForResponse((r) => r.url().includes('/read-again') && r.request().method() === 'POST');
+  await row.getByRole('button', { name: `Read ${title} again` }).click();
+  expect((await sent).status()).toBe(202);
+  await expect(row.getByTestId('vault-intake')).toHaveText('Read - needs review', { timeout: 30_000 });
+  await expect(row.getByTestId('vault-intake-kind')).toHaveText('Looks like: W-9');
 });
 
 test('a file that looks like a personal ID keeps nothing read', async ({ page }) => {

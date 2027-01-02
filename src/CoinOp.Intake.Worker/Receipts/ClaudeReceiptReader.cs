@@ -51,6 +51,7 @@ public sealed class ClaudeReceiptReader(AnthropicClient client, ReceiptReadingOp
         if (Attachment(file) is not { } attachment)
             return ReceiptReading.Manual(Unsupported(file));
 
+        using var span = IntakeTelemetry.StartClaudeCall("read-receipt", options.Model);
         try
         {
             var response = await client.Beta.Messages.Create(new MessageCreateParams
@@ -79,6 +80,7 @@ public sealed class ClaudeReceiptReader(AnthropicClient client, ReceiptReadingOp
                     },
                 ],
             }, ct);
+            IntakeTelemetry.Answered(span, response);
 
             if (response.StopReason?.Raw() != "end_turn")
             {
@@ -92,8 +94,11 @@ public sealed class ClaudeReceiptReader(AnthropicClient client, ReceiptReadingOp
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             // The type only: an exception message could carry request details.
+            IntakeTelemetry.Failed(span, e);
             logger.LogWarning("Receipt reading failed: {Error}", e.GetType().Name);
-            return ReceiptReading.Manual("The Claude API could not be reached. Use Read again later, or enter the figures by hand.");
+            // A failure that may pass is tried again by Wolverine (#52).
+            if (IntakeFailures.ClaudeFailure(e, ct) is { } retry) throw retry;
+            return ReceiptReading.Manual("The Claude API turned the request down. Enter the figures by hand.");
         }
     }
 

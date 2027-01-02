@@ -46,6 +46,8 @@ public static class Extensions
             .WithTracing(tracing => tracing
                 .AddSource(builder.Environment.ApplicationName)
                 .AddSource("Wolverine", "Marten")
+                // The intake worker's Claude API calls (#52): model and token counts only, never text.
+                .AddSource("CoinOp.Intake")
                 .AddAspNetCoreInstrumentation(t =>
                     t.Filter = ctx => !ctx.Request.Path.StartsWithSegments(HealthEndpointPath)
                                    && !ctx.Request.Path.StartsWithSegments(AlivenessEndpointPath))

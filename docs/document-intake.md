@@ -1,4 +1,4 @@
-# Reading Inventory documents (Phase 4, #47, #48, #49, #50)
+# Reading Inventory documents (Phase 4, #47, #48, #49, #50, #52)
 
 Every document uploaded to Inventory, except a personal ID, is sent to the intake worker (`src/CoinOp.Intake.Worker`)
 to be read. The worker has no database: it gets the file through a short-lived read link.
@@ -151,8 +151,76 @@ key). Fill in the details by hand." Previews and the Playwright tests (`COINOP_S
 reader**: made-up fields, never a call to any outside service. It takes the kind from the file name
 (`contract`, `agreement`, `w9`, `coi`, `insurance`, `invoice`, `receipt`, `statement`, `passport`, `drivers`),
 else from a line `COINOP-KIND: <kind>` in the file, else from the type it was filed as; a name containing
-`unreadable` reads nothing. A line `COINOP-TITLE: <text>` gives an Other document's title as if it were read from the
+`unreadable` reads nothing, and a name containing `outage` acts out the Claude API being down: the first request for
+that document fails on every try (see Retries below), and Read again then reads it. A line `COINOP-TITLE: <text>` gives an Other document's title as if it were read from the
 page, and is masked like any value read (the e2e tests use it with made-up numbers). Tests never call the Claude API.
+
+## Retries, the dead-letter queue and tracing (#52)
+
+The worker tells failures that may pass from those that will not (`src/CoinOp.Intake.Worker/IntakeFailures.cs`):
+
+| Failure                                                                 | What happens                                        |
+|-------------------------------------------------------------------------|-----------------------------------------------------|
+| The Claude API answers 429 (rate limited), 5xx or 529 (overloaded), or cannot be reached | tried again (see below)             |
+| Fetching the file: no answer (the network), 408, 429 or 5xx from the API | tried again                                        |
+| A call that times out (not the worker shutting down)                    | tried again                                         |
+| A file type that cannot be read, a file too big, a refusal, a request the API turns down (400, 401, ...), a reply that cannot be understood, a run-out link, a personal ID or a document that looks like one | answered at once, no retry |
+| Anything else that escapes a handler (a bug)                            | dead-lettered at once, and answered as not read     |
+
+A failure that may pass is thrown as `IntakeUnavailableException` and Wolverine's failure policy
+(`IntakeFailurePolicies`) retries the message with a cooldown before each try: 2, 10 and 30 seconds by default, so
+four tries in all. The Claude SDK and the HTTP client's resilience handler also retry briefly inside each try. After
+the last try the message moves to RabbitMQ's dead-letter queue by Wolverine's convention (native dead lettering into
+`wolverine-dead-letter-queue`), and the worker answers the API as if the document was not read: `IntakeCompleted`
+with outcome `NotRead` (or `ReceiptRead` "enter by hand", `StatementPdfRead` unreadable) and a plain reason, such as
+"The Claude API was busy or could not be reached, even after several tries. Use Read again." The document shows
+**Couldn't read** with that reason under the pill, and **Read again** sends it once more with a fresh link. Nothing
+sits "Waiting" for ever.
+
+The dead-lettered message stays in `wolverine-dead-letter-queue` for a look in the RabbitMQ management page; nothing
+replays it on its own (Read again is the way back). Logs carry the message type, its id, the try count and the
+failure type (`AnthropicRateLimitException`, `HTTP 503`) only, never an exception message or what a document says.
+
+Settings, under `CoinOp:Intake:Retries` in the worker:
+
+| Setting         | Default   | Meaning                                                                      |
+|-----------------|-----------|------------------------------------------------------------------------------|
+| `DelaysSeconds` | `2,10,30` | the cooldown before each retry, in seconds: as many retries as numbers (at most ten, each up to an hour; anything else means the default) |
+
+Previews and the Playwright tests use `0.5,1,1`.
+
+### Tracing
+
+One trace in the Aspire dashboard shows the whole path: the upload request (ASP.NET Core), the outbox message
+`IntakeRequested` (Wolverine carries the W3C trace context through the outbox and RabbitMQ), the worker receiving
+and handling it, the file fetch through the read link (HttpClient), each Claude API call, and the answer
+(`DocumentClassified`, `DeadlineSuggested` or `IntakeCompleted`) handled back in the API. A retry shows as another
+handling span in the same trace.
+
+Each Claude API call is a span `claude <step>` (`classify`, `read-document`, `read-receipt`, `read-statement`) from
+the ActivitySource `CoinOp.Intake`, which ServiceDefaults adds to the tracer. It holds the model
+(`gen_ai.request.model`, `gen_ai.response.model`), the step, the token counts (`gen_ai.usage.input_tokens`,
+`gen_ai.usage.output_tokens`) and, on a failure, the exception type: never a prompt, a reply, a file name or anything
+a document says. The Anthropic SDK's own spans are turned off in the worker (`OpenTelemetry = false`), whatever the
+`ANTHROPIC_OPEN_TELEMETRY*` variables say, so nothing can add content to a trace.
+
+Automated checks: the worker tests run the real Wolverine failure policy with in-memory queues and fake readers
+(fails twice then reads; always fails; a bug; a permanent failure) and the real Claude reader over a fake HTTP
+handler (429 then a reply), and check that the Claude spans and the answer's envelope carry the same trace id as the
+upload; an API integration test checks that an upload's `traceparent` becomes the parent of `IntakeRequested`.
+
+Manual check in the Aspire dashboard (the RabbitMQ hop itself is not in the automated tests):
+
+1. Start the app (`dotnet run --project src/CoinOp.AppHost`) and open the dashboard link it prints.
+2. Upload any made-up PDF under Inventory.
+3. In **Traces**, open the trace for `POST /api/documents/vault`. It should show, under one trace id, the `api`
+   spans (the request, Wolverine sending `IntakeRequested`), the `intake` spans (receiving `IntakeRequested`, the
+   GET of the read link, `claude classify` and `claude read-document` when a key is set) and the `api` span
+   handling the answer.
+4. Open a `claude ...` span: its attributes are the model, the step and the token counts only.
+5. To see a retry: stop the `api` resource in the dashboard right after an upload, start it again, and the trace
+   shows more than one handling span; with the sample reader, upload a file whose name contains `outage` instead:
+   four tries, then the document shows "Couldn't read".
 
 ## Personal IDs
 

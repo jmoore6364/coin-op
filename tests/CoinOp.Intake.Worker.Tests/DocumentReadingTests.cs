@@ -78,13 +78,31 @@ public sealed class DocumentReadingTests
     }
 
     [Fact]
-    public async Task A_fetch_that_fails_could_not_be_read()
+    public async Task A_fetch_refused_for_good_could_not_be_read()
     {
-        var completed = await Handler(new FakeFiles(_ => throw new HttpRequestException("down")), new NoKeyDocumentReader())
+        var completed = await Handler(new FakeFiles(_ => throw new HttpRequestException("bad", null, System.Net.HttpStatusCode.BadRequest)), new NoKeyDocumentReader())
             .Answer(Request(), TestContext.Current.CancellationToken);
 
         completed.Outcome.ShouldBe(IntakeOutcomes.NotRead);
         completed.Note.ShouldBe("The document file could not be fetched. Use Read again.");
+    }
+
+    [Fact]
+    public async Task A_fetch_that_may_pass_or_a_timeout_is_thrown_to_be_tried_again()
+    {
+        // #52: the network, 429 and 5xx are tried again by Wolverine; the owner is told only after the last try.
+        var down = await Should.ThrowAsync<IntakeUnavailableException>(() => Handler(new FakeFiles(_ => throw new HttpRequestException("down")),
+            new NoKeyDocumentReader()).Answer(Request(), TestContext.Current.CancellationToken));
+        down.Reason.ShouldBe(IntakeFailures.FileUnavailable);
+
+        var slow = await Should.ThrowAsync<IntakeUnavailableException>(() => Handler(new FakeFiles(_ => throw new TaskCanceledException()),
+            new NoKeyDocumentReader()).Answer(Request(), TestContext.Current.CancellationToken));
+        slow.Reason.ShouldBe(IntakeFailures.TookTooLong);
+
+        using var stopping = new CancellationTokenSource();
+        await stopping.CancelAsync();
+        await Should.ThrowAsync<TaskCanceledException>(() => Handler(new FakeFiles(_ => throw new TaskCanceledException()),
+            new NoKeyDocumentReader()).Answer(Request(), stopping.Token));
     }
 
     [Theory]

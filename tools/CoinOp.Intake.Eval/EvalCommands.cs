@@ -109,7 +109,7 @@ public static class EvalCommands
     /// <summary>The worker's real readers: the document reader, with the receipt reader for receipts.</summary>
     public static IDocumentReader ClaudeReaders(string apiKey, string model)
     {
-        var client = new AnthropicClient { ApiKey = apiKey };
+        var client = new AnthropicClient { ApiKey = apiKey, OpenTelemetry = false };
         var receipts = new ClaudeReceiptReader(client, new ReceiptReadingOptions { Model = model }, NullLogger<ClaudeReceiptReader>.Instance);
         return new ClaudeDocumentReader(client, new DocumentReadingOptions { Model = model }, receipts, TimeProvider.System,
             NullLogger<ClaudeDocumentReader>.Instance);

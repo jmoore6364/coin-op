@@ -147,14 +147,14 @@ public sealed class ReceiptReadingTests
     }
 
     [Fact]
-    public async Task A_timeout_needs_manual_entry_but_shutting_down_still_cancels()
+    public async Task A_timeout_is_tried_again_but_shutting_down_still_cancels()
     {
         var handler = new ReceiptReceivedHandler(new TimingOutFiles(), new FakeReader(new ReceiptReading("never", null, null, null, 1, null)),
             new FixedClock(Now), NullLogger<ReceiptReceivedHandler>.Instance);
 
-        var read = await handler.Handle(Receipt(), TestContext.Current.CancellationToken);
-        read.Outcome.ShouldBe(ReceiptRead.NeedsManualEntry);
-        read.Note.ShouldBe("Reading the receipt took too long. Use Read again.");
+        // #52: Wolverine tries it again, and tells the API only after the last try.
+        var e = await Should.ThrowAsync<IntakeUnavailableException>(() => handler.Handle(Receipt(), TestContext.Current.CancellationToken));
+        e.Reason.ShouldBe(IntakeFailures.TookTooLong);
 
         using var stopping = new CancellationTokenSource();
         await stopping.CancelAsync();

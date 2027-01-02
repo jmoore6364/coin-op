@@ -22,7 +22,9 @@ builder.Services.AddSingleton(receiptOptions);
 builder.Services.AddHttpClient(HttpReceiptFileSource.ClientName, http => http.BaseAddress = new Uri(receiptOptions.ApiBaseUrl));
 builder.Services.AddSingleton<IReceiptFileSource, HttpReceiptFileSource>();
 var apiKey = ReceiptReadingOptions.ApiKey(builder.Configuration);
-if (apiKey is not null) builder.Services.AddSingleton(new AnthropicClient { ApiKey = apiKey });
+// The SDK's own spans are off, whatever the ANTHROPIC_OPEN_TELEMETRY* variables say: they could be set to hold the prompts
+// and replies. The readers' spans (IntakeTelemetry, #52) hold the model and token counts only.
+if (apiKey is not null) builder.Services.AddSingleton(new AnthropicClient { ApiKey = apiKey, OpenTelemetry = false });
 if (string.Equals(receiptOptions.Reader, "Sample", StringComparison.OrdinalIgnoreCase))
 {
     builder.Services.AddSingleton<IReceiptReader, SampleReceiptReader>();
@@ -60,8 +62,12 @@ else if (apiKey is not null)
 else
     builder.Services.AddSingleton<IDocumentReader, NoKeyDocumentReader>();
 
+// Retries (#52): a failure that may pass is tried again with these cooldowns, then dead-lettered and answered as not read.
+var retryOptions = builder.Configuration.GetSection(IntakeRetryOptions.Section).Get<IntakeRetryOptions>() ?? new();
+
 builder.UseWolverine(opts =>
 {
+    IntakeFailurePolicies.Apply(opts, retryOptions);
     var rabbit = builder.Configuration.GetConnectionString("messaging")
         ?? throw new InvalidOperationException("Connection string 'messaging' is missing.");
     opts.UseRabbitMq(new Uri(rabbit)).AutoProvision();

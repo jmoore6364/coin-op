@@ -12,8 +12,9 @@ namespace CoinOp.Intake.Worker.Documents;
 /// the JSON its schema asks for: first it names the kind of document, then it reads that kind's fields with the kind's own
 /// schema (<see cref="DocumentFields"/>). A receipt is handed to the receipt reader (#19). Reading stops at the first step for
 /// a bank statement (its rows are imported in Coins) and for anything that looks like a government ID, from which nothing is
-/// ever extracted. Only used when an API key is configured. Never logs what a document says. Anything that goes wrong
-/// (a refusal, an API error, a reply cut short) leaves the document unread with a note, instead of failing.
+/// ever extracted. Only used when an API key is configured. Never logs what a document says. A failure that may pass (the API
+/// busy or not reached) is retried by Wolverine (#52); anything else that goes wrong (a refusal, a request the API turns
+/// down, a reply cut short) leaves the document unread with a note, instead of failing.
 /// </summary>
 public sealed class ClaudeDocumentReader(
     AnthropicClient client, DocumentReadingOptions options, IReceiptReader receipts, TimeProvider clock, ILogger<ClaudeDocumentReader> logger)
@@ -61,7 +62,7 @@ public sealed class ClaudeDocumentReader(
 
         var today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
         var hint = request.DeclaredType is { Length: > 0 } declared ? $" The owner filed it as: {declared}." : "";
-        var classified = await Ask(ClassifierInstructions, ClassifierSchema, attachment, $"Which kind of document is this?{hint}", Effort.Low, ct);
+        var classified = await Ask("classify", ClassifierInstructions, ClassifierSchema, attachment, $"Which kind of document is this?{hint}", Effort.Low, ct);
         if (classified.Reading is { } failed) return failed;
         if (ParseClassification(classified.Json!) is not { } classification)
             return DocumentReading.Nothing("The reply could not be understood. Use Read again later.");
@@ -79,7 +80,7 @@ public sealed class ClaudeDocumentReader(
         }
 
         var specs = DocumentFields.For(classification.Kind);
-        var read = await Ask(ReaderInstructions(classification.Kind, specs), SchemaFor(specs), attachment,
+        var read = await Ask("read-document", ReaderInstructions(classification.Kind, specs), SchemaFor(specs), attachment,
             $"Read this {classification.Kind} document.", Effort.Medium, ct);
         if (read.Reading is { } notRead) return notRead;
         if (ParseFields(read.Json!, specs) is not { } fields)
@@ -195,10 +196,14 @@ public sealed class ClaudeDocumentReader(
         }
     }
 
-    /// <summary>One call: the reply's JSON text, or a reading that says why there is none.</summary>
-    private async Task<(string? Json, DocumentReading? Reading)> Ask(
+    /// <summary>
+    /// One call: the reply's JSON text, or a reading that says why there is none. A failure that may pass (429, 5xx, not
+    /// reached, a timeout) is thrown as <see cref="IntakeUnavailableException"/> so Wolverine tries the message again (#52).
+    /// </summary>
+    private async Task<(string? Json, DocumentReading? Reading)> Ask(string step,
         string instructions, Dictionary<string, JsonElement> schema, BetaContentBlockParam attachment, string question, Effort effort, CancellationToken ct)
     {
+        using var span = IntakeTelemetry.StartClaudeCall(step, options.Model);
         try
         {
             var response = await client.Beta.Messages.Create(new MessageCreateParams
@@ -222,6 +227,7 @@ public sealed class ClaudeDocumentReader(
                     },
                 ],
             }, ct);
+            IntakeTelemetry.Answered(span, response);
 
             if (response.StopReason?.Raw() != "end_turn")
             {
@@ -233,8 +239,10 @@ public sealed class ClaudeDocumentReader(
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             // The type only: an exception message could carry request details.
+            IntakeTelemetry.Failed(span, e);
             logger.LogWarning("Document reading failed: {Error}", e.GetType().Name);
-            return (null, DocumentReading.Nothing("The Claude API could not be reached. Use Read again later."));
+            if (IntakeFailures.ClaudeFailure(e, ct) is { } retry) throw retry;
+            return (null, DocumentReading.Nothing("The Claude API turned the request down. Fill in the details by hand."));
         }
     }
 
