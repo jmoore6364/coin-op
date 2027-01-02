@@ -21,6 +21,7 @@ export const NAV: readonly NavItem[] = [
   { path: 'levels', plain: 'Deadlines', arcade: 'Levels', icon: '◷', phase: 2, built: true, summary: 'Filings, renewals and client requirements. Clear each level on time to keep your streak.' },
   { path: 'worlds', plain: 'Clients', arcade: 'Worlds', icon: '⚑', phase: 3, built: true, summary: 'Clients and contracts, with income received against expected.' },
   { path: 'inventory', plain: 'Documents', arcade: 'Inventory', icon: '▤', phase: 2, built: true, summary: 'The document vault. Power-ups (W-9, COI, good standing) attach in one click.' },
+  { path: 'review', plain: 'To review', arcade: 'Loot', icon: '◈', phase: 4, built: true, summary: 'What the intake worker read from new documents, waiting for you: confirm it, change the kind or reject it. Nothing is filed before you confirm.' },
   { path: 'coins', plain: 'Money', arcade: 'Coins', icon: '◎', phase: 1, built: true, summary: 'Coins in and out: bank statement import into the event-sourced ledger.' },
   { path: 'receipts', plain: 'Receipts', arcade: 'Tickets', icon: '✎', phase: 1, built: true, summary: 'Receipt photos and PDFs, uploaded from the browser or a phone.' },
   { path: 'lives', plain: 'Subscriptions', arcade: 'Lives', icon: '♥', phase: 1, built: true, summary: 'Every recurring charge. One unused for 60 days drains a life until you review it.' },

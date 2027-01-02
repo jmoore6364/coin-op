@@ -55,10 +55,11 @@ public sealed partial class DocumentsModule
             var today = Today(clock);
             await using var session = store.QuerySession(user.TenantId.Value);
             var list = await session.Query<VaultDocument>().Where(d => d.EntityId == entityId && d.DeletedAt == null).ToListAsync(ct);
+            var suggestions = await SuggestionsOf(session, entityId, ct);
             return TypedResults.Ok(list
                 .OrderBy(d => d.Title, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(d => d.CreatedAt)
-                .Select(d => VaultDocumentResponse.From(d, today))
+                .Select(d => VaultDocumentResponse.From(d, today, suggestions))
                 .ToList());
         }).WithName("ListVaultDocuments");
 
@@ -120,7 +121,7 @@ public sealed partial class DocumentsModule
 
             await using var session = store.QuerySession(user.TenantId.Value);
             return await LoadLive(session, id, entityId, ct) is { } document
-                ? TypedResults.Ok(VaultDocumentResponse.From(document, Today(clock)))
+                ? TypedResults.Ok(VaultDocumentResponse.From(document, Today(clock), await SuggestionsOf(session, document, ct)))
                 : TypedResults.NotFound();
         }).WithName("GetVaultDocument");
 
@@ -414,8 +415,15 @@ public sealed class VaultDocument : ITenanted
     public double? IntakeKindConfidence { get; set; }
     /// <summary>What was read (#48), masked. Only for a document that was read; suggestions until the owner reviews them.</summary>
     public List<VaultIntakeField> IntakeFields { get; set; } = [];
-    /// <summary>The deadlines the document suggests (#48). Suggestions only: nothing is created in Levels from them yet.</summary>
-    public List<VaultSuggestedDeadline> IntakeDeadlines { get; set; } = [];
+    /// <summary>
+    /// How many deadlines the worker said it suggests (#50). They arrive as their own messages and are kept as
+    /// <see cref="VaultDeadlineSuggestion"/> documents, not here, so two arriving at once never overwrite each other.
+    /// </summary>
+    public int IntakeDeadlinesExpected { get; set; }
+    /// <summary>The date on the document (signed, issued, started), set when the owner confirms it in the review queue (#50).</summary>
+    public DateOnly? DocumentDate { get; set; }
+    /// <summary>When the owner confirmed what was read (#50).</summary>
+    public DateTimeOffset? FiledAt { get; set; }
 
     [JsonIgnore]
     public VaultFileVersion Current => Versions[^1];
@@ -463,10 +471,15 @@ public sealed record VaultDocumentResponse(
     string? IntakeKind,
     double? IntakeKindConfidence,
     List<VaultIntakeField> IntakeFields,
-    List<VaultSuggestedDeadline> IntakeDeadlines)
+    List<VaultSuggestedDeadline> IntakeDeadlines,
+    DateOnly? DocumentDate)
 {
     /// <param name="today">For <see cref="Expiry"/> and <see cref="DaysToExpiry"/> (#29).</param>
-    public static VaultDocumentResponse From(VaultDocument d, DateOnly today)
+    /// <param name="suggestions">
+    /// Suggested deadlines kept for documents (#50); only those of this document's current request are shown, and only while it
+    /// waits for review.
+    /// </param>
+    public static VaultDocumentResponse From(VaultDocument d, DateOnly today, IEnumerable<VaultDeadlineSuggestion>? suggestions = null)
     {
         var current = d.Current;
         return new(d.Id, d.EntityId, d.Type, d.Title, d.ExpiresOn, d.CreatedAt, current.Number, current.FileName, current.ContentType,
@@ -487,7 +500,8 @@ public sealed record VaultDocumentResponse(
             VaultIdDocuments.IsIdDocument(d.Type) ? null : d.IntakeKind,
             VaultIdDocuments.IsIdDocument(d.Type) ? null : d.IntakeKindConfidence,
             VaultIdDocuments.IsIdDocument(d.Type) ? [] : d.IntakeFields,
-            VaultIdDocuments.IsIdDocument(d.Type) ? [] : d.IntakeDeadlines);
+            VaultIdDocuments.IsIdDocument(d.Type) ? [] : VaultReview.Pending(d, suggestions ?? []),
+            d.DocumentDate);
     }
 
     private static string UrlOf(VaultDocument d, int? version) =>

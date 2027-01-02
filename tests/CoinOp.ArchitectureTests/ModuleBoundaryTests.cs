@@ -139,6 +139,38 @@ public sealed class ModuleBoundaryTests
         result.IsSuccessful.ShouldBeTrue(Describe(result));
     }
 
+    /// <summary>
+    /// The review queue (#50): confirming a read document in Inventory makes Levels deadlines and a draft Worlds contract only
+    /// through events Documents publishes (CoinOp.Contracts.Documents: DocumentDeadlineConfirmed, ContractDocumentConfirmed).
+    /// Documents knows neither listener: it references neither module nor their contracts. Levels and Worlds consume the events
+    /// from Contracts, never Documents itself. DeadlineSourcesTests and ClientsTests check at run time that each store keeps to
+    /// its own schema while handling them.
+    /// </summary>
+    [Fact]
+    public void The_review_queue_reaches_Levels_and_Worlds_only_through_published_events()
+    {
+        var documents = ModuleCatalog.All.Single(m => m.Name == "Documents").GetType().Assembly;
+        var clients = ModuleCatalog.All.Single(m => m.Name == "Clients").GetType().Assembly;
+        var deadlines = ModuleCatalog.All.Single(m => m.Name == "Deadlines").GetType().Assembly;
+
+        documents.GetReferencedAssemblies().Select(r => r.Name).ShouldNotContain(n => n == "CoinOp.Clients" || n == "CoinOp.Deadlines");
+        Types.InAssembly(documents).ShouldNot()
+            .HaveDependencyOnAny("CoinOp.Clients", "CoinOp.Deadlines", "CoinOp.Contracts.Clients", "CoinOp.Contracts.Deadlines").GetResult()
+            .IsSuccessful.ShouldBeTrue();
+        Types.InAssembly(documents).That().HaveName("VaultReview").Should().HaveDependencyOn("CoinOp.Contracts.Documents").GetResult()
+            .IsSuccessful.ShouldBeTrue();
+
+        // The listeners take the events from Contracts.
+        Types.InAssembly(clients).That().HaveName("ContractDocumentConfirmedHandler").Should().HaveDependencyOn("CoinOp.Contracts.Documents").GetResult()
+            .IsSuccessful.ShouldBeTrue();
+        Types.InAssembly(deadlines).That().HaveName("DeadlineSourceHandler").Should().HaveDependencyOn("CoinOp.Contracts.Documents").GetResult()
+            .IsSuccessful.ShouldBeTrue();
+        clients.GetReferencedAssemblies().Select(r => r.Name).ShouldNotContain("CoinOp.Documents");
+        foreach (var e in new[] { typeof(CoinOp.Contracts.Documents.DocumentDeadlineConfirmed), typeof(CoinOp.Contracts.Documents.ContractDocumentConfirmed),
+                     typeof(DocumentClassified), typeof(DeadlineSuggested) })
+            e.Assembly.GetName().Name.ShouldBe("CoinOp.Contracts");
+    }
+
     [Fact]
     public void Every_module_owns_a_distinct_schema()
     {

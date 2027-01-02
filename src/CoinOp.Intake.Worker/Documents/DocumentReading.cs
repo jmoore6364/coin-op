@@ -71,10 +71,10 @@ public static class DocumentReadings
             .Select(f => new ExtractedField(f.Name!, f.Value!, Confidence(f.Confidence)))
             .ToList();
         var deadlines = reading.SuggestedDeadlines
-            .Select(d => (Title: ReceiptReadings.Clean(d.Title, ReceiptReadings.MaxMerchantLength), d.DueOn, Reason: ReceiptReadings.Clean(d.Reason, MaxNoteLength)))
+            .Select(d => (Title: ReceiptReadings.Clean(d.Title, ReceiptReadings.MaxMerchantLength), d.DueOn, Reason: ReceiptReadings.Clean(d.Reason, MaxNoteLength), d.Kind))
             .Where(d => d.Title is not null)
             .Take(MaxDeadlines)
-            .Select(d => new SuggestedDeadline(d.Title!, d.DueOn, d.Reason ?? ""))
+            .Select(d => new SuggestedDeadline(d.Title!, d.DueOn, d.Reason ?? "", DeadlineKind(d.Kind)))
             .ToList();
         var read = fields.Count > 0 || IntakeDocumentKinds.ClassifyOnly.Contains(kind);
         return Message(request, read ? kind : IntakeDocumentKinds.Unknown, read ? fields : [], read ? deadlines : [],
@@ -82,6 +82,31 @@ public static class DocumentReadings
             ReceiptReadings.Clean(reading.Note, MaxNoteLength) ?? (read ? null : "Nothing could be read from this document."),
             completedAt, read ? kindConfidence : 0);
     }
+
+    /// <summary>
+    /// What goes back on the results queue (#50), from the checked answer: for a document that was read,
+    /// <see cref="DocumentClassified"/> and one <see cref="DeadlineSuggested"/> per suggested deadline; for anything else (not
+    /// read, a run-out link, a personal ID or one that looks like it) only <see cref="IntakeCompleted"/>, with its outcome and
+    /// note and never a field. One path each, so nothing read can travel on <see cref="IntakeCompleted"/>.
+    /// </summary>
+    public static IReadOnlyList<object> Outgoing(IntakeCompleted answer)
+    {
+        if (answer.Outcome != IntakeOutcomes.Read || answer.DocumentKind == IntakeDocumentKinds.GovernmentId)
+            return [answer with { Fields = [], SuggestedDeadlines = [] }];
+
+        var messages = new List<object>(answer.SuggestedDeadlines.Count + 1)
+        {
+            new DocumentClassified(answer.RequestId, answer.TenantId, answer.EntityId, answer.DocumentId, answer.DocumentKind,
+                answer.KindConfidence, answer.Fields, answer.SuggestedDeadlines.Count, answer.CompletedAt, answer.Note),
+        };
+        messages.AddRange(answer.SuggestedDeadlines.Select((d, i) => new DeadlineSuggested(answer.RequestId, answer.TenantId,
+            answer.EntityId, answer.DocumentId, i, answer.DocumentKind, d.Title, d.DueOn, d.Reason, d.Kind, answer.CompletedAt)));
+        return messages;
+    }
+
+    /// <summary>The Levels kind a suggestion may have: Renewal or Task, anything else a Task.</summary>
+    private static string DeadlineKind(string? kind) =>
+        string.Equals(kind, IntakeDeadlineKinds.Renewal, StringComparison.OrdinalIgnoreCase) ? IntakeDeadlineKinds.Renewal : IntakeDeadlineKinds.Task;
 
     /// <summary>An amount field's value when it is a plain whole number of cents, which masking would spoil; else null.</summary>
     private static string? RawAmount(string name, string? value) =>

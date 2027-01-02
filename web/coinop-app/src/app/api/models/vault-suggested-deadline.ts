@@ -3,6 +3,8 @@
 
 export interface VaultSuggestedDeadline {
   dueOn: string;
+  id: string;
+  kind: string;
   reason: string;
   title: string;
 }

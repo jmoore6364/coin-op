@@ -18,6 +18,10 @@ namespace CoinOp.Deadlines;
 // "Renew <client>: <contract>" due on the end date, and ClientRequirementDue a ClientRequirement "<document> for <client>"
 // due on its renew-by date. Deadlines only reads the events (CoinOp.Contracts), never the other modules' data or schemas.
 //
+// The review queue (#50) adds one more: DocumentDeadlineConfirmed, a suggested deadline the owner kept when confirming a read
+// document, becomes a deadline of its kind (Renewal or Task) with the title the owner left, the reason as its notes, and the
+// document as its source ("from Inventory"). It shares the document's key, so an expiry notice for the same day adds nothing.
+//
 // Once per source and date: a DeadlineSourceNotice, keyed by module, record and date, is saved with the deadline. A
 // redelivered event finds it and adds nothing, even after the deadline was done, skipped or deleted. A new date (a renewed
 // certificate, the next bill) is a new notice and a new deadline.
@@ -114,6 +118,15 @@ public static class DeadlineSources
         new(e.TenantId, e.EntityId, Subscriptions, e.SubscriptionId, e.BillsOn, Title("", e.Vendor, " renews"),
             e.Drained ? $"Unused for {SubscriptionRules.DrainedAfterDays} days or more: keep it or cancel it before it bills." : null);
 
+    /// <summary>A suggested deadline the owner kept in the review queue (#50), as the owner left it. Its kind is Renewal or Task.</summary>
+    public static SourcedDeadline From(DocumentDeadlineConfirmed e) =>
+        new(e.TenantId, e.EntityId, Documents, e.DocumentId, e.DueOn, Title("", e.Title, ""), string.IsNullOrWhiteSpace(e.Reason) ? null : e.Reason.Trim(),
+            KindOf(e.Kind));
+
+    /// <summary>The kind a confirmed suggestion names: Renewal, Filing, ClientRequirement or Task; anything else a Task.</summary>
+    public static DeadlineKind KindOf(string? kind) =>
+        Enum.TryParse<DeadlineKind>(kind, ignoreCase: true, out var k) && Enum.IsDefined(k) && !int.TryParse(kind, out _) ? k : DeadlineKind.Task;
+
     /// <summary>A contract ending soon (#42): "Renew Sample Client: Retainer", due on the end date.</summary>
     public static SourcedDeadline From(ContractRenewalDue e) =>
         new(e.TenantId, e.EntityId, Clients, e.ContractId, e.EndsOn, Title("Renew ", Join(e.ClientName, e.ContractTitle), ""), null);
@@ -198,5 +211,8 @@ public static class DeadlineSourceHandler
         await DeadlineSources.Add(store, DeadlineSources.From(message), clock, ct);
 
     public static async Task Handle(ClientRequirementDue message, IDeadlinesStore store, TimeProvider clock, CancellationToken ct) =>
+        await DeadlineSources.Add(store, DeadlineSources.From(message), clock, ct);
+
+    public static async Task Handle(DocumentDeadlineConfirmed message, IDeadlinesStore store, TimeProvider clock, CancellationToken ct) =>
         await DeadlineSources.Add(store, DeadlineSources.From(message), clock, ct);
 }

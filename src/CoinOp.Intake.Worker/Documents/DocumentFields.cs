@@ -274,14 +274,15 @@ public static class DocumentFields
     }
 
     /// <summary>
-    /// The deadlines the fields suggest, only those from today on. Suggestions only: nothing is created from them in Levels yet.
+    /// The deadlines the fields suggest, only those from today on, each with the Levels kind it would be. Suggestions only:
+    /// nothing is created from them in Levels until the owner picks them in the review queue (#50).
     /// </summary>
     public static IReadOnlyList<SuggestedDeadline> Deadlines(string kind, IReadOnlyDictionary<string, (string Value, double Confidence)> values, DateOnly today)
     {
         var deadlines = new List<SuggestedDeadline>();
-        void Add(string title, DateOnly? on, string reason)
+        void Add(string title, DateOnly? on, string reason, string deadlineKind)
         {
-            if (on is { } day && day >= today) deadlines.Add(new SuggestedDeadline(title, day, reason));
+            if (on is { } day && day >= today) deadlines.Add(new SuggestedDeadline(title, day, reason, deadlineKind));
         }
         string? Text(string name) => values.TryGetValue(name, out var v) ? v.Value : null;
 
@@ -289,13 +290,14 @@ public static class DocumentFields
         {
             case IntakeDocumentKinds.Contract:
                 var contract = Text(Names.Title) ?? Text(Names.ClientName) ?? "contract";
-                Add($"Give notice: {contract}", Day(values, Names.NoticeDate), "The last day to give notice, as the contract states it.");
+                Add($"Give notice: {contract}", Day(values, Names.NoticeDate), "The last day to give notice, as the contract states it.", IntakeDeadlineKinds.Renewal);
                 Add($"Contract ends: {contract}", Day(values, Names.EndDate),
-                    Text(Names.RenewalTerms) is { } renewal ? $"The contract's end date. {renewal}" : "The contract's end date: renew it or wrap up.");
+                    Text(Names.RenewalTerms) is { } renewal ? $"The contract's end date. {renewal}" : "The contract's end date: renew it or wrap up.",
+                    IntakeDeadlineKinds.Renewal);
                 break;
             case IntakeDocumentKinds.CertificateOfInsurance:
                 Add($"Certificate of insurance expires: {Text(Names.Insurer) ?? Text(Names.PolicyType) ?? "policy"}",
-                    Day(values, Names.ExpiryDate), "Ask for a new certificate before this day.");
+                    Day(values, Names.ExpiryDate), "Ask for a new certificate before this day.", IntakeDeadlineKinds.Renewal);
                 break;
             case IntakeDocumentKinds.W9:
                 // A yearly check that it is still current, a year after it was signed (today, if that year is already over).
@@ -303,15 +305,15 @@ public static class DocumentFields
                 {
                     var next = signed.AddYears(1);
                     Add($"Check the W-9 is current: {Text(Names.BusinessName) ?? Text(Names.Name) ?? "W-9"}", next < today ? today : next,
-                        "A yearly check that the details on file have not changed.");
+                        "A yearly check that the details on file have not changed.", IntakeDeadlineKinds.Task);
                 }
                 break;
             case IntakeDocumentKinds.Invoice:
                 Add($"Invoice due: {Text(Names.Issuer) ?? "invoice"}" + (Text(Names.InvoiceNumber) is { } number ? $" {number}" : ""),
-                    Day(values, Names.DueDate), "The due date on the invoice.");
+                    Day(values, Names.DueDate), "The due date on the invoice.", IntakeDeadlineKinds.Task);
                 break;
             case IntakeDocumentKinds.Other:
-                Add($"Expires: {Text(Names.Title) ?? "document"}", Day(values, Names.ExpiryDate), "The expiry date on the document.");
+                Add($"Expires: {Text(Names.Title) ?? "document"}", Day(values, Names.ExpiryDate), "The expiry date on the document.", IntakeDeadlineKinds.Renewal);
                 break;
         }
         return deadlines.OrderBy(d => d.DueOn).ToList();

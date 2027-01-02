@@ -57,6 +57,9 @@ Documents, Subscriptions or Clients modules (or to Npgsql directly), and an inte
 Deadlines store sends and checks that each one stays in the `deadlines` schema.
 
 - `DocumentExpiring` (Inventory, #29) becomes `Renew <document title>`, due on the expiry date.
+- `DocumentDeadlineConfirmed` (Inventory's review queue, #50) becomes the deadline the owner kept and confirmed, with its
+  title, date and kind (`Renewal` or `Task`) as confirmed and the reader's reason as notes. It shares the document's key,
+  so a confirmed deadline and the document's own expiry notice on the same day make one deadline.
 - `RenewalDue` (Lives) becomes `<vendor> renews`, due on the bill date. A drained one gets a note to keep or cancel it.
 - `ContractRenewalDue` (Worlds, #42) becomes `Renew <client>: <contract title>`, a `Renewal` due on the contract's end date.
 - `ClientRequirementDue` (Worlds, #42) becomes `<document> for <client>` (such as "Certificate of insurance for Sample
@@ -108,6 +111,7 @@ the next 7 days or overdue:
 - documents that have expired or expire within 7 days (Inventory),
 - drained lives and lives renewing within 7 days (Lives), each with its own price,
 - receipts waiting in the review queue, one line per player (Tickets),
+- documents read and waiting in the document review queue, one line per player (Loot, #50; counted from Inventory's list),
 - overdue expected payments, each with what is past due on it, contracts ending within 7 days, and active contracts
   already past their end date (Worlds, #41).
 

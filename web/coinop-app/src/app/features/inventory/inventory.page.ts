@@ -1,6 +1,7 @@
 import { Component, computed, DestroyRef, effect, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { Api } from '../../api/api';
 import { createVaultShareLink } from '../../api/fn/documents/create-vault-share-link';
 import { deleteVaultDocument } from '../../api/fn/documents/delete-vault-document';
@@ -75,7 +76,7 @@ const READING_POLL_MS = 3000;
  */
 @Component({
   selector: 'co-inventory-page',
-  imports: [ReactiveFormsModule, PacketsPanel],
+  imports: [ReactiveFormsModule, RouterLink, PacketsPanel],
   templateUrl: './inventory.page.html',
 })
 export class InventoryPage {

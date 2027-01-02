@@ -1,4 +1,4 @@
-# Reading Inventory documents (Phase 4, #47, #48, #49)
+# Reading Inventory documents (Phase 4, #47, #48, #49, #50)
 
 Every document uploaded to Inventory, except a personal ID, is sent to the intake worker (`src/CoinOp.Intake.Worker`)
 to be read. The worker has no database: it gets the file through a short-lived read link.
@@ -11,16 +11,19 @@ to be read. The worker has no database: it gets the file through a short-lived r
    Protection, time limited, and names the tenant, the entity, the document and the version: it serves that one file
    and nothing else. The file is decrypted only when it is streamed through the link.
 2. The worker fetches the file, reads it, masks every text (`AccountNumbers.Mask`: only the last four digits of any
-   number survive) and sends `IntakeCompleted` back on `coinop.intake.results`. It logs ids and counts only.
+   number survive) and answers on `coinop.intake.results`. A document that was read comes back as one
+   `DocumentClassified` (the kind, its confidence, the fields and how many deadlines follow) plus one
+   `DeadlineSuggested` per suggested deadline. A document that was not read (couldn't read, skipped, a personal ID)
+   comes back as `IntakeCompleted`, with no fields. It logs ids and counts only.
 3. The document's **intake status** is shown as a pill on the Inventory list:
 
    | Status                | Meaning                                                                   |
    |-----------------------|---------------------------------------------------------------------------|
    | Waiting to be read    | Sent to the worker; the page looks again every few seconds.               |
-   | Read - needs review   | Fields were read and wait for review (review queue: later in Phase 4).    |
+   | Read - needs review   | Fields were read and wait in the review queue (**Loot** / To review).     |
    |                       | "Looks like" names the kind; **What was read** shows the fields, how sure |
    |                       | the reader was of each, and the suggested deadlines.                      |
-   | Filed / Rejected      | Set from the review queue (later in Phase 4).                             |
+   | Filed / Rejected      | Confirmed or rejected in the review queue.                                |
    | Couldn't read         | Nothing was read; the reason is shown under the pill.                     |
    | Skipped (personal ID) | A driver's license, passport, state or other government ID: never sent.   |
    |                       | Also a document that turned out to look like one: nothing read is kept.   |
@@ -55,8 +58,39 @@ The answer then goes through pure checks before anything is sent back: dates mus
 (2000 to 2100; a receipt's, an invoice's issue or a W-9's signed date not in the future), amounts whole
 non-negative cents (at most ten million dollars), choices one of the listed values, and an end before its start
 (a contract's end, a certificate's expiry, an invoice's due date) is dropped with a note. Only deadlines from today
-on are suggested. They travel in `IntakeCompleted` and are shown under **What was read**: nothing is created in
-Levels yet, and nothing is filed until the review queue (later in Phase 4).
+on are suggested. They travel as `DeadlineSuggested` messages and are shown under **What was read** and in the
+review queue: nothing is created in Levels and nothing is filed until the owner confirms it there.
+
+## The review queue (#50)
+
+**Loot** (plain name **To review**, `/review`) lists the selected player's documents that were read and wait for the
+owner, newest first. Home's "Needs you this week" shows one line per player: "N documents to review". Each item shows
+the document (with a download link), the kind and how sure the reader was, every field read with its confidence, and
+the suggested deadlines.
+
+- **Review** opens a form filled in from what was read: the kind (change it if the reader got it wrong; the title,
+  document date and expiry follow the new kind), the title, the date on the document, the expiry date, and each
+  suggested deadline with a checkbox (uncheck to leave it out), its title and its date, all editable.
+- **Confirm and file** files the document in Inventory (its type, title, expiry and document date as confirmed,
+  status Filed) and, for each deadline kept, publishes `DocumentDeadlineConfirmed`. Levels consumes it and adds the
+  deadline "from Inventory", keyed on the document and the date like the document's own expiry notice: a
+  redelivery, a second confirm or the expiry sweep never makes a second one, and a deadline deleted or completed is
+  never made again.
+- **Contracts** also need a client and the terms (billing in Worlds' shape). The client is picked from the player's
+  clients (the one named as read is picked when the name matches) or a new one is named. Confirming publishes
+  `ContractDocumentConfirmed`; Worlds consumes it and starts a **Draft** contract, creating the client if needed. It
+  is never signed from here: sign it in Worlds. Documents never references Clients; the event is the only link.
+- **Receipts and bank statements are simply filed** in Inventory as documents, with no deadlines. Matching a receipt
+  to a charge is done under Tickets (Receipts); importing a statement's rows under Coins (Money).
+- **Reject** (after a confirm) files nothing: the document stays in Inventory with status Rejected, and the
+  suggestions are dropped. **Read again** in Inventory can send it to be read once more.
+
+Redelivery is safe: each `DeadlineSuggested` is stored under an id made from the request and its index, so a second
+copy overwrites the first, and messages for an older request (after Read again), for a document already reviewed, or
+for a personal ID are ignored. A `DocumentClassified` that names a government ID marks the document Skipped and keeps
+nothing read. The API checks the confirmation again (kinds, titles up to 120 characters, dates, billing) and masks
+every title and name like any value read. Filed and "What was read rejected" entries are added to the document's
+history.
 
 ### Personal IDs and numbers that are never kept
 

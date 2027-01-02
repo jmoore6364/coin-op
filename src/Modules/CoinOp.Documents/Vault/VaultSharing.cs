@@ -84,4 +84,8 @@ public enum VaultAuditAction
     /// <summary>The owner changed (or cleared) the expiry date without a new file (#29).</summary>
     ExpiryChanged,
     Deleted,
+    /// <summary>The owner confirmed what was read in the review queue (#50) and the document was filed.</summary>
+    Filed,
+    /// <summary>The owner turned down what was read in the review queue (#50).</summary>
+    ReadingRejected,
 }

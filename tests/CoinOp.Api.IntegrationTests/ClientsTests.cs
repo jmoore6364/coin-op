@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using CoinOp.Clients;
 using CoinOp.Contracts.Clients;
+using CoinOp.Contracts.Documents;
 using CoinOp.Deadlines;
 using CoinOp.Contracts.Ledger;
 using Marten;
@@ -424,6 +425,10 @@ public sealed class ClientsTests(ApiFactory factory)
             await Ok(ending, "end", new EndContractRequest(today.AddDays(-10), "Schema check done"));
             foreach (var d in (await _client.GetFromJsonAsync<List<DeadlineResponse>>($"/api/deadlines?entityId={Business}", Ct))!.Where(d => d.SourceId == ending.Id.ToString()))
                 (await _client.DeleteAsync($"/api/deadlines/{d.Id}?entityId={Business}", Ct)).EnsureSuccessStatusCode();
+            // A contract confirmed in Inventory's review queue (#50) becomes a draft, under a new client of that name.
+            await factory.Host.TrackActivity().Timeout(TimeSpan.FromSeconds(30)).ExecuteAndWaitAsync((IMessageContext context) => context.PublishAsync(
+                new ContractDocumentConfirmed(tenant, Business, Guid.NewGuid(), Guid.CreateVersion7(), null, $"Sample Client {Tag()}", "Schema check from a document",
+                    new DateOnly(2027, 1, 1), null, new ContractDocumentBilling("Hourly", HourlyRateCents: 15_000, Cadence: "Monthly"), DateTimeOffset.UtcNow)).AsTask());
             (await _client.GetAsync($"/api/clients?entityId={Business}", Ct)).EnsureSuccessStatusCode();
             (await _client.GetAsync($"/api/clients/{client.Id}/contracts?entityId={Business}", Ct)).EnsureSuccessStatusCode();
             (await _client.PutAsJsonAsync($"/api/clients/{client.Id}?entityId={Business}", new ClientDetails(client.Name, null, "x"), Ct))

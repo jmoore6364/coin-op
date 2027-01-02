@@ -5,6 +5,7 @@ import {
   fromContractsEnding,
   fromDeadlines,
   fromDocuments,
+  fromDocumentsToReview,
   fromLives,
   fromOverduePayments,
   fromReceipts,
@@ -46,6 +47,21 @@ describe('needs you this week', () => {
       ['inventory:y', 'expires in 5 days', 'pill-warn'],
     ]);
     expect(items[0]).toMatchObject({ entityName: 'Personal', path: '/inventory', amountCents: null });
+  });
+
+  it('counts documents waiting in the review queue as one item per player (#50)', () => {
+    const waiting = { ...vaultDoc('r1', 'Current', null), intakeStatus: 'NeedsReview' as const };
+    const filed = { ...vaultDoc('r2', 'Current', null), intakeStatus: 'Filed' as const };
+    expect(fromDocumentsToReview(ACME, [filed, vaultDoc('w', 'Current', null)])).toEqual([]);
+    expect(fromDocumentsToReview(ACME, [waiting, filed])[0]).toMatchObject({
+      key: 'review:b',
+      source: 'review',
+      title: '1 document to review',
+      status: 'waiting for you',
+      days: null,
+      path: '/review',
+    });
+    expect(fromDocumentsToReview(ACME, [waiting, { ...waiting, id: 'r3' }])[0].title).toBe('2 documents to review');
   });
 
   it('takes drained lives and lives renewing this week, each with its own price', () => {

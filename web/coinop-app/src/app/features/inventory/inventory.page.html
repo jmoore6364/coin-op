@@ -337,8 +337,8 @@
                       }
                     </ul>
                     <p class="text-[12px] text-ink3 mt-2 mb-0">
-                      Suggestions only: check them against the document. Nothing has been filed or added to
-                      {{ session.arcadeMode() ? 'Levels' : 'Deadlines' }}.
+                      Suggestions only: nothing is filed or added to {{ session.arcadeMode() ? 'Levels' : 'Deadlines' }} until you confirm it under
+                      <a routerLink="/review" class="text-cyan" data-testid="vault-read-review">{{ session.arcadeMode() ? 'Loot' : 'To review' }}</a>.
                     </p>
                   </div>
                 </section>

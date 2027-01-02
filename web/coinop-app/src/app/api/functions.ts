@@ -247,6 +247,12 @@ export type { CreateVaultPacketLink$Params as CreateVaultPacketLink$Params } fro
 export { createVaultPacketLink as createVaultPacketLink } from './fn/documents/create-vault-packet-link';
 export type { RevokeVaultPacketLink$Params as RevokeVaultPacketLink$Params } from './fn/documents/revoke-vault-packet-link';
 export { revokeVaultPacketLink as revokeVaultPacketLink } from './fn/documents/revoke-vault-packet-link';
+export type { ListReviewItems$Params as ListReviewItems$Params } from './fn/documents/list-review-items';
+export { listReviewItems as listReviewItems } from './fn/documents/list-review-items';
+export type { ConfirmReviewItem$Params as ConfirmReviewItem$Params } from './fn/documents/confirm-review-item';
+export { confirmReviewItem as confirmReviewItem } from './fn/documents/confirm-review-item';
+export type { RejectReviewItem$Params as RejectReviewItem$Params } from './fn/documents/reject-review-item';
+export { rejectReviewItem as rejectReviewItem } from './fn/documents/reject-review-item';
 export type { GetDeadlinesStatus$Params as GetDeadlinesStatus$Params } from './fn/deadlines/get-deadlines-status';
 export { getDeadlinesStatus as getDeadlinesStatus } from './fn/deadlines/get-deadlines-status';
 export type { ListDeadlines$Params as ListDeadlines$Params } from './fn/deadlines/list-deadlines';

@@ -69,6 +69,9 @@ builder.UseWolverine(opts =>
     opts.ListenToRabbitQueue(IntakeQueues.Receipts);
     opts.ListenToRabbitQueue(IntakeQueues.Statements);
     opts.PublishMessage<IntakeCompleted>().ToRabbitQueue(IntakeQueues.Results);
+    // A document that was read comes back as its classification and one message per suggested deadline (#50).
+    opts.PublishMessage<DocumentClassified>().ToRabbitQueue(IntakeQueues.Results);
+    opts.PublishMessage<DeadlineSuggested>().ToRabbitQueue(IntakeQueues.Results);
     opts.PublishMessage<ReceiptRead>().ToRabbitQueue(IntakeQueues.Results);
     opts.PublishMessage<StatementPdfRead>().ToRabbitQueue(IntakeQueues.Results);
 });

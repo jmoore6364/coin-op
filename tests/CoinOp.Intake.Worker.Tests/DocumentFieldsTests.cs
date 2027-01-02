@@ -43,6 +43,8 @@ public sealed class DocumentFieldsTests
             ("Contract ends: Consulting agreement", new DateOnly(2027, 12, 31)),
         ]);
         reading.SuggestedDeadlines[1].Reason.ShouldBe("The contract's end date. Renews yearly.");
+        // Both would be renewals in Levels (#50).
+        reading.SuggestedDeadlines.ShouldAllBe(d => d.Kind == IntakeDeadlineKinds.Renewal);
     }
 
     [Fact]
@@ -78,7 +80,7 @@ public sealed class DocumentFieldsTests
         Value(reading, Names.TinLastFour).ShouldBe("1234");
         Value(reading, Names.TaxClassification).ShouldBe("LimitedLiabilityCompany");
         reading.SuggestedDeadlines.ShouldHaveSingleItem().ShouldBe(new SuggestedDeadline(
-            "Check the W-9 is current: Acme LLC", new DateOnly(2027, 12, 20), "A yearly check that the details on file have not changed."));
+            "Check the W-9 is current: Acme LLC", new DateOnly(2027, 12, 20), "A yearly check that the details on file have not changed.", IntakeDeadlineKinds.Task));
 
         // Signed more than a year ago: the check is due now. A classification not on the form, a short TIN and a future signature are dropped.
         var old = Check(IntakeDocumentKinds.W9, (Names.Name, "Owner"), (Names.SignedDate, "2025-06-01"), (Names.TinLastFour, "12"),
@@ -95,7 +97,7 @@ public sealed class DocumentFieldsTests
         var reading = Check(IntakeDocumentKinds.CertificateOfInsurance, (Names.Insurer, "Sample Insurance Co"),
             (Names.PolicyType, "General liability"), (Names.EffectiveDate, "2026-12-01"), (Names.ExpiryDate, "2027-12-01"));
         reading.SuggestedDeadlines.ShouldHaveSingleItem().ShouldBe(new SuggestedDeadline(
-            "Certificate of insurance expires: Sample Insurance Co", new DateOnly(2027, 12, 1), "Ask for a new certificate before this day."));
+            "Certificate of insurance expires: Sample Insurance Co", new DateOnly(2027, 12, 1), "Ask for a new certificate before this day.", IntakeDeadlineKinds.Renewal));
 
         var backwards = Check(IntakeDocumentKinds.CertificateOfInsurance, (Names.EffectiveDate, "2027-12-01"), (Names.ExpiryDate, "2027-01-01"));
         Value(backwards, Names.ExpiryDate).ShouldBeNull();
@@ -108,7 +110,7 @@ public sealed class DocumentFieldsTests
         var reading = Check(IntakeDocumentKinds.Invoice, (Names.Issuer, "Sample Vendor"), (Names.InvoiceNumber, "INV-1042"),
             (Names.AmountCents, "125000"), (Names.IssueDate, "2026-12-27"), (Names.DueDate, "2027-01-26"));
         reading.SuggestedDeadlines.ShouldHaveSingleItem().ShouldBe(new SuggestedDeadline(
-            "Invoice due: Sample Vendor INV-1042", new DateOnly(2027, 1, 26), "The due date on the invoice."));
+            "Invoice due: Sample Vendor INV-1042", new DateOnly(2027, 1, 26), "The due date on the invoice.", IntakeDeadlineKinds.Task));
 
         var bad = Check(IntakeDocumentKinds.Invoice, (Names.AmountCents, "-5"), (Names.IssueDate, "2027-01-10"), (Names.DueDate, "2027-01-05"));
         Value(bad, Names.AmountCents).ShouldBeNull(); // negative
@@ -183,6 +185,7 @@ public sealed class DocumentFieldsTests
         var reading = Check(IntakeDocumentKinds.Other, (Names.Title, "Sample permit"), (Names.DocumentDate, "2026-11-01"), (Names.ExpiryDate, "2028-11-01"));
         reading.Fields.Count.ShouldBe(3);
         reading.SuggestedDeadlines.ShouldHaveSingleItem().Title.ShouldBe("Expires: Sample permit");
+        reading.SuggestedDeadlines[0].Kind.ShouldBe(IntakeDeadlineKinds.Renewal);
     }
 
     [Fact]

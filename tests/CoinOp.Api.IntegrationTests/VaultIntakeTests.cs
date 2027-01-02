@@ -59,8 +59,16 @@ public sealed class VaultIntakeTests(ApiFactory factory)
         new(request.RequestId, request.TenantId, request.EntityId, request.DocumentId, fields > 0 ? "W9" : IntakeDocumentKinds.Unknown,
             Enumerable.Range(0, fields).Select(i => new ExtractedField($"field{i}", "Sample", 0.9)).ToList(), [], DateTimeOffset.UtcNow, outcome, note);
 
-    private Task<ITrackedSession> Complete(IntakeCompleted answer) =>
+    private Task<ITrackedSession> Complete(object answer) =>
         factory.Host.TrackActivity().Timeout(TimeSpan.FromSeconds(30)).InvokeMessageAndWaitAsync(answer);
+
+    /// <summary>What the worker sends for a document it read (#50): the classification, with made-up fields.</summary>
+    private static DocumentClassified Classified(IntakeRequested request, int fields, int deadlines = 0) =>
+        new(request.RequestId, request.TenantId, request.EntityId, request.DocumentId, "W9", 0.9,
+            Enumerable.Range(0, fields).Select(i => new ExtractedField($"field{i}", "Sample", 0.9)).ToList(), deadlines, DateTimeOffset.UtcNow);
+
+    private static DeadlineSuggested Suggested(IntakeRequested request, int index, string title, DateOnly dueOn, string reason, string kind = IntakeDeadlineKinds.Renewal) =>
+        new(request.RequestId, request.TenantId, request.EntityId, request.DocumentId, index, "Contract", title, dueOn, reason, kind, DateTimeOffset.UtcNow);
 
     private async Task<(HttpResponseMessage Response, ITrackedSession Tracked)> ReadAgain(Guid id, Guid entity)
     {
@@ -105,8 +113,9 @@ public sealed class VaultIntakeTests(ApiFactory factory)
         read.IntakeStatus.ShouldBe(VaultIntakeStatus.CouldNotRead);
         read.IntakeNote.ShouldBe("Could not read page ••••••••••••1111");
 
-        // A repeated or late answer to the same request changes nothing.
+        // A repeated or late answer to the same request changes nothing, nor does a classification after it.
         await Complete(Answer(request, IntakeOutcomes.Read, fields: 2));
+        await Complete(Classified(request, 2));
         (await Get(document.Id)).IntakeStatus.ShouldBe(VaultIntakeStatus.CouldNotRead);
 
         // It stays out of the intake worker test's results on Home, which would otherwise fill up with documents.
@@ -130,11 +139,16 @@ public sealed class VaultIntakeTests(ApiFactory factory)
         (await _client.GetAsync(second.ReadLink, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await Get(document.Id)).IntakeNote.ShouldBeNull();
 
-        // An answer to the older request is ignored; the newest one is applied.
-        await Complete(Answer(first, IntakeOutcomes.Read, fields: 1));
+        // An answer to the older request is ignored; the newest one is applied. What was read comes as DocumentClassified
+        // (#50): an IntakeCompleted saying "Read" keeps nothing and leaves the document waiting.
+        await Complete(Classified(first, 1));
         (await Get(document.Id)).IntakeStatus.ShouldBe(VaultIntakeStatus.Waiting);
         await Complete(Answer(second, IntakeOutcomes.Read, fields: 3));
-        (await Get(document.Id)).IntakeStatus.ShouldBe(VaultIntakeStatus.NeedsReview);
+        (await Get(document.Id)).IntakeStatus.ShouldBe(VaultIntakeStatus.Waiting);
+        await Complete(Classified(second, 3));
+        var read = await Get(document.Id);
+        read.IntakeStatus.ShouldBe(VaultIntakeStatus.NeedsReview);
+        read.IntakeFields.Count.ShouldBe(3);
     }
 
     [Fact]
@@ -237,11 +251,12 @@ public sealed class VaultIntakeTests(ApiFactory factory)
         var request = tracked.Sent.SingleMessage<IntakeRequested>();
         var end = new DateOnly(2027, 12, 31);
 
-        await Complete(new IntakeCompleted(request.RequestId, request.TenantId, request.EntityId, request.DocumentId, IntakeDocumentKinds.Contract,
+        // The suggestion may come before the classification (#50).
+        await Complete(Suggested(request, 0, "Contract ends: Sample Client", end, "The contract's end date."));
+        await Complete(new DocumentClassified(request.RequestId, request.TenantId, request.EntityId, request.DocumentId, IntakeDocumentKinds.Contract, 0.9,
             [new ExtractedField("clientName", "Sample Client", 0.95), new ExtractedField("endDate", "2027-12-31", 0.9),
              new ExtractedField("amountCents", "250000", 0.8), new ExtractedField("renewalTerms", "Account 123456789012 renews", 0.5)],
-            [new SuggestedDeadline("Contract ends: Sample Client", end, "The contract's end date.")],
-            DateTimeOffset.UtcNow, IntakeOutcomes.Read, null, 0.9));
+            1, DateTimeOffset.UtcNow));
 
         var read = await Get(document.Id);
         read.IntakeStatus.ShouldBe(VaultIntakeStatus.NeedsReview);
@@ -252,7 +267,8 @@ public sealed class VaultIntakeTests(ApiFactory factory)
             // An amount stays a number of cents; any other long number is masked, even if the worker let one through.
             ("amountCents", "250000"), ("renewalTerms", "Account ••••••••9012 renews"),
         ]);
-        read.IntakeDeadlines.ShouldHaveSingleItem().ShouldBe(new VaultSuggestedDeadline("Contract ends: Sample Client", end, "The contract's end date."));
+        read.IntakeDeadlines.ShouldHaveSingleItem().ShouldBe(new VaultSuggestedDeadline(
+            VaultReview.SuggestionId(request.RequestId, 0), "Contract ends: Sample Client", end, "The contract's end date.", IntakeDeadlineKinds.Renewal));
 
         // Reading again starts from nothing.
         var (_, again) = await ReadAgain(document.Id, Business);
@@ -270,12 +286,12 @@ public sealed class VaultIntakeTests(ApiFactory factory)
         var (document, tracked) = await Upload(Business, Sample("OTHER"), "Other");
         var request = tracked.Sent.SingleMessage<IntakeRequested>();
 
-        await Complete(new IntakeCompleted(request.RequestId, request.TenantId, request.EntityId, request.DocumentId, IntakeDocumentKinds.Other,
+        await Complete(new DocumentClassified(request.RequestId, request.TenantId, request.EntityId, request.DocumentId, IntakeDocumentKinds.Other, 0.9,
             [new ExtractedField("title", "Letter for SSN 000-45-6789", 0.9), new ExtractedField("renewalTerms", "Pay to account 000 1234 5678 90, routing 011000015", 0.9),
              new ExtractedField("ssnCents", "000456789", 0.9), new ExtractedField("totalCents", "000 45 6789", 0.9),
              new ExtractedField("invoiceNumber", "INV-2027-0042", 0.9), new ExtractedField("amountCents", "125000", 0.9)],
-            [new SuggestedDeadline("Card 4111 - 1111 - 1111 - 1111 expires", new DateOnly(2027, 12, 31), "Tax ID 00-1234567 on file")],
-            DateTimeOffset.UtcNow, IntakeOutcomes.Read, "License A0B1C2D3E4 seen", 0.9));
+            1, DateTimeOffset.UtcNow, "License A0B1C2D3E4 seen"));
+        await Complete(Suggested(request, 0, "Card 4111 - 1111 - 1111 - 1111 expires", new DateOnly(2027, 12, 31), "Tax ID 00-1234567 on file"));
 
         var read = await Get(document.Id);
         read.IntakeStatus.ShouldBe(VaultIntakeStatus.NeedsReview);
@@ -288,8 +304,8 @@ public sealed class VaultIntakeTests(ApiFactory factory)
             ("invoiceNumber", "INV-2027-0042"),
             ("amountCents", "125000"),
         ]);
-        read.IntakeDeadlines.ShouldHaveSingleItem().ShouldBe(
-            new VaultSuggestedDeadline("Card •••• - •••• - •••• - 1111 expires", new DateOnly(2027, 12, 31), "Tax ID ••-•••4567 on file"));
+        read.IntakeDeadlines.ShouldHaveSingleItem().ShouldBe(new VaultSuggestedDeadline(VaultReview.SuggestionId(request.RequestId, 0),
+            "Card •••• - •••• - •••• - 1111 expires", new DateOnly(2027, 12, 31), "Tax ID ••-•••4567 on file", IntakeDeadlineKinds.Renewal));
         read.IntakeNote.ShouldBe("License A•B1C2D3E4 seen");
     }
 
@@ -307,6 +323,11 @@ public sealed class VaultIntakeTests(ApiFactory factory)
         var read = await Get(document.Id, Personal);
         read.IntakeStatus.ShouldBe(VaultIntakeStatus.Skipped);
         read.IntakeNote.ShouldBe("This looks like a personal ID. Enter its expiry date yourself.");
+        // Late messages a worker should never send for it keep nothing either.
+        await Complete(Suggested(request, 0, "Expires", new DateOnly(2030, 1, 1), ""));
+        await Complete(Classified(request, 2));
+        read = await Get(document.Id, Personal);
+        read.IntakeStatus.ShouldBe(VaultIntakeStatus.Skipped);
         read.IntakeKind.ShouldBeNull();
         read.IntakeFields.ShouldBeEmpty();
         read.IntakeDeadlines.ShouldBeEmpty();
@@ -324,5 +345,26 @@ public sealed class VaultIntakeTests(ApiFactory factory)
         // Another player's document, asked for under this one.
         (await _client.PostAsync($"/api/documents/vault/{document.Id}/read-again?entityId={Personal}", null, Ct))
             .StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task A_classification_as_a_government_id_keeps_nothing_and_drops_its_suggestions()
+    {
+        // The worker never sends this (it answers LooksLikePersonalId), but the API keeps nothing if one came.
+        var (document, tracked) = await Upload(Personal, Sample("SCAN 2"), "Other");
+        var request = tracked.Sent.SingleMessage<IntakeRequested>();
+
+        await Complete(Suggested(request, 0, "Expires", new DateOnly(2030, 1, 1), ""));
+        await Complete(new DocumentClassified(request.RequestId, request.TenantId, request.EntityId, request.DocumentId, IntakeDocumentKinds.GovernmentId, 0.97,
+            [new ExtractedField("number", "X1234567", 1)], 1, DateTimeOffset.UtcNow));
+
+        var read = await Get(document.Id, Personal);
+        read.IntakeStatus.ShouldBe(VaultIntakeStatus.Skipped);
+        read.IntakeNote.ShouldBe(VaultIntake.LooksLikePersonalId);
+        read.IntakeKind.ShouldBeNull();
+        read.IntakeFields.ShouldBeEmpty();
+        read.IntakeDeadlines.ShouldBeEmpty();
+        (await _client.GetFromJsonAsync<List<ReviewItemResponse>>($"/api/documents/review?entityId={Personal}", Ct))!
+            .ShouldNotContain(i => i.DocumentId == document.Id);
     }
 }

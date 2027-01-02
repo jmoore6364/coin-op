@@ -189,6 +189,8 @@ export const AUDIT_LABEL: Record<VaultAuditAction, string> = {
   Sent: 'Sent',
   ExpiryChanged: 'Expiry date changed',
   Deleted: 'Deleted',
+  Filed: 'Filed from review',
+  ReadingRejected: 'What was read rejected',
 };
 
 /** Who did it: the owner's user id, or "link" for a download through a share link. */
@@ -254,7 +256,8 @@ export function canReadAgain(d: { isIdDocument: boolean }): boolean {
   return !d.isIdDocument;
 }
 
-// What the intake worker read (#48). Suggestions only: the owner reviews them; nothing is filed or added to Levels yet.
+// What the intake worker read (#48). Suggestions only: the owner reviews them in the review queue (#50), and nothing is filed
+// or added to Levels before that.
 
 /** The kinds the worker names, in plain words. */
 export const INTAKE_KIND_LABEL: Record<string, string> = {

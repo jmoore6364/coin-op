@@ -48,7 +48,7 @@ public sealed class DocumentReadingTests
         var files = new FakeFiles(_ => File);
         var request = Request();
 
-        var completed = await Handler(files, new NoKeyDocumentReader()).Handle(request, TestContext.Current.CancellationToken);
+        var completed = await Handler(files, new NoKeyDocumentReader()).Answer(request, TestContext.Current.CancellationToken);
 
         files.Calls.ShouldBe(1);
         completed.RequestId.ShouldBe(request.RequestId);
@@ -66,12 +66,12 @@ public sealed class DocumentReadingTests
     public async Task A_refused_or_run_out_link_is_reported_so_the_api_can_send_a_fresh_one()
     {
         var reader = new FakeReader(DocumentReading.Nothing("x"));
-        var refused = await Handler(new FakeFiles(_ => null), reader).Handle(Request(), TestContext.Current.CancellationToken);
+        var refused = await Handler(new FakeFiles(_ => null), reader).Answer(Request(), TestContext.Current.CancellationToken);
         refused.Outcome.ShouldBe(IntakeOutcomes.LinkExpired);
 
         // Already run out: not even fetched.
         var files = new FakeFiles(_ => File);
-        var late = await Handler(files, reader).Handle(Request(expires: Now.AddSeconds(-1)), TestContext.Current.CancellationToken);
+        var late = await Handler(files, reader).Answer(Request(expires: Now.AddSeconds(-1)), TestContext.Current.CancellationToken);
         late.Outcome.ShouldBe(IntakeOutcomes.LinkExpired);
         files.Calls.ShouldBe(0);
         reader.Calls.ShouldBe(0);
@@ -81,7 +81,7 @@ public sealed class DocumentReadingTests
     public async Task A_fetch_that_fails_could_not_be_read()
     {
         var completed = await Handler(new FakeFiles(_ => throw new HttpRequestException("down")), new NoKeyDocumentReader())
-            .Handle(Request(), TestContext.Current.CancellationToken);
+            .Answer(Request(), TestContext.Current.CancellationToken);
 
         completed.Outcome.ShouldBe(IntakeOutcomes.NotRead);
         completed.Note.ShouldBe("The document file could not be fetched. Use Read again.");
@@ -97,7 +97,7 @@ public sealed class DocumentReadingTests
         var files = new FakeFiles(_ => File);
         var reader = new FakeReader(new DocumentReading("Passport", [new ExtractedField("number", "X1234567", 1)], [], null));
 
-        var completed = await Handler(files, reader).Handle(Request(type), TestContext.Current.CancellationToken);
+        var completed = await Handler(files, reader).Answer(Request(type), TestContext.Current.CancellationToken);
 
         completed.Outcome.ShouldBe(IntakeOutcomes.Skipped);
         completed.Fields.ShouldBeEmpty();
@@ -109,7 +109,7 @@ public sealed class DocumentReadingTests
     public async Task The_phase_0_ping_still_answers_without_a_file()
     {
         var files = new FakeFiles(_ => File);
-        var completed = await Handler(files, new NoKeyDocumentReader()).Handle(Request(link: null), TestContext.Current.CancellationToken);
+        var completed = await Handler(files, new NoKeyDocumentReader()).Answer(Request(link: null), TestContext.Current.CancellationToken);
 
         completed.DocumentKind.ShouldBe(IntakeRequestedHandler.PingKind);
         completed.Fields.ShouldHaveSingleItem().Name.ShouldBe("fileName");
@@ -187,5 +187,85 @@ public sealed class DocumentReadingTests
                 new ExtractedField("invoiceNumber", "12345678", 0.9)], [], null, 0.9), Now);
 
         completed.Fields.Select(f => f.Value).ShouldBe(["125000", "••••••••••••1111 x", "••••5678"]);
+    }
+
+    // #50: what goes back on the results queue. A read document is its classification plus one message per suggested
+    // deadline; anything else is IntakeCompleted with no fields, so nothing read travels on it.
+
+    [Fact]
+    public async Task A_read_document_goes_back_as_DocumentClassified_and_one_DeadlineSuggested_each()
+    {
+        var reading = new DocumentReading("Contract",
+            [new ExtractedField("clientName", "Sample Client", 0.95), new ExtractedField("renewalTerms", "Account 123456789012 renews", 0.5)],
+            [new SuggestedDeadline("Give notice: Sample", new DateOnly(2027, 11, 1), "Notice date", IntakeDeadlineKinds.Renewal),
+             new SuggestedDeadline("Pay card 4111111111111111", new DateOnly(2027, 12, 1), "Due", "Whatever")],
+            null, 0.9);
+        var request = Request("Contract");
+
+        var messages = await Handler(new FakeFiles(_ => File), new FakeReader(reading)).Handle(request, TestContext.Current.CancellationToken);
+
+        messages.Count.ShouldBe(3);
+        messages.OfType<IntakeCompleted>().ShouldBeEmpty();
+        var classified = messages.OfType<DocumentClassified>().ShouldHaveSingleItem();
+        classified.RequestId.ShouldBe(request.RequestId);
+        classified.DocumentId.ShouldBe(request.DocumentId);
+        classified.EntityId.ShouldBe(request.EntityId);
+        classified.DocumentKind.ShouldBe("Contract");
+        classified.KindConfidence.ShouldBe(0.9);
+        classified.SuggestedDeadlineCount.ShouldBe(2);
+        classified.Fields.Select(f => (f.Name, f.Value)).ShouldBe([("clientName", "Sample Client"), ("renewalTerms", "Account ••••••••9012 renews")]);
+
+        var deadlines = messages.OfType<DeadlineSuggested>().ToList();
+        deadlines.Select(d => d.Index).ShouldBe([0, 1]);
+        deadlines.ShouldAllBe(d => d.RequestId == request.RequestId && d.DocumentId == request.DocumentId && d.DocumentKind == "Contract");
+        deadlines[0].Kind.ShouldBe(IntakeDeadlineKinds.Renewal);
+        deadlines[0].DueOn.ShouldBe(new DateOnly(2027, 11, 1));
+        // Masked, and an unknown kind is a task.
+        deadlines[1].Title.ShouldBe("Pay card ••••••••••••1111");
+        deadlines[1].Kind.ShouldBe(IntakeDeadlineKinds.Task);
+    }
+
+    [Fact]
+    public async Task A_document_not_read_goes_back_as_IntakeCompleted_only()
+    {
+        var messages = await Handler(new FakeFiles(_ => File), new NoKeyDocumentReader()).Handle(Request(), TestContext.Current.CancellationToken);
+
+        var completed = messages.ShouldHaveSingleItem().ShouldBeOfType<IntakeCompleted>();
+        completed.Outcome.ShouldBe(IntakeOutcomes.NotRead);
+        completed.Fields.ShouldBeEmpty();
+        completed.SuggestedDeadlines.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_document_that_looks_like_a_personal_id_is_never_classified_back()
+    {
+        var reading = new DocumentReading(IntakeDocumentKinds.GovernmentId, [new ExtractedField("number", "X1234567", 1)],
+            [new SuggestedDeadline("Expires", new DateOnly(2030, 1, 1), "")], null, 0.97);
+
+        var messages = await Handler(new FakeFiles(_ => File), new FakeReader(reading)).Handle(Request("Other"), TestContext.Current.CancellationToken);
+
+        var completed = messages.ShouldHaveSingleItem().ShouldBeOfType<IntakeCompleted>();
+        completed.Outcome.ShouldBe(IntakeOutcomes.LooksLikePersonalId);
+        completed.Fields.ShouldBeEmpty();
+        completed.SuggestedDeadlines.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Outgoing_never_puts_fields_on_IntakeCompleted_even_if_an_answer_had_some()
+    {
+        var odd = new IntakeCompleted(Guid.NewGuid(), "local", Guid.NewGuid(), Guid.NewGuid(), "Other",
+            [new ExtractedField("title", "x", 1)], [new SuggestedDeadline("x", new DateOnly(2027, 2, 1), "")], Now, IntakeOutcomes.NotRead);
+
+        var completed = DocumentReadings.Outgoing(odd).ShouldHaveSingleItem().ShouldBeOfType<IntakeCompleted>();
+        completed.Fields.ShouldBeEmpty();
+        completed.SuggestedDeadlines.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task The_phase_0_ping_goes_back_as_IntakeCompleted()
+    {
+        var messages = await Handler(new FakeFiles(_ => File), new NoKeyDocumentReader()).Handle(Request(link: null), TestContext.Current.CancellationToken);
+
+        messages.ShouldHaveSingleItem().ShouldBeOfType<IntakeCompleted>().DocumentKind.ShouldBe(IntakeRequestedHandler.PingKind);
     }
 }

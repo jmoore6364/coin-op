@@ -11,6 +11,7 @@ export interface VaultDocumentResponse {
   contentType: string;
   createdAt: string;
   daysToExpiry: (number | null);
+  documentDate: (string | null);
   entityId: string;
   expiresOn: (string | null);
   expiry: VaultExpiryState;

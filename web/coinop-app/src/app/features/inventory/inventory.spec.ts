@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { Api } from '../../api/api';
 import { createVaultShareLink } from '../../api/fn/documents/create-vault-share-link';
 import { deleteVaultDocument } from '../../api/fn/documents/delete-vault-document';
@@ -184,6 +185,7 @@ function doc(entityId: string, id: string, title: string, version = 1, powerUpPo
     intakeKindConfidence: null,
     intakeFields: [],
     intakeDeadlines: [],
+    documentDate: null,
   };
 }
 
@@ -207,7 +209,7 @@ describe('InventoryPage', () => {
     });
     await TestBed.configureTestingModule({
       imports: [InventoryPage],
-      providers: [{ provide: Api, useValue: api }],
+      providers: [{ provide: Api, useValue: api }, provideRouter([])],
     }).compileComponents();
     session = TestBed.inject(SessionStore);
     session.me.set({ displayName: 'Owner', tenantId: 't', entities: [BUSINESS, PERSONAL] });
@@ -393,7 +395,7 @@ describe('InventoryPage details (#26)', () => {
       });
     await TestBed.configureTestingModule({
       imports: [InventoryPage],
-      providers: [{ provide: Api, useValue: api }],
+      providers: [{ provide: Api, useValue: api }, provideRouter([])],
     }).compileComponents();
     session = TestBed.inject(SessionStore);
     session.me.set({ displayName: 'Owner', tenantId: 't', entities: [BUSINESS, PERSONAL] });
@@ -562,7 +564,7 @@ describe('InventoryPage power-ups (#27)', () => {
     );
     await TestBed.configureTestingModule({
       imports: [InventoryPage],
-      providers: [{ provide: Api, useValue: api }],
+      providers: [{ provide: Api, useValue: api }, provideRouter([])],
     }).compileComponents();
     session = TestBed.inject(SessionStore);
     session.me.set({ displayName: 'Owner', tenantId: 't', entities: [BUSINESS, PERSONAL] });
@@ -718,7 +720,7 @@ describe('InventoryPage expiring items (#29)', () => {
       });
     await TestBed.configureTestingModule({
       imports: [InventoryPage],
-      providers: [{ provide: Api, useValue: api }],
+      providers: [{ provide: Api, useValue: api }, provideRouter([])],
     }).compileComponents();
     const session = TestBed.inject(SessionStore);
     session.me.set({ displayName: 'Owner', tenantId: 't', entities: [BUSINESS, PERSONAL] });
@@ -806,7 +808,7 @@ describe('InventoryPage ID documents (#30)', () => {
       .on(listVaultAudit, () => []);
     await TestBed.configureTestingModule({
       imports: [InventoryPage],
-      providers: [{ provide: Api, useValue: api }],
+      providers: [{ provide: Api, useValue: api }, provideRouter([])],
     }).compileComponents();
     session = TestBed.inject(SessionStore);
     session.me.set({ displayName: 'Owner', tenantId: 't', entities: [BUSINESS, PERSONAL] });
@@ -950,7 +952,7 @@ describe('InventoryPage intake (#47)', () => {
       });
     await TestBed.configureTestingModule({
       imports: [InventoryPage],
-      providers: [{ provide: Api, useValue: api }],
+      providers: [{ provide: Api, useValue: api }, provideRouter([])],
     }).compileComponents();
     const session = TestBed.inject(SessionStore);
     session.me.set({ displayName: 'Owner', tenantId: 't', entities: [BUSINESS, PERSONAL] });
@@ -1037,7 +1039,7 @@ describe('InventoryPage what was read (#48)', () => {
       { name: 'amountCents', value: '250000', confidence: 0.8 },
       { name: 'endDate', value: '2027-12-31', confidence: 0.9 },
     ],
-    intakeDeadlines: [{ title: 'Contract ends: Sample contract', dueOn: '2027-12-31', reason: "The contract's end date." }],
+    intakeDeadlines: [{ id: 's1', title: 'Contract ends: Sample contract', dueOn: '2027-12-31', reason: "The contract's end date.", kind: 'Renewal' }],
   };
   const unread = { ...doc('b', 'd2', 'Sample scan'), intakeStatus: 'Skipped' as const, intakeNote: 'This looks like a personal ID.' };
 
@@ -1046,7 +1048,7 @@ describe('InventoryPage what was read (#48)', () => {
     const api = new FakeApi().on(listVaultDocuments, () => [contract, unread]);
     await TestBed.configureTestingModule({
       imports: [InventoryPage],
-      providers: [{ provide: Api, useValue: api }],
+      providers: [{ provide: Api, useValue: api }, provideRouter([])],
     }).compileComponents();
     const session = TestBed.inject(SessionStore);
     session.me.set({ displayName: 'Owner', tenantId: 't', entities: [BUSINESS, PERSONAL] });
@@ -1083,6 +1085,8 @@ describe('InventoryPage what was read (#48)', () => {
     expect(panel.textContent).toContain('90% sure');
     // Long numbers are masked before they are stored (#49): the panel says so.
     expect(panel.querySelector('[data-testid="vault-read-masked"]')?.textContent?.trim()).toBe(INTAKE_MASKED_NOTE);
+    // Confirming happens in the review queue (#50).
+    expect(panel.querySelector('[data-testid="vault-read-review"]')?.getAttribute('href')).toBe('/review');
 
     toggle.click();
     fixture.detectChanges();

@@ -31,6 +31,7 @@ import {
   fromContractsEnding,
   fromDeadlines,
   fromDocuments,
+  fromDocumentsToReview,
   fromLives,
   fromOverduePayments,
   fromReceipts,
@@ -40,9 +41,9 @@ import {
 /**
  * What is asked of each player: one call per area, for receipts also the ledger's to-do list (charges still waiting for a
  * receipt), and for Worlds also the renewal calendar (contracts ending). Both receipt calls show under Receipts, both
- * Worlds calls under Worlds.
+ * Worlds calls under Worlds. The review queue's count comes from Inventory's list, so it is not asked on its own.
  */
-type Ask = NeedsYouSource | 'charges' | 'renewals';
+type Ask = Exclude<NeedsYouSource, 'review'> | 'charges' | 'renewals';
 const ASKS: readonly Ask[] = [...SOURCES, 'charges', 'renewals'];
 const sourceOf = (ask: Ask): NeedsYouSource => (ask === 'charges' ? 'receipts' : ask === 'renewals' ? 'worlds' : ask);
 
@@ -86,7 +87,7 @@ export class NeedsYouPanel {
           case 'levels':
             return fromDeadlines(l.player, l.data);
           case 'inventory':
-            return fromDocuments(l.player, l.data);
+            return [...fromDocuments(l.player, l.data), ...fromDocumentsToReview(l.player, l.data)];
           case 'lives':
             return fromLives(l.player, l.data, arcade);
           case 'receipts':

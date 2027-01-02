@@ -92,21 +92,39 @@ public sealed class VaultIntakeRulesTests
     public void Recording_a_reading_masks_every_value_but_plain_amounts()
     {
         var document = Document(VaultDocumentType.Other);
-        var message = new IntakeCompleted(Guid.NewGuid(), "local", document.EntityId, document.Id, "Invoice",
+        var message = new DocumentClassified(Guid.NewGuid(), "local", document.EntityId, document.Id, "Invoice", double.NaN,
             [new ExtractedField("amountCents", "125000", 2), new ExtractedField("invoiceNumber", "INV-100042", 0.8),
-             new ExtractedField("totalCents", "1250 or 4111111111111111", 0.5), new ExtractedField(" ", "x", 1)],
-            [new SuggestedDeadline("Invoice due 4111111111111111", new DateOnly(2027, 2, 1), "Routing 021000021")], Now, IntakeOutcomes.Read, null, double.NaN);
+             new ExtractedField("totalCents", "1250 or 4111111111111111", 0.5), new ExtractedField(" ", "x", 1)], 3, Now, "Seen 4111111111111111");
 
-        VaultIntake.Record(document, message, VaultIntakeStatus.NeedsReview);
+        VaultIntake.RecordClassified(document, message);
 
+        document.IntakeStatus.ShouldBe(VaultIntakeStatus.NeedsReview);
         document.IntakeKind.ShouldBe("Invoice");
         document.IntakeKindConfidence.ShouldBe(0);
+        document.IntakeDeadlinesExpected.ShouldBe(3);
+        document.IntakeNote.ShouldBe("Seen ••••••••••••1111");
         document.IntakeFields.ShouldBe([
             new VaultIntakeField("amountCents", "125000", 1),
             new VaultIntakeField("invoiceNumber", "INV-••0042", 0.8),
             new VaultIntakeField("totalCents", "1250 or ••••••••••••1111", 0.5),
         ]);
-        document.IntakeDeadlines.ShouldBe([new VaultSuggestedDeadline("Invoice due ••••••••••••1111", new DateOnly(2027, 2, 1), "Routing •••••0021")]);
+    }
+
+    [Fact]
+    public void A_kind_the_worker_does_not_name_is_kept_as_other_and_a_government_id_keeps_nothing()
+    {
+        var document = Document(VaultDocumentType.Other);
+        VaultIntake.RecordClassified(document, new DocumentClassified(Guid.NewGuid(), "local", document.EntityId, document.Id, "Spaceship 123456789", 0.5,
+            [new ExtractedField("title", "x", 1)], 0, Now));
+        document.IntakeKind.ShouldBe(IntakeDocumentKinds.Other);
+
+        VaultIntake.RecordClassified(document, new DocumentClassified(Guid.NewGuid(), "local", document.EntityId, document.Id, " governmentid ", 0.9,
+            [new ExtractedField("number", "X1234567", 1)], 2, Now));
+        document.IntakeStatus.ShouldBe(VaultIntakeStatus.Skipped);
+        document.IntakeNote.ShouldBe(VaultIntake.LooksLikePersonalId);
+        document.IntakeKind.ShouldBeNull();
+        document.IntakeFields.ShouldBeEmpty();
+        document.IntakeDeadlinesExpected.ShouldBe(0);
     }
 
     [Theory]
@@ -125,6 +143,5 @@ public sealed class VaultIntakeRulesTests
         document.IntakeStatus.ShouldBe(status);
         document.IntakeKind.ShouldBeNull();
         document.IntakeFields.ShouldBeEmpty();
-        document.IntakeDeadlines.ShouldBeEmpty();
     }
 }

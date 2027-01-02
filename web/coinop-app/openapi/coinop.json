@@ -5302,6 +5302,146 @@
         }
       }
     },
+    "/api/documents/review": {
+      "get": {
+        "tags": [
+          "Documents"
+        ],
+        "operationId": "ListReviewItems",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReviewItemResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/documents/review/{id}/confirm": {
+      "post": {
+        "tags": [
+          "Documents"
+        ],
+        "operationId": "ConfirmReviewItem",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewConfirmedResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/documents/review/{id}/reject": {
+      "post": {
+        "tags": [
+          "Documents"
+        ],
+        "operationId": "RejectReviewItem",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultDocumentResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
     "/api/deadlines/status": {
       "get": {
         "tags": [
@@ -7062,6 +7202,119 @@
           }
         }
       },
+      "ConfirmReviewContract": {
+        "required": [
+          "clientId",
+          "clientName",
+          "title",
+          "startDate",
+          "endDate",
+          "billing"
+        ],
+        "type": "object",
+        "properties": {
+          "clientId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "endDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "billing": {
+            "$ref": "#/components/schemas/ContractDocumentBilling"
+          }
+        }
+      },
+      "ConfirmReviewDeadline": {
+        "required": [
+          "suggestionId",
+          "title",
+          "dueOn"
+        ],
+        "type": "object",
+        "properties": {
+          "suggestionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "dueOn": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "ConfirmReviewRequest": {
+        "required": [
+          "kind",
+          "title",
+          "expiresOn",
+          "documentDate",
+          "deadlines",
+          "contract"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "expiresOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "documentDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "deadlines": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ConfirmReviewDeadline"
+            }
+          },
+          "contract": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ConfirmReviewContract"
+              }
+            ]
+          }
+        }
+      },
       "ContractChange": {
         "enum": [
           "Drafted",
@@ -7070,6 +7323,87 @@
           "Renewed",
           "Ended"
         ]
+      },
+      "ContractDocumentBilling": {
+        "required": [
+          "kind"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "amountCents": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "every": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueDay": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "hourlyRateCents": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "cadence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedHours": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "milestones": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ContractDocumentMilestone"
+            }
+          }
+        }
+      },
+      "ContractDocumentMilestone": {
+        "required": [
+          "name",
+          "amountCents",
+          "dueDate"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "amountCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date"
+          }
+        }
       },
       "ContractHistoryEntry": {
         "required": [
@@ -9835,6 +10169,33 @@
           null
         ]
       },
+      "ReviewConfirmedResponse": {
+        "required": [
+          "document",
+          "deadlinesSent",
+          "contractDrafted"
+        ],
+        "type": "object",
+        "properties": {
+          "document": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VaultDocumentResponse"
+              }
+            ]
+          },
+          "deadlinesSent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "contractDrafted": {
+            "type": "boolean"
+          }
+        }
+      },
       "ReviewedRow": {
         "required": [
           "postedOn",
@@ -9862,6 +10223,94 @@
               "integer"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "ReviewItemResponse": {
+        "required": [
+          "documentId",
+          "entityId",
+          "title",
+          "type",
+          "fileName",
+          "contentType",
+          "fileUrl",
+          "expiresOn",
+          "readAt",
+          "kind",
+          "kindConfidence",
+          "fields",
+          "deadlines",
+          "deadlinesExpected",
+          "note"
+        ],
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "entityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/VaultDocumentType"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "fileUrl": {
+            "type": "string"
+          },
+          "expiresOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "readAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "kindConfidence": {
+            "type": "number",
+            "format": "double"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VaultIntakeField"
+            }
+          },
+          "deadlines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VaultSuggestedDeadline"
+            }
+          },
+          "deadlinesExpected": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -10493,7 +10942,9 @@
           "LinkRevoked",
           "Sent",
           "ExpiryChanged",
-          "Deleted"
+          "Deleted",
+          "Filed",
+          "ReadingRejected"
         ]
       },
       "VaultAuditEntryResponse": {
@@ -10570,7 +11021,8 @@
           "intakeKind",
           "intakeKindConfidence",
           "intakeFields",
-          "intakeDeadlines"
+          "intakeDeadlines",
+          "documentDate"
         ],
         "type": "object",
         "properties": {
@@ -10692,6 +11144,13 @@
             "items": {
               "$ref": "#/components/schemas/VaultSuggestedDeadline"
             }
+          },
+          "documentDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
           }
         }
       },
@@ -11063,12 +11522,18 @@
       },
       "VaultSuggestedDeadline": {
         "required": [
+          "id",
           "title",
           "dueOn",
-          "reason"
+          "reason",
+          "kind"
         ],
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
           "title": {
             "type": "string"
           },
@@ -11077,6 +11542,9 @@
             "format": "date"
           },
           "reason": {
+            "type": "string"
+          },
+          "kind": {
             "type": "string"
           }
         }

@@ -1,20 +1,35 @@
 using CoinOp.Contracts.Intake;
 using CoinOp.Intake.Worker.Documents;
+using Wolverine;
 
 namespace CoinOp.Intake.Worker;
 
 /// <summary>
 /// Reads an Inventory document (#47): fetch the file through its short-lived read link (the worker has no database), read it,
-/// mask every text and send <see cref="IntakeCompleted"/> back. A personal ID document is never read, and a run-out link is
-/// reported so the API can send a fresh one. Logs ids and counts only, never what a document says or its file name.
+/// mask every text and send the answer back (#50): <see cref="DocumentClassified"/> and one <see cref="DeadlineSuggested"/> per
+/// suggested deadline when it was read, else <see cref="IntakeCompleted"/> with the outcome only. A personal ID document is
+/// never read, and a run-out link is reported so the API can send a fresh one. Logs ids and counts only, never what a document
+/// says or its file name.
 /// </summary>
 public sealed class IntakeRequestedHandler(
     IDocumentFileSource files, IDocumentReader reader, TimeProvider clock, ILogger<IntakeRequestedHandler> logger)
 {
     public const string PingKind = "ping";
 
-    /// <summary>The returned message is published to the results queue (Wolverine cascading message).</summary>
-    public async Task<IntakeCompleted> Handle(IntakeRequested request, CancellationToken ct)
+    /// <summary>The returned messages are published to the results queue (Wolverine cascading messages).</summary>
+    public async Task<OutgoingMessages> Handle(IntakeRequested request, CancellationToken ct)
+    {
+        var answer = await Answer(request, ct);
+        var messages = new OutgoingMessages();
+        if (request.ReadLink is null)
+            messages.Add(answer);
+        else
+            messages.AddRange(DocumentReadings.Outgoing(answer));
+        return messages;
+    }
+
+    /// <summary>The checked, masked answer for one request, before it is split into the messages sent back.</summary>
+    public async Task<IntakeCompleted> Answer(IntakeRequested request, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
 

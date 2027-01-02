@@ -1,0 +1,189 @@
+<h2 class="page-title">{{ session.label(item).toUpperCase() }}</h2>
+<p class="text-ink2 mb-5">
+  Documents{{ session.activeEntity() ? ' of ' + session.activeEntity()!.name : '' }} that were read on their own, waiting for you. Nothing is
+  filed and no {{ session.arcadeMode() ? 'level' : 'deadline' }} is added until you confirm it. Check each value against the document.
+</p>
+
+@if (done(); as message) {
+  <p role="status" class="pill pill-good mb-4" data-testid="review-done">{{ message }}</p>
+}
+@if (error(); as err) {
+  <p role="alert" class="pill pill-crit mb-4">{{ err }}</p>
+}
+
+<section aria-label="Documents to review" [attr.aria-busy]="loading()" class="grid gap-4">
+  <div class="text-[13px] text-ink2">
+    To review <b class="font-pixel text-xs text-ink ml-1.5" data-testid="review-count">{{ loading() ? '…' : items().length }}</b>
+  </div>
+
+  @for (it of items(); track it.documentId) {
+    <article class="card min-w-0" [attr.aria-label]="'Review ' + it.title" data-testid="review-item">
+      <div class="flex flex-wrap items-start gap-3">
+        <div class="min-w-0 flex-1">
+          <h3 class="m-0 text-base font-bold truncate" data-testid="review-title">{{ it.title }}</h3>
+          <p class="m-0 mt-1 text-[13px] text-ink2">
+            <span data-testid="review-kind">Looks like: {{ kindLabel(it.kind) }}</span>
+            <span class="text-ink3">({{ confidenceLabel(it.kindConfidence) }})</span>
+            · <a [href]="it.fileUrl" download class="text-cyan" [attr.aria-label]="'Download ' + it.title">{{ it.fileName }}</a>
+          </p>
+          @if (it.note) {
+            <p class="m-0 mt-1 text-[12px] text-ink3" data-testid="review-note">{{ it.note }}</p>
+          }
+        </div>
+        <div class="row-actions">
+          @if (confirmingReject() === it.documentId) {
+            <span class="text-xs text-ink2 mr-1">Reject what was read? Nothing is filed.</span>
+            <button type="button" class="btn !border-pink" [disabled]="busy()" (click)="reject(it)">Yes, reject</button>
+            <button type="button" class="btn" (click)="confirmingReject.set(null)">No</button>
+          } @else {
+            @if (openId() !== it.documentId) {
+              <button type="button" class="btn" (click)="open(it)" [attr.aria-label]="'Review ' + it.title">Review</button>
+            }
+            <button type="button" class="btn" (click)="confirmingReject.set(it.documentId)" [attr.aria-label]="'Reject ' + it.title">Reject</button>
+          }
+        </div>
+      </div>
+
+      <div class="grid gap-4 lg:grid-cols-2 mt-3">
+        <div class="min-w-0">
+          <h4 class="m-0 mb-2 text-sm font-bold">What was read</h4>
+          <dl class="m-0 grid grid-cols-[9rem_minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-[13px]" [attr.aria-label]="'Fields read from ' + it.title">
+            @for (f of it.fields; track f.name) {
+              <dt class="text-ink2" data-testid="review-field-label">{{ fieldLabel(f.name) }}</dt>
+              <dd class="m-0 truncate" [title]="formatValue(f.name, f.value)" data-testid="review-field-value">{{ formatValue(f.name, f.value) }}</dd>
+              <dd class="m-0 text-ink3 tabular-nums">{{ confidenceLabel(f.confidence) }}</dd>
+            } @empty {
+              <dt class="text-ink3 col-span-3">No fields: naming the kind was the whole answer.</dt>
+            }
+          </dl>
+          <p class="text-[12px] text-ink3 mt-2 mb-0">{{ maskedNote }}</p>
+        </div>
+        @if (openId() !== it.documentId) {
+          <div class="min-w-0">
+            <h4 class="m-0 mb-2 text-sm font-bold">Suggested {{ session.arcadeMode() ? 'levels' : 'deadlines' }}</h4>
+            <ul class="list-none m-0 p-0 grid gap-1.5" [attr.aria-label]="'Suggested deadlines from ' + it.title">
+              @for (s of it.deadlines; track s.id) {
+                <li class="text-[13px]" data-testid="review-suggestion">
+                  <span class="tabular-nums font-semibold">{{ formatDay(s.dueOn) }}</span>
+                  <span class="ml-1">{{ s.title }}</span>
+                  @if (s.reason) { <span class="block text-[12px] text-ink3">{{ s.reason }}</span> }
+                </li>
+              } @empty {
+                <li class="text-[13px] text-ink3">None suggested.</li>
+              }
+            </ul>
+            @if (it.deadlines.length < it.deadlinesExpected) {
+              <p class="text-[12px] text-ink3 mt-2 mb-0">{{ it.deadlinesExpected - it.deadlines.length }} more on the way.</p>
+            }
+          </div>
+        }
+      </div>
+
+      @if (openId() === it.documentId && form(); as f) {
+        <form [formGroup]="f" (ngSubmit)="confirm(it)" novalidate class="mt-4 pt-4 border-t border-line grid gap-4" [attr.aria-label]="'Confirm ' + it.title">
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="field">
+              <span>Kind</span>
+              <select formControlName="kind" (change)="kindChanged(it)">
+                @for (k of kinds; track k) { <option [value]="k">{{ kindLabel(k) }}</option> }
+              </select>
+            </label>
+            <label class="field">
+              <span>Title</span>
+              <input formControlName="title" autocomplete="off" [attr.maxlength]="maxTitle" />
+            </label>
+            <label class="field">
+              <span>Date on the document (optional)</span>
+              <input type="date" formControlName="documentDate" />
+            </label>
+            <label class="field">
+              <span>Expires on (optional)</span>
+              <input type="date" formControlName="expiresOn" />
+            </label>
+          </div>
+          @if (kindHint(f.controls.kind.value, session.arcadeMode()); as hint) {
+            <p class="m-0 text-[12px] text-ink2" data-testid="review-hint">{{ hint }}</p>
+          }
+
+          <fieldset class="border-0 p-0 m-0 grid gap-2">
+            <legend class="text-sm font-bold mb-2">{{ session.arcadeMode() ? 'Levels' : 'Deadlines' }} to add</legend>
+            <div formArrayName="deadlines" class="grid gap-2">
+              @for (d of deadlineControls(f); track d.controls.id.value; let i = $index) {
+                <div class="grid gap-2 sm:grid-cols-[auto_minmax(0,1fr)_10rem] items-end" [formGroupName]="i" data-testid="review-deadline">
+                  <label class="flex items-center gap-2 text-[13px] pb-2">
+                    <input type="checkbox" formControlName="keep" [attr.aria-label]="'Add ' + (suggestionOf(it, d.controls.id.value)?.title ?? 'this deadline')" />
+                    Add
+                  </label>
+                  <label class="field">
+                    <span>Title</span>
+                    <input formControlName="title" autocomplete="off" [attr.maxlength]="maxTitle" />
+                  </label>
+                  <label class="field">
+                    <span>Due</span>
+                    <input type="date" formControlName="dueOn" />
+                  </label>
+                  @if (suggestionOf(it, d.controls.id.value)?.reason; as reason) {
+                    <p class="m-0 text-[12px] text-ink3 sm:col-start-2 sm:col-span-2">{{ reason }}</p>
+                  }
+                </div>
+              } @empty {
+                <p class="m-0 text-[13px] text-ink3">None suggested.</p>
+              }
+            </div>
+          </fieldset>
+
+          @if (f.controls.kind.value === 'Contract') {
+            <fieldset class="border-0 p-0 m-0 grid gap-3" formGroupName="contract">
+              <legend class="text-sm font-bold mb-2">Draft contract</legend>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <label class="field">
+                  <span>Client</span>
+                  <select formControlName="clientId">
+                    <option [value]="newClient">A new client</option>
+                    @for (c of clients(); track c.id) { <option [value]="c.id">{{ c.name }}</option> }
+                  </select>
+                </label>
+                @if (f.controls.contract.controls.clientId.value === newClient) {
+                  <label class="field">
+                    <span>New client's name</span>
+                    <input formControlName="clientName" autocomplete="off" maxlength="120" />
+                  </label>
+                }
+                <label class="field">
+                  <span>Contract title</span>
+                  <input formControlName="title" autocomplete="off" [attr.maxlength]="maxTitle" />
+                </label>
+                <label class="field">
+                  <span>Starts</span>
+                  <input type="date" formControlName="startDate" />
+                </label>
+                <label class="field">
+                  <span>Ends (optional)</span>
+                  <input type="date" formControlName="endDate" />
+                </label>
+              </div>
+              <co-terms-editor [group]="f.controls.contract.controls.terms" />
+            </fieldset>
+          }
+
+          @if (formError(); as err) {
+            <p role="alert" class="pill pill-crit m-0">{{ err }}</p>
+          }
+          <div class="flex flex-wrap gap-2">
+            <button type="submit" class="btn btn-primary" [disabled]="busy()">Confirm and file</button>
+            <button type="button" class="btn" (click)="close()">Cancel</button>
+          </div>
+        </form>
+      }
+    </article>
+  } @empty {
+    @if (loading()) {
+      <p class="m-0 text-sm text-ink3">Loading…</p>
+    } @else if (!error()) {
+      <p class="m-0 text-sm text-ink3" data-testid="review-empty">
+        Nothing to review. Documents you upload under <a routerLink="/inventory" class="text-cyan">{{ session.arcadeMode() ? 'Inventory' : 'Documents' }}</a>
+        show here once they are read.
+      </p>
+    }
+  }
+</section>

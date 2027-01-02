@@ -79,9 +79,9 @@ public enum VaultIntakeStatus
     Waiting,
     /// <summary>Read: the suggestions wait for the owner's review.</summary>
     NeedsReview,
-    /// <summary>The owner confirmed the suggestions (review queue, #49).</summary>
+    /// <summary>The owner confirmed what was read in the review queue (#50): the document is filed.</summary>
     Filed,
-    /// <summary>The owner turned the suggestions down (review queue, #49).</summary>
+    /// <summary>The owner turned what was read down in the review queue (#50): nothing was filed.</summary>
     Rejected,
     /// <summary>Nothing could be read (no reader set up, the file could not be fetched or read).</summary>
     CouldNotRead,
@@ -123,10 +123,14 @@ public static class VaultIntake
 
     /// <summary>Whether <paramref name="completed"/> is the answer the document is waiting for (not an older or repeated one).</summary>
     public static bool IsAwaited(VaultDocument document, IntakeCompleted completed) =>
+        IsAwaited(document, completed.RequestId, completed.EntityId);
+
+    /// <summary>Whether an answer to <paramref name="requestId"/> is the one the document is waiting for (not an older or repeated one).</summary>
+    public static bool IsAwaited(VaultDocument document, Guid requestId, Guid entityId) =>
         document.DeletedAt is null
-        && document.EntityId == completed.EntityId
+        && document.EntityId == entityId
         && document.IntakeStatus == VaultIntakeStatus.Waiting
-        && document.IntakeRequestId == completed.RequestId;
+        && document.IntakeRequestId == requestId;
 
     /// <summary>The status after the worker's answer, or null when the document should be sent again with a fresh link.</summary>
     public static VaultIntakeStatus? StatusAfter(string outcome, int linkRetries) => outcome switch
@@ -140,9 +144,9 @@ public static class VaultIntake
     };
 
     /// <summary>
-    /// Moves the document on after the worker's answer: its status, note and, only when it was read, what was read (#48),
-    /// masked again here so no number longer than four digits is ever stored whatever the worker sent. Any other answer
-    /// (a personal ID above all) keeps nothing that was read.
+    /// Moves the document on after an answer that read nothing (#50: what was read comes as <see cref="DocumentClassified"/>,
+    /// see <see cref="RecordClassified"/>): its status and note. Nothing read is kept, whatever the message carried (a
+    /// personal ID above all).
     /// </summary>
     public static void Record(VaultDocument document, IntakeCompleted message, VaultIntakeStatus status)
     {
@@ -150,21 +154,40 @@ public static class VaultIntake
         document.IntakeNote = NoteAfter(message.Outcome, message.Note);
         document.IntakeUpdatedAt = message.CompletedAt;
         ClearReading(document);
-        if (status != VaultIntakeStatus.NeedsReview || message.Outcome != IntakeOutcomes.Read) return;
+    }
 
-        document.IntakeKind = AccountNumbers.Mask(message.DocumentKind);
+    /// <summary>
+    /// What was read (#48, #50): the kind and the fields, masked again here so no number longer than four digits is ever
+    /// stored whatever the worker sent. The document now waits in the review queue. A classification as a government ID
+    /// (which the worker never sends) keeps nothing and is Skipped, as if the worker had said it looks like one.
+    /// </summary>
+    public static void RecordClassified(VaultDocument document, DocumentClassified message)
+    {
+        ClearReading(document);
+        document.IntakeUpdatedAt = message.ClassifiedAt;
+        if (string.Equals(message.DocumentKind?.Trim(), IntakeDocumentKinds.GovernmentId, StringComparison.OrdinalIgnoreCase))
+        {
+            document.IntakeStatus = VaultIntakeStatus.Skipped;
+            document.IntakeNote = LooksLikePersonalId;
+            return;
+        }
+
+        document.IntakeStatus = VaultIntakeStatus.NeedsReview;
+        document.IntakeNote = AccountNumbers.Mask(message.Note);
+        document.IntakeKind = IntakeDocumentKinds.Classified.FirstOrDefault(k => string.Equals(k, message.DocumentKind?.Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? IntakeDocumentKinds.Other;
         document.IntakeKindConfidence = Confidence(message.KindConfidence);
+        document.IntakeDeadlinesExpected = Math.Clamp(message.SuggestedDeadlineCount, 0, MaxDeadlines);
         document.IntakeFields = message.Fields
             .Where(f => !string.IsNullOrWhiteSpace(f.Name) && !string.IsNullOrWhiteSpace(f.Value))
             .Take(MaxFields)
             .Select(f => new VaultIntakeField(AccountNumbers.Mask(f.Name)!, IntakeFields.MaskValue(f.Name, f.Value), Confidence(f.Confidence)))
             .ToList();
-        document.IntakeDeadlines = message.SuggestedDeadlines
-            .Where(d => !string.IsNullOrWhiteSpace(d.Title))
-            .Take(MaxDeadlines)
-            .Select(d => new VaultSuggestedDeadline(AccountNumbers.Mask(d.Title)!, d.DueOn, AccountNumbers.Mask(d.Reason) ?? ""))
-            .ToList();
     }
+
+    /// <summary>The note for a document that looks like a personal ID, as the worker words it.</summary>
+    public const string LooksLikePersonalId =
+        "This looks like a personal ID, so nothing was read from it or kept. Enter its expiry date yourself.";
 
     public const int MaxFields = 50;
     public const int MaxDeadlines = 20;
@@ -174,10 +197,10 @@ public static class VaultIntake
         document.IntakeKind = null;
         document.IntakeKindConfidence = null;
         document.IntakeFields = [];
-        document.IntakeDeadlines = [];
+        document.IntakeDeadlinesExpected = 0;
     }
 
-    private static double Confidence(double value) => double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 0;
+    internal static double Confidence(double value) => double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 0;
 
     /// <summary>The note to keep with the status: masked, so no number longer than four digits is ever stored.</summary>
     public static string? NoteAfter(string outcome, string? note) =>
@@ -224,8 +247,12 @@ public sealed record VaultReadGrant(string Tenant, Guid EntityId, Guid DocumentI
 /// <summary>One value read from a document (#48), masked. Dates are YYYY-MM-DD; a name ending in "Cents" is a whole number of cents.</summary>
 public sealed record VaultIntakeField(string Name, string Value, double Confidence);
 
-/// <summary>A deadline a document suggests (#48), such as a contract's end date. Nothing is created from it yet.</summary>
-public sealed record VaultSuggestedDeadline(string Title, DateOnly DueOn, string Reason);
+/// <summary>
+/// A deadline a document suggests (#48), such as a contract's end date, with its id for the review form (#50). Nothing is
+/// created from it until the owner picks it when confirming the document.
+/// </summary>
+/// <param name="Kind">The Levels kind it would be: Renewal or Task.</param>
+public sealed record VaultSuggestedDeadline(Guid Id, string Title, DateOnly DueOn, string Reason, string Kind);
 
 /// <summary>Save a new document (its file already stored) and send it to intake, in one transaction. Run for its tenant.</summary>
 public sealed record RecordVaultDocument(VaultDocument Document, string UserId);
@@ -271,6 +298,8 @@ public static class RecordVaultVersionHandler
 
         document.Versions.Add(command.Version);
         document.IntakeLinkRetries = 0;
+        // What the last version suggested is no longer waiting for review (#50).
+        session.DeleteWhere<VaultDeadlineSuggestion>(x => x.DocumentId == document.Id);
         if (command.ExpiresOn is not null) document.ExpiresOn = command.ExpiresOn;
         if (VaultIntake.Start(document, session.TenantId, links, clock.GetUtcNow()) is { } request) messages.Add(request);
         session.Store(document);
@@ -290,6 +319,7 @@ public static class SendVaultDocumentToIntakeHandler
         if (document is not { DeletedAt: null } || document.Versions.Count == 0) throw new InvalidOperationException("Unknown document.");
 
         document.IntakeLinkRetries = command.Retry ? document.IntakeLinkRetries + 1 : 0;
+        session.DeleteWhere<VaultDeadlineSuggestion>(x => x.DocumentId == document.Id);
         var messages = new OutgoingMessages();
         if (VaultIntake.Start(document, session.TenantId, links, clock.GetUtcNow()) is { } request) messages.Add(request);
         session.Store(document);

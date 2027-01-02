@@ -26,8 +26,11 @@ public sealed record IntakeRequested(
     string? DeclaredType = null);
 
 /// <summary>
-/// Sent back by the extracted intake worker. Every text (field values, <paramref name="Note"/>) is already masked: no digit
-/// run longer than four survives (see <c>AccountNumbers</c>).
+/// Sent back by the extracted intake worker when a document was <b>not</b> read (#50): no reader set up, the file could not be
+/// fetched or read, the link ran out, a personal ID, or a document that looks like one. It carries the outcome and a note,
+/// never fields. A document that was read comes back as <see cref="DocumentClassified"/> and one <see cref="DeadlineSuggested"/>
+/// per suggested deadline instead: one path for what was read. Only the Phase 0 ping still sends a field (its file name).
+/// Every text (<paramref name="Note"/>) is already masked: no digit run longer than four survives (see <c>AccountNumbers</c>).
 /// </summary>
 /// <param name="Outcome">One of <see cref="IntakeOutcomes"/>.</param>
 /// <param name="Note">Why nothing was read, or what to do next, in plain words, masked. Never what the document says.</param>
@@ -51,8 +54,60 @@ public sealed record IntakeCompleted(
 /// </summary>
 public sealed record ExtractedField(string Name, string Value, double Confidence);
 
-/// <summary>A deadline the document suggests (#48), such as a contract's end date. Only suggested: nothing is created from it yet.</summary>
-public sealed record SuggestedDeadline(string Title, DateOnly DueOn, string Reason);
+/// <summary>
+/// A deadline the document suggests (#48), such as a contract's end date. Only suggested: nothing is created from it until the
+/// owner picks it in the review queue (#50).
+/// </summary>
+/// <param name="Kind">The Levels kind it would be, one of <see cref="IntakeDeadlineKinds"/>.</param>
+public sealed record SuggestedDeadline(string Title, DateOnly DueOn, string Reason, string Kind = IntakeDeadlineKinds.Task);
+
+/// <summary>
+/// Sent back by the intake worker when a document was read (#50): the kind it is, how sure the reader is, and the fields read,
+/// each with its confidence. Every value is masked (only the last four digits of any number survive, see
+/// <see cref="IntakeFields.MaskValue"/>). The suggested deadlines follow as <see cref="DeadlineSuggested"/>, one message each,
+/// <paramref name="SuggestedDeadlineCount"/> in all; they may arrive before or after this one. Nothing becomes a record until
+/// the owner confirms it in the review queue. Never sent for a document that looks like a personal ID.
+/// </summary>
+public sealed record DocumentClassified(
+    Guid RequestId,
+    string TenantId,
+    Guid EntityId,
+    Guid DocumentId,
+    string DocumentKind,
+    double KindConfidence,
+    IReadOnlyList<ExtractedField> Fields,
+    int SuggestedDeadlineCount,
+    DateTimeOffset ClassifiedAt,
+    string? Note = null);
+
+/// <summary>
+/// One deadline a read document suggests (#50), such as a contract's notice date, sent back by the intake worker after (or
+/// alongside) <see cref="DocumentClassified"/>. <paramref name="Index"/> counts from 0 within the request, so a redelivery is
+/// the same suggestion. Texts are masked. Only a suggestion: Levels gets a deadline only when the owner picks it.
+/// </summary>
+/// <param name="DocumentKind">The kind of the document it comes from, as in <see cref="DocumentClassified.DocumentKind"/>.</param>
+/// <param name="Kind">The Levels kind it would be, one of <see cref="IntakeDeadlineKinds"/>.</param>
+public sealed record DeadlineSuggested(
+    Guid RequestId,
+    string TenantId,
+    Guid EntityId,
+    Guid DocumentId,
+    int Index,
+    string DocumentKind,
+    string Title,
+    DateOnly DueOn,
+    string Reason,
+    string Kind,
+    DateTimeOffset SuggestedAt);
+
+/// <summary>The kinds of deadline a document suggests (#50), named as Levels names them.</summary>
+public static class IntakeDeadlineKinds
+{
+    /// <summary>Something that runs out and wants renewing: a contract's end or notice date, a certificate's expiry.</summary>
+    public const string Renewal = "Renewal";
+    /// <summary>Something to do by a day: an invoice to pay, a W-9 to check.</summary>
+    public const string Task = "Task";
+}
 
 /// <summary>The one rule for masking field values (#48), on both sides of the queue.</summary>
 public static class IntakeFields

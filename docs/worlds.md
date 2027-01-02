@@ -28,6 +28,12 @@ Each contract is its own stream:
 | `ContractRenewed` | the new end date, optional new terms (from the day after the old end date) |
 | `ContractEnded` | the day it ended, the reason |
 
+A contract can also be drafted from a document confirmed in Inventory's review queue (#50): Worlds consumes
+`ContractDocumentConfirmed` and starts the stream with `ContractDrafted`, under the client the owner picked (only one of
+that player's) or, failing that, the client of that name, or a new client. It is always a **Draft**, never signed. The
+event carries its own contract id, so a redelivery finds the stream and adds nothing. Terms Worlds would refuse are
+logged (ids only) and dropped.
+
 An inline projection keeps the `Contract` read model in the same transaction: status (`Draft`, `Active`, `Ended`), the
 latest terms, every period of terms with the day it starts (`rates`), and the history, oldest first.
 

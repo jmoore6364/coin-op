@@ -20,6 +20,7 @@ public sealed partial class DocumentsModule
         ConfigureInventory(opts);
         ConfigureSharing(opts);
         ConfigurePackets(opts);
+        ConfigureReview(opts);
     }
 
     static partial void MapRoutes(RouteGroupBuilder group)
@@ -32,6 +33,7 @@ public sealed partial class DocumentsModule
         MapPowerUpRoutes(group);
         MapExpiryRoutes(group);
         MapPacketRoutes(group);
+        MapReviewRoutes(group);
 
         // Phase 0 smoke test of the microservice path: API -> RabbitMQ -> intake worker -> RabbitMQ -> API.
         group.MapPost("/intake-ping", async Task<Results<Accepted<IntakePingAccepted>, ProblemHttpResult>> (
@@ -88,7 +90,8 @@ public sealed class IntakeResult
 /// <summary>
 /// Handles results coming back from the extracted intake worker: for an Inventory document (#47) waiting on this very request,
 /// moves its intake status on; anything else (the Phase 0 ping) is kept as a result for the intake worker test on Home. A link
-/// that ran out is sent again once with a fresh link. Repeated or older answers change nothing.
+/// that ran out is sent again once with a fresh link. Repeated or older answers change nothing. What was read never comes
+/// this way (#50): it is <see cref="DocumentClassified"/>, so an IntakeCompleted saying "Read" leaves the document waiting.
 /// </summary>
 public static class IntakeCompletedHandler
 {
@@ -112,7 +115,7 @@ public static class IntakeCompletedHandler
                     CompletedAt = message.CompletedAt,
                 });
             }
-            else if (VaultIntake.IsAwaited(document, message))
+            else if (VaultIntake.IsAwaited(document, message) && message.Outcome != IntakeOutcomes.Read)
             {
                 if (VaultIntake.StatusAfter(message.Outcome, document.IntakeLinkRetries) is { } status)
                 {

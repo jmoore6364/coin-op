@@ -10,6 +10,7 @@ import type { DeadlineResponse } from '../../api/models/deadline-response';
 import type { ReceiptResponse } from '../../api/models/receipt-response';
 import type { ReceiptToDoResponse } from '../../api/models/receipt-to-do-response';
 import type { RenewalCalendarResponse } from '../../api/models/renewal-calendar-response';
+import { reviewCountLabel } from '../review/review';
 import type { VaultDocumentResponse } from '../../api/models/vault-document-response';
 import { daysLeftLabel } from '../levels/levels';
 import { splitCharges } from '../receipts/matching';
@@ -19,10 +20,11 @@ import { daysOverdueLabel, endedAgoWords, endsWords } from '../worlds/progress';
 /** Due within this many days (or overdue) counts as this week. */
 export const WEEK_DAYS = 7;
 
-/** Where an item comes from: the area it links to. */
-export type NeedsYouSource = 'levels' | 'inventory' | 'lives' | 'receipts' | 'worlds';
+/** Where an item comes from: the area it links to. The review queue's count comes from Inventory's list, so it is not asked on its own. */
+export type NeedsYouSource = 'levels' | 'inventory' | 'review' | 'lives' | 'receipts' | 'worlds';
 
-export const SOURCES: readonly NeedsYouSource[] = ['levels', 'inventory', 'lives', 'receipts', 'worlds'];
+/** The areas asked for each player, in the order their failures are noted. */
+export const SOURCES: readonly Exclude<NeedsYouSource, 'review'>[] = ['levels', 'inventory', 'lives', 'receipts', 'worlds'];
 
 export interface NeedsYouPlayer {
   id: string;
@@ -104,6 +106,27 @@ export function fromDocuments(player: NeedsYouPlayer, documents: readonly VaultD
         path: '/inventory',
       };
     });
+}
+
+/** The review queue (#50): one item per player for documents read and waiting to be confirmed, if any. */
+export function fromDocumentsToReview(player: NeedsYouPlayer, documents: readonly Pick<VaultDocumentResponse, 'intakeStatus'>[]): NeedsYouItem[] {
+  const count = documents.filter((d) => d.intakeStatus === 'NeedsReview').length;
+  if (count === 0) return [];
+  return [
+    {
+      key: `review:${player.id}`,
+      entityId: player.id,
+      entityName: player.name,
+      source: 'review',
+      title: reviewCountLabel(count),
+      status: 'waiting for you',
+      pill: 'pill-warn',
+      days: null,
+      boss: false,
+      amountCents: null,
+      path: '/review',
+    },
+  ];
 }
 
 function renewsWords(days: number): string {
