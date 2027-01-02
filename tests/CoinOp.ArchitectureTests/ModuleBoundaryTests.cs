@@ -71,6 +71,24 @@ public sealed class ModuleBoundaryTests
     }
 
     /// <summary>
+    /// The extraction evaluation tool (#51) runs the worker's own readers on local sample files: like the worker, it knows
+    /// only the worker and Contracts, never a module, the API or a database.
+    /// </summary>
+    [Fact]
+    public void Intake_evaluation_tool_uses_only_the_worker_and_contracts()
+    {
+        var assembly = typeof(CoinOp.Intake.Eval.EvalRunner).Assembly;
+        var forbidden = ModuleNames
+            .Concat(["CoinOp.Api", "CoinOp.SharedKernel", "Marten", "Wolverine", "Npgsql"])
+            .ToArray();
+
+        var result = Types.InAssembly(assembly).ShouldNot().HaveDependencyOnAny(forbidden).GetResult();
+
+        result.IsSuccessful.ShouldBeTrue(Describe(result));
+        assembly.GetReferencedAssemblies().Select(r => r.Name).ShouldNotContain(n => forbidden.Contains(n));
+    }
+
+    /// <summary>
     /// Levels (#33) makes deadlines from Inventory's and Lives' events: it gets them through Contracts, never by reading those
     /// modules. Besides the rule above, Deadlines has no way to the database but its own Marten store (no Npgsql or Weasel of
     /// its own), and DeadlineSourcesTests checks at run time that the store only touches the "deadlines" schema.

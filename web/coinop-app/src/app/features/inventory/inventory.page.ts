@@ -230,6 +230,20 @@ export class InventoryPage {
     }
   }
 
+  /**
+   * A change made here (a pin, a new version, a date, a delete, Read again), applied to the list on screen. A look again that
+   * was already on its way (#47) would put back the list from before the change, so it is dropped, and the next one is
+   * started from here. A change for a player that is no longer selected does nothing: that player's list is not on screen,
+   * and the load for the one that is must still land.
+   */
+  private changeList(entityId: string, change: (list: VaultDocumentResponse[]) => VaultDocumentResponse[]): void {
+    if (this.session.activeEntity()?.id !== entityId) return;
+    this.documentsLoad.start();
+    this.loading.set(false);
+    this.documents.update(change);
+    this.pollIfWaiting(entityId);
+  }
+
   protected pick(event: Event, into: (file: File | null) => void): void {
     const input = event.target as HTMLInputElement;
     into(input.files?.[0] ?? null);
@@ -318,9 +332,8 @@ export class InventoryPage {
         body: { file: this.versionFile()!, expiresOn: this.versionExpiry() || undefined },
       });
       if (this.session.activeEntity()?.id !== d.entityId) return;
-      this.documents.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+      this.changeList(d.entityId, (list) => list.map((x) => (x.id === saved.id ? saved : x)));
       this.closeRowForms();
-      this.pollIfWaiting(d.entityId);
     } catch (e) {
       this.versionError.set(problemText(e, 'The upload failed. Try again.'));
     } finally {
@@ -336,8 +349,7 @@ export class InventoryPage {
     try {
       const sent = await this.api.invoke(readVaultDocumentAgain, { id: d.id, entityId: d.entityId });
       if (this.session.activeEntity()?.id !== d.entityId) return;
-      this.documents.update((list) => list.map((x) => (x.id === sent.id ? sent : x)));
-      this.pollIfWaiting(d.entityId);
+      this.changeList(d.entityId, (list) => list.map((x) => (x.id === sent.id ? sent : x)));
     } catch (e) {
       if (this.session.activeEntity()?.id === d.entityId) this.rowError.set(problemText(e, 'Could not send it to be read. Try again.'));
     } finally {
@@ -362,7 +374,7 @@ export class InventoryPage {
         entityId: d.entityId,
         body: { expiresOn: clear ? null : this.expiryValue() || null },
       });
-      this.documents.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+      this.changeList(d.entityId, (list) => list.map((x) => (x.id === saved.id ? saved : x)));
       this.closeRowForms();
       if (this.detailsFor() === d.id) void this.loadDetails(saved);
     } catch (e) {
@@ -378,7 +390,7 @@ export class InventoryPage {
     this.rowError.set(null);
     try {
       await this.api.invoke(deleteVaultDocument, { id: d.id, entityId: d.entityId });
-      this.documents.update((list) => list.filter((x) => x.id !== d.id));
+      this.changeList(d.entityId, (list) => list.filter((x) => x.id !== d.id));
       this.confirmingDelete.set(null);
       if (this.powerUpLink()?.id === d.id) this.powerUpLink.set(null);
       if (this.detailsFor() === d.id) this.closeDetails();
@@ -540,7 +552,7 @@ export class InventoryPage {
           ? await this.api.invoke(pinVaultPowerUp, { id: d.id, entityId: d.entityId, body: { position } })
           : await this.api.invoke(unpinVaultPowerUp, { id: d.id, entityId: d.entityId });
       if (this.session.activeEntity()?.id !== d.entityId) return;
-      this.documents.update((list) => applyPowerUps(list, powerUps));
+      this.changeList(d.entityId, (list) => applyPowerUps(list, powerUps));
       if (change === 'unpin' && this.powerUpLink()?.id === d.id) this.powerUpLink.set(null);
     } catch (e) {
       if (this.session.activeEntity()?.id === d.entityId) {

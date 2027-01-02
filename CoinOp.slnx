@@ -15,9 +15,13 @@
     <Project Path="src/Modules/CoinOp.Deadlines/CoinOp.Deadlines.csproj" />
     <Project Path="src/Modules/CoinOp.Payroll/CoinOp.Payroll.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/CoinOp.Intake.Eval/CoinOp.Intake.Eval.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/CoinOp.ArchitectureTests/CoinOp.ArchitectureTests.csproj" />
     <Project Path="tests/CoinOp.Intake.Worker.Tests/CoinOp.Intake.Worker.Tests.csproj" />
+    <Project Path="tests/CoinOp.Intake.Eval.Tests/CoinOp.Intake.Eval.Tests.csproj" />
     <Project Path="tests/CoinOp.Ledger.Tests/CoinOp.Ledger.Tests.csproj" />
     <Project Path="tests/CoinOp.Api.IntegrationTests/CoinOp.Api.IntegrationTests.csproj" />
   </Folder>

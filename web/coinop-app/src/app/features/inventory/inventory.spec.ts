@@ -351,6 +351,33 @@ describe('InventoryPage', () => {
     expect(deletes).toEqual([{ id: 'd1', entityId: 'b' }]);
     expect(titles(el)).toEqual([]);
   });
+
+  it('a delete that answers after the player changed does not hide the new player list', async () => {
+    const answer = deferred<void>();
+    api.on(deleteVaultDocument, () => answer.promise);
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    latest(BUSINESS.id).resolve([doc('b', 'd1', 'Acme W-9')]);
+    await settle();
+    fixture.detectChanges();
+
+    (el.querySelector('button[aria-label="Delete Acme W-9"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Yes, delete')!.click();
+    await settle();
+
+    session.selectPlayer(PERSONAL.id);
+    fixture.detectChanges();
+    await settle();
+    answer.resolve();
+    await settle();
+    latest(PERSONAL.id).resolve([doc('p', 'd2', 'Sample passport')]);
+    await settle();
+    fixture.detectChanges();
+
+    expect(titles(el)).toEqual(['Sample passport']);
+    expect(el.querySelector('section[aria-label="Documents"]')!.getAttribute('aria-busy')).not.toBe('true');
+  });
 });
 
 function link(id: string, state: VaultShareLinkResponse['state'] = 'Active'): VaultShareLinkResponse {
@@ -998,6 +1025,62 @@ describe('InventoryPage intake (#47)', () => {
     expect(pill(el, 'Sample W-9')?.textContent?.trim()).toBe('Waiting to be read');
     expect(row(el, 'Sample W-9').querySelector('[data-testid="vault-intake-note"]')).toBeNull();
     // Destroying the page stops looking again for the answer.
+    fixture.destroy();
+  });
+});
+
+describe('InventoryPage changes while a document is read (#47)', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('a look again that was on its way when a pin landed does not undo the pin, and looking again goes on', async () => {
+    const waiting: VaultDocumentResponse = { ...doc('b', 'd1', 'Sample COI'), intakeStatus: 'Waiting' };
+    const looks: Deferred<VaultDocumentResponse[]>[] = [];
+    let calls = 0;
+    const api = new FakeApi()
+      .on(listVaultDocuments, () => {
+        calls++;
+        if (calls === 1) return [waiting];
+        const d = deferred<VaultDocumentResponse[]>();
+        looks.push(d);
+        return d.promise;
+      })
+      .on(pinVaultPowerUp, () => [{ ...waiting, powerUpPosition: 0 }]);
+    await TestBed.configureTestingModule({
+      imports: [InventoryPage],
+      providers: [{ provide: Api, useValue: api }, provideRouter([])],
+    }).compileComponents();
+    const session = TestBed.inject(SessionStore);
+    session.me.set({ displayName: 'Owner', tenantId: 't', entities: [BUSINESS, PERSONAL] });
+    session.selectPlayer(BUSINESS.id);
+    vi.useFakeTimers();
+    const fixture = TestBed.createComponent(InventoryPage);
+    const el = fixture.nativeElement as HTMLElement;
+    const step = async (ms = 0) => {
+      await vi.advanceTimersByTimeAsync(ms);
+      fixture.detectChanges();
+    };
+    const strip = () => Array.from(el.querySelectorAll('[data-testid="power-up-title"]')).map((t) => t.textContent?.trim());
+    fixture.detectChanges();
+    await step();
+
+    // The page looks again while the document waits; that answer is still on its way when Pin is clicked.
+    await step(3000);
+    expect(calls).toBe(2);
+    (el.querySelector('button[aria-label="Pin Sample COI"]') as HTMLButtonElement).click();
+    await step();
+    expect(strip()).toEqual(['Sample COI']);
+
+    // It comes back with the list from before the pin: dropped.
+    looks[0].resolve([waiting]);
+    await step();
+    expect(strip()).toEqual(['Sample COI']);
+
+    // Still waiting, so the page looks again.
+    await step(3000);
+    expect(calls).toBe(3);
+    looks[1].resolve([{ ...waiting, powerUpPosition: 0, intakeStatus: 'NeedsReview' }]);
+    await step();
+    expect(strip()).toEqual(['Sample COI']);
     fixture.destroy();
   });
 });

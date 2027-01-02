@@ -61,6 +61,9 @@ non-negative cents (at most ten million dollars), choices one of the listed valu
 on are suggested. They travel as `DeadlineSuggested` messages and are shown under **What was read** and in the
 review queue: nothing is created in Levels and nothing is filed until the owner confirms it there.
 
+To check how well the classifier and readers do before changing a prompt, schema or model, run the extraction
+evaluation set: made-up samples and your own documents, kept outside git (docs/intake-eval.md, #51).
+
 ## The review queue (#50)
 
 **Loot** (plain name **To review**, `/review`) lists the selected player's documents that were read and wait for the

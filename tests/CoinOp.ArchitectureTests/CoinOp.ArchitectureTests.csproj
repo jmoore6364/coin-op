@@ -12,6 +12,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\CoinOp.Api\CoinOp.Api.csproj" />
     <ProjectReference Include="..\..\src\CoinOp.Intake.Worker\CoinOp.Intake.Worker.csproj" />
+    <ProjectReference Include="..\..\tools\CoinOp.Intake.Eval\CoinOp.Intake.Eval.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

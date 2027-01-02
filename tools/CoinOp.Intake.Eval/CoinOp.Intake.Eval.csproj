@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The extraction evaluation set (#51): seeds made-up sample documents into a folder outside the repo and scores the worker's
+    real classifier and readers against each sample's expected.json. See docs/intake-eval.md. Never run by dotnet test.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <!-- The same user secrets as the worker, so the key set there (Anthropic:ApiKey) is the one used here. -->
+    <UserSecretsId>coinop-intake-worker</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\CoinOp.Intake.Worker\CoinOp.Intake.Worker.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CoinOp.Intake.Eval.Tests" />
+  </ItemGroup>
+</Project>

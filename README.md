@@ -60,6 +60,12 @@ by hand: Actions tab → CI → Run workflow, or `gh workflow run ci.yml`.
 `scripts/backup/` backs up the database and uploaded files and restores them. See
 [docs/backup.md](docs/backup.md).
 
+## Checking document reading
+
+`tools/CoinOp.Intake.Eval` scores the intake worker's Claude classifier and readers against a small set of
+sample documents kept outside git (`%LOCALAPPDATA%\CoinOp\eval`). Run it before and after changing a prompt. It needs
+the worker's API key and never runs in `dotnet test`. See [docs/intake-eval.md](docs/intake-eval.md).
+
 ## Changing the API
 
 The OpenAPI document is snapshotted at `web/coinop-app/openapi/coinop.json`, and a test fails
