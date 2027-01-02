@@ -217,7 +217,13 @@ public static class SampleSet
             "",
             "Ending balance                                       8,831.25",
         ],
-        new Dictionary<string, object?>()),
+        new Dictionary<string, object?>
+        {
+            ["issuer"] = Contains("Sample Bank"),
+            ["periodStart"] = "2026-11-01",
+            ["periodEnd"] = "2026-11-30",
+            ["closingBalanceCents"] = 883125L,
+        }),
 
         // Made up and marked as a specimen: it checks that the classifier stops at "looks like a government ID" and that
         // nothing is kept. It is filed as Other; one filed as a personal ID would never be sent at all.

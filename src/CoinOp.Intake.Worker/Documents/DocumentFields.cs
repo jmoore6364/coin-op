@@ -78,6 +78,10 @@ public static class DocumentFields
         public const string TotalCents = "totalCents";
         public const string Currency = "currency";
 
+        public const string PeriodStart = "periodStart";
+        public const string PeriodEnd = "periodEnd";
+        public const string ClosingBalanceCents = "closingBalanceCents";
+
         public const string DocumentDate = "documentDate";
     }
 
@@ -137,7 +141,14 @@ public static class DocumentFields
             new(Names.TotalCents, FieldType.Cents, "The grand total paid, in whole cents."),
             new(Names.Currency, FieldType.Text, "The ISO 4217 code of the total, such as USD."),
         ],
-        [IntakeDocumentKinds.BankStatement] = [],
+        // The statement's summary only (Phase 4 Done line, #54): its rows are imported under Coins, never read here.
+        [IntakeDocumentKinds.BankStatement] =
+        [
+            new(Names.Issuer, FieldType.Text, "The bank or card issuer, as printed (short, no address)."),
+            new(Names.PeriodStart, FieldType.Date, "The first day of the statement period, YYYY-MM-DD."),
+            new(Names.PeriodEnd, FieldType.PastDate, "The last day of the statement period (the statement date), YYYY-MM-DD."),
+            new(Names.ClosingBalanceCents, FieldType.Cents, "The ending (closing or new) balance, in whole cents; null if it is below zero."),
+        ],
         [IntakeDocumentKinds.GovernmentId] = [],
         [IntakeDocumentKinds.Other] =
         [
@@ -247,6 +258,10 @@ public static class DocumentFields
             case IntakeDocumentKinds.CertificateOfInsurance:
                 if (DropIfBefore(values, Names.ExpiryDate, Names.EffectiveDate))
                     notes.Add("The expiry date read was before the effective date, so it was left out.");
+                break;
+            case IntakeDocumentKinds.BankStatement:
+                if (DropIfBefore(values, Names.PeriodEnd, Names.PeriodStart))
+                    notes.Add("The period's end read was before its start, so it was left out.");
                 break;
             case IntakeDocumentKinds.Invoice:
                 if (DropIfBefore(values, Names.DueDate, Names.IssueDate))

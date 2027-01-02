@@ -10,9 +10,9 @@ namespace CoinOp.Intake.Worker.Documents;
 /// <summary>
 /// Reads an Inventory document with the Claude API (#48) in two steps, each with structured outputs so the reply is always
 /// the JSON its schema asks for: first it names the kind of document, then it reads that kind's fields with the kind's own
-/// schema (<see cref="DocumentFields"/>). A receipt is handed to the receipt reader (#19). Reading stops at the first step for
-/// a bank statement (its rows are imported in Coins) and for anything that looks like a government ID, from which nothing is
-/// ever extracted. Only used when an API key is configured. Never logs what a document says. A failure that may pass (the API
+/// schema (<see cref="DocumentFields"/>). A receipt is handed to the receipt reader (#19). A bank statement gives its summary
+/// only (its rows are imported in Coins). Reading stops at the first step for anything that looks like a government ID, from
+/// which nothing is ever extracted. Only used when an API key is configured. Never logs what a document says. A failure that may pass (the API
 /// busy or not reached) is retried by Wolverine (#52); anything else that goes wrong (a refusal, a request the API turns
 /// down, a reply cut short) leaves the document unread with a note, instead of failing.
 /// </summary>
@@ -72,8 +72,6 @@ public sealed class ClaudeDocumentReader(
             case IntakeDocumentKinds.GovernmentId:
                 // Stop here: nothing more is sent, nothing is extracted.
                 return DocumentFields.Check(classification with { Note = null }, today);
-            case IntakeDocumentKinds.BankStatement:
-                return DocumentFields.Check(classification with { Note = StatementNote }, today);
             case IntakeDocumentKinds.Receipt:
                 var receipt = await receipts.ReadAsync(new ReceiptFile(file.FileName, file.ContentType, file.Content), ct);
                 return DocumentFields.Check(FromReceipt(receipt, classification.KindConfidence), today);
@@ -85,7 +83,11 @@ public sealed class ClaudeDocumentReader(
         if (read.Reading is { } notRead) return notRead;
         if (ParseFields(read.Json!, specs) is not { } fields)
             return DocumentReading.Nothing("The reply could not be understood. Use Read again later.");
-        return DocumentFields.Check(new DocumentExtraction(classification.Kind, classification.KindConfidence, fields.Fields, fields.Note), today);
+        // A statement's summary is read; its rows are imported under Coins, which the note says.
+        var note = classification.Kind == IntakeDocumentKinds.BankStatement
+            ? string.Join(" ", new[] { StatementNote, fields.Note }.Where(n => !string.IsNullOrWhiteSpace(n)))
+            : fields.Note;
+        return DocumentFields.Check(new DocumentExtraction(classification.Kind, classification.KindConfidence, fields.Fields, note), today);
     }
 
     /// <summary>The receipt reader's answer (#19) as document fields, all with its one confidence.</summary>

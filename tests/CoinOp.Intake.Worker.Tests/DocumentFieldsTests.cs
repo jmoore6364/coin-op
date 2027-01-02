@@ -167,6 +167,43 @@ public sealed class DocumentFieldsTests
     }
 
     [Fact]
+    public void A_statement_keeps_its_summary_suggests_no_deadline_and_drops_a_period_end_before_its_start()
+    {
+        var reading = Check(IntakeDocumentKinds.BankStatement,
+            (Names.Issuer, "Sample Bank"), (Names.PeriodStart, "2026-11-01"), (Names.PeriodEnd, "2026-11-30"),
+            (Names.ClosingBalanceCents, "883125"),
+            // Not a statement's field: dropped.
+            (Names.TotalCents, "1250"));
+        reading.Fields.Select(f => (f.Name, f.Value)).ShouldBe([
+            (Names.Issuer, "Sample Bank"), (Names.PeriodStart, "2026-11-01"), (Names.PeriodEnd, "2026-11-30"), (Names.ClosingBalanceCents, "883125"),
+        ]);
+        reading.SuggestedDeadlines.ShouldBeEmpty();
+
+        var backwards = Check(IntakeDocumentKinds.BankStatement, (Names.PeriodStart, "2026-11-30"), (Names.PeriodEnd, "2026-11-01"));
+        Value(backwards, Names.PeriodEnd).ShouldBeNull();
+        backwards.Note.ShouldBe("The period's end read was before its start, so it was left out.");
+
+        // A statement dated ahead of today, or a balance below zero, is not kept.
+        var ahead = Check(IntakeDocumentKinds.BankStatement, (Names.PeriodEnd, "2027-03-31"), (Names.ClosingBalanceCents, "-5000"));
+        ahead.Fields.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task The_sample_reader_reads_a_statement_as_last_months_summary()
+    {
+        var file = new DocumentFile("sample-statement.pdf", "application/pdf", [1]);
+        var reading = await new SampleDocumentReader(new FixedClock()).ReadAsync(file, Request("Other"), TestContext.Current.CancellationToken);
+
+        reading.DocumentKind.ShouldBe(IntakeDocumentKinds.BankStatement);
+        Value(reading, Names.Issuer).ShouldBe("Sample Bank");
+        Value(reading, Names.PeriodStart).ShouldBe("2026-12-01");
+        Value(reading, Names.PeriodEnd).ShouldBe("2026-12-31");
+        Value(reading, Names.ClosingBalanceCents).ShouldBe("883125");
+        reading.Note.ShouldBe(ClaudeDocumentReader.StatementNote);
+        DocumentReadings.ToMessage(Request("Other"), reading, Now).Fields.Single(f => f.Name == Names.ClosingBalanceCents).Value.ShouldBe("883125");
+    }
+
+    [Fact]
     public void A_receipt_takes_the_receipt_readers_answer()
     {
         var extraction = ClaudeDocumentReader.FromReceipt(new ReceiptReading("Sample Coffee Co", "2026-12-31", 1250, "usd", 0.85, null), 0.9);

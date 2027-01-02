@@ -25,6 +25,7 @@ import {
   AUDIT_LABEL,
   canReadAgain,
   confidenceLabel,
+  filedSummary,
   formatIntakeValue,
   hasReading,
   intakeFieldLabel,
@@ -1085,6 +1086,23 @@ describe('InventoryPage changes while a document is read (#47)', () => {
   });
 });
 
+describe('filed document summary (#54)', () => {
+  const f = (name: string, value: string) => ({ name, value });
+  it('shows the date on a filed document and the first amount read', () => {
+    expect(filedSummary({ intakeStatus: 'Filed', documentDate: '2027-01-05', intakeFields: [f('merchant', 'Sample Cafe'), f('totalCents', '1250')] })).toBe(
+      'Dated Jan 5, 2027 · Total $12.50',
+    );
+    expect(filedSummary({ intakeStatus: 'Filed', documentDate: null, intakeFields: [f('closingBalanceCents', '883125')] })).toBe('Ending balance $8,831.25');
+    expect(filedSummary({ intakeStatus: 'Filed', documentDate: '2027-01-05', intakeFields: [] })).toBe('Dated Jan 5, 2027');
+  });
+
+  it('shows nothing for a document not filed, and never a masked amount', () => {
+    expect(filedSummary({ intakeStatus: 'NeedsReview', documentDate: '2027-01-05', intakeFields: [f('totalCents', '1250')] })).toBe('');
+    expect(filedSummary({ intakeStatus: null, documentDate: '2027-01-05', intakeFields: [] })).toBe('');
+    expect(filedSummary({ intakeStatus: 'Filed', documentDate: null, intakeFields: [f('amountCents', '••0000')] })).toBe('');
+  });
+});
+
 describe('reading helpers (#48)', () => {
   it('shows amounts as money, dates as days and a tax ID as its last four only', () => {
     expect(formatIntakeValue('amountCents', '250000')).toBe('$2,500.00');
@@ -1095,6 +1113,9 @@ describe('reading helpers (#48)', () => {
     expect(formatIntakeValue('invoiceCadence', 'BiWeekly')).toBe('Every two weeks');
     // Masked text stays as it came.
     expect(formatIntakeValue('amountCents', '••0000')).toBe('••0000');
+    expect(formatIntakeValue('closingBalanceCents', '883125')).toBe('$8,831.25');
+    expect(formatIntakeValue('periodEnd', '2026-12-31')).toBe('Dec 31, 2026');
+    expect(intakeFieldLabel('closingBalanceCents')).toBe('Ending balance');
     expect(intakeFieldLabel('clientName')).toBe('Client');
     expect(intakeFieldLabel('somethingNew')).toBe('somethingNew');
     expect(intakeKindLabel('CertificateOfInsurance')).toBe('Certificate of insurance');

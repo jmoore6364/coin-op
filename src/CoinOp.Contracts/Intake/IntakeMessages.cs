@@ -118,7 +118,7 @@ public static class IntakeFields
     /// under a made-up amount name. The worker's tests check every cents field it reads is listed here.
     /// </summary>
     public static readonly IReadOnlySet<string> AmountNames =
-        new HashSet<string>(["amountCents", "hourlyRateCents", "totalCents"], StringComparer.Ordinal);
+        new HashSet<string>(["amountCents", "hourlyRateCents", "totalCents", "closingBalanceCents"], StringComparer.Ordinal);
 
     /// <summary>The most digits a plain amount may have: ten, as the worker allows at most ten million dollars.</summary>
     public const int MaxAmountDigits = 10;

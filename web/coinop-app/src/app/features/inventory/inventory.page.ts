@@ -38,6 +38,7 @@ import {
   expiryPill,
   fileKind,
   formatIntakeValue,
+  filedSummary,
   hasReading,
   ID_LINK_HOURS,
   ID_NUMBER_IN_HOLDER,
@@ -106,6 +107,7 @@ export class InventoryPage {
   protected readonly intakePill = intakePill;
   protected readonly canReadAgain = canReadAgain;
   protected readonly hasReading = hasReading;
+  protected readonly filedSummary = filedSummary;
   protected readonly intakeKindLabel = intakeKindLabel;
   protected readonly intakeFieldLabel = intakeFieldLabel;
   protected readonly formatIntakeValue = formatIntakeValue;

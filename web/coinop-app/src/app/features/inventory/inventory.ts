@@ -308,6 +308,9 @@ export const INTAKE_FIELD_LABEL: Record<string, string> = {
   date: 'Date',
   totalCents: 'Total',
   currency: 'Currency',
+  periodStart: 'Period from',
+  periodEnd: 'Period to',
+  closingBalanceCents: 'Ending balance',
   documentDate: 'Dated',
 };
 
@@ -327,7 +330,9 @@ const CHOICE_LABEL: Record<string, string> = {
 /** A value as it is shown: amounts as money, dates as days, a tax ID as its last four digits only. */
 export function formatIntakeValue(name: string, value: string): string {
   if (name.endsWith('Cents') && /^\d+$/.test(value)) return formatCents(Number(value));
-  if ((name.endsWith('Date') || name === 'date') && /^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDay(value);
+  if ((name.endsWith('Date') || name === 'date' || name === 'periodStart' || name === 'periodEnd') && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return formatDay(value);
+  }
   if (name === 'tinLastFour') return `ending ${value}`;
   if (name === 'dueDay') return `day ${value}`;
   return CHOICE_LABEL[value] ?? value;
@@ -346,6 +351,27 @@ export function confidenceLabel(confidence: number): string {
 }
 
 /** Whether there is anything read to show. */
+/** The amount fields read, in the order a filed document's summary shows the first one there is. */
+const FILED_AMOUNTS = ['totalCents', 'amountCents', 'closingBalanceCents', 'hourlyRateCents'];
+
+/**
+ * What a document filed from the review queue (#50) shows under its title (Phase 4 Done line, #54): the date on it and the
+ * amount read, such as "Dated Jan 5, 2027 · Total $12.50". Empty for anything not filed, or filed with neither.
+ */
+export function filedSummary(d: { intakeStatus: VaultIntakeStatus; documentDate: string | null; intakeFields: readonly { name: string; value: string }[] }): string {
+  if (d.intakeStatus !== 'Filed') return '';
+  const parts: string[] = [];
+  if (d.documentDate) parts.push(`Dated ${formatDay(d.documentDate)}`);
+  for (const name of FILED_AMOUNTS) {
+    const value = d.intakeFields.find((f) => f.name === name)?.value;
+    if (value && /^\d+$/.test(value)) {
+      parts.push(`${intakeFieldLabel(name)} ${formatIntakeValue(name, value)}`);
+      break;
+    }
+  }
+  return parts.join(' · ');
+}
+
 export function hasReading(d: { intakeStatus: VaultIntakeStatus; intakeKind: string | null; intakeFields: readonly unknown[] }): boolean {
   return d.intakeStatus === 'NeedsReview' && (d.intakeKind != null || d.intakeFields.length > 0);
 }

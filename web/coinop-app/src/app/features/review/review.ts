@@ -68,11 +68,21 @@ export function titleFor(kind: string, fields: readonly VaultIntakeField[], curr
     case 'Receipt':
       title = v('merchant') ? join('Receipt', v('merchant')) : '';
       break;
+    case 'BankStatement':
+      title = v('issuer') ? join('Statement', v('issuer'), monthOf(v('periodEnd'))) : '';
+      break;
     case 'Other':
       title = v('title');
       break;
   }
   return (title || current).slice(0, MAX_REVIEW_TITLE);
+}
+
+/** "December 2026" for a statement's last day, or '' when it is not a day. */
+function monthOf(iso: string): string {
+  if (!DAY.test(iso)) return '';
+  const [y, m] = iso.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 }
 
 /** The date on the document for a kind: signed, issued, started or dated. */
@@ -83,6 +93,7 @@ export function documentDateFor(kind: string, fields: readonly VaultIntakeField[
     CertificateOfInsurance: 'effectiveDate',
     Invoice: 'issueDate',
     Receipt: 'date',
+    BankStatement: 'periodEnd',
     Other: 'documentDate',
   };
   return name[kind] ? day(fieldValue(fields, name[kind])) : '';

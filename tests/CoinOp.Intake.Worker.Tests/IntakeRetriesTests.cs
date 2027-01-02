@@ -202,6 +202,21 @@ public sealed class IntakeRetriesTests
     }
 
     [Fact]
+    public async Task A_statement_is_classified_then_its_summary_is_read_with_the_coins_note()
+    {
+        var api = new FakeClaudeApi(
+            Message("""{"kind":"BankStatement","confidence":0.9,"note":null}""", 120, 8),
+            Message("""{"issuer":{"value":"Sample Bank","confidence":0.9},"periodStart":{"value":"2026-11-01","confidence":0.9},"periodEnd":{"value":"2026-11-30","confidence":0.9},"closingBalanceCents":{"value":883125,"confidence":0.8},"note":null}""", 300, 40));
+
+        var reading = await ClaudeReader(api).ReadAsync(File, Request(), TestContext.Current.CancellationToken);
+
+        api.Calls.ShouldBe(2);
+        reading.DocumentKind.ShouldBe(IntakeDocumentKinds.BankStatement);
+        reading.Fields.Select(f => f.Name).ShouldBe(["issuer", "periodStart", "periodEnd", "closingBalanceCents"]);
+        reading.Note.ShouldBe(ClaudeDocumentReader.StatementNote);
+    }
+
+    [Fact]
     public async Task The_claude_api_turning_a_request_down_is_not_tried_again()
     {
         var api = new FakeClaudeApi(Error(HttpStatusCode.BadRequest, "invalid_request_error"));

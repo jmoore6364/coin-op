@@ -269,6 +269,35 @@ public sealed class ReviewQueueTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task A_statement_keeps_its_ending_balance_and_is_filed_with_its_date_and_no_deadline()
+    {
+        var (document, request) = await Upload(Business, "Other", $"Sample scan {Tag()}");
+        await Deliver(new DocumentClassified(request.RequestId, request.TenantId, request.EntityId, request.DocumentId, IntakeDocumentKinds.BankStatement, 0.9,
+            [new ExtractedField("issuer", "Sample Bank", 0.9), new ExtractedField("periodStart", "2026-11-01", 0.9),
+             new ExtractedField("periodEnd", "2026-11-30", 0.9), new ExtractedField("closingBalanceCents", "883125", 0.85)],
+            0, DateTimeOffset.UtcNow, "This looks like a bank statement. Import it under Coins to read its rows."));
+
+        var item = (await Queue(Business)).Single(i => i.DocumentId == document.Id);
+        item.Kind.ShouldBe(IntakeDocumentKinds.BankStatement);
+        // An amount is a number of cents, not an account number: it is kept as it is.
+        item.Fields.Single(f => f.Name == "closingBalanceCents").Value.ShouldBe("883125");
+        item.Deadlines.ShouldBeEmpty();
+
+        var (response, tracked) = await Confirm(document.Id, Business, new ConfirmReviewRequest(IntakeDocumentKinds.BankStatement,
+            "Statement Sample Bank November 2026", null, new DateOnly(2026, 11, 30), [], null));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        var filed = (await response.Content.ReadFromJsonAsync<ReviewConfirmedResponse>(Ct))!.Document!;
+        filed.Type.ShouldBe(VaultDocumentType.Other);
+        filed.IntakeStatus.ShouldBe(VaultIntakeStatus.Filed);
+        filed.IntakeKind.ShouldBe(IntakeDocumentKinds.BankStatement);
+        filed.DocumentDate.ShouldBe(new DateOnly(2026, 11, 30));
+        filed.IntakeFields.Single(f => f.Name == "closingBalanceCents").Value.ShouldBe("883125");
+        tracked.Sent.MessagesOf<DocumentDeadlineConfirmed>().ShouldBeEmpty();
+        tracked.Sent.MessagesOf<ContractDocumentConfirmed>().ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Rejecting_files_nothing_and_takes_it_out_of_the_queue()
     {
         var title = $"Sample retainer {Tag()}";

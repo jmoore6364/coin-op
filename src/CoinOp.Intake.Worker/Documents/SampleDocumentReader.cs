@@ -153,6 +153,14 @@ public sealed class SampleDocumentReader(TimeProvider clock) : IDocumentReader
                 F(Names.TotalCents, "1250"),
                 F(Names.Currency, "USD"),
             ],
+            // Last month, as a statement would be.
+            IntakeDocumentKinds.BankStatement =>
+            [
+                F(Names.Issuer, "Sample Bank"),
+                F(Names.PeriodStart, D(new DateOnly(today.Year, today.Month, 1).AddMonths(-1))),
+                F(Names.PeriodEnd, D(new DateOnly(today.Year, today.Month, 1).AddDays(-1))),
+                F(Names.ClosingBalanceCents, "883125", 0.85),
+            ],
             IntakeDocumentKinds.Other => [F(Names.Title, title ?? "Sample document", 0.6), F(Names.DocumentDate, D(today), 0.6)],
             _ => [],
         };

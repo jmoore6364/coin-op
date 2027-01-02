@@ -1,4 +1,4 @@
-# Reading Inventory documents (Phase 4, #47, #48, #49, #50, #52)
+# Reading Inventory documents (Phase 4, #47, #48, #49, #50, #52, #54)
 
 Every document uploaded to Inventory, except a personal ID, is sent to the intake worker (`src/CoinOp.Intake.Worker`)
 to be read. The worker has no database: it gets the file through a short-lived read link.
@@ -50,14 +50,14 @@ The worker reads a document in two steps, each a call to the Claude API with **s
 | Certificate of insurance | insurer, insured, policy type, effective and expiry dates                           | expiry date                                  |
 | Invoice                  | issuer, invoice number, amount (cents), issue and due dates                         | due date                                     |
 | Receipt                  | handed to the receipt reader (#19): merchant, date, total, currency                 | none                                         |
-| Bank statement           | classified only: import it under Coins to read its rows                            | none                                         |
+| Bank statement           | its summary only: bank, period start and end, ending balance (cents); import it under Coins to read its rows | none                |
 | Government ID            | **nothing**: reading stops at the classification                                    | none                                         |
 | Other                    | title, document date, expiry date                                                   | expiry date                                  |
 
 The answer then goes through pure checks before anything is sent back: dates must be real `YYYY-MM-DD` days
-(2000 to 2100; a receipt's, an invoice's issue or a W-9's signed date not in the future), amounts whole
+(2000 to 2100; a receipt's, an invoice's issue, a statement period's end or a W-9's signed date not in the future), amounts whole
 non-negative cents (at most ten million dollars), choices one of the listed values, and an end before its start
-(a contract's end, a certificate's expiry, an invoice's due date) is dropped with a note. Only deadlines from today
+(a contract's end, a certificate's expiry, an invoice's due date, a statement period's end) is dropped with a note. Only deadlines from today
 on are suggested. They travel as `DeadlineSuggested` messages and are shown under **What was read** and in the
 review queue: nothing is created in Levels and nothing is filed until the owner confirms it there.
 
@@ -83,7 +83,9 @@ the suggested deadlines.
   clients (the one named as read is picked when the name matches) or a new one is named. Confirming publishes
   `ContractDocumentConfirmed`; Worlds consumes it and starts a **Draft** contract, creating the client if needed. It
   is never signed from here: sign it in Worlds. Documents never references Clients; the event is the only link.
-- **Receipts and bank statements are simply filed** in Inventory as documents, with no deadlines. Matching a receipt
+- **Receipts and bank statements are simply filed** in Inventory as documents, with no deadlines. The title, the date
+  (a receipt's date, a statement period's last day) and the amount read (a receipt's total, a statement's ending balance)
+  are filled in; Inventory shows the date and amount of a filed document under its title. Matching a receipt
   to a charge is done under Tickets (Receipts); importing a statement's rows under Coins (Money).
 - **Reject** (after a confirm) files nothing: the document stays in Inventory with status Rejected, and the
   suggestions are dropped. **Read again** in Inventory can send it to be read once more.
@@ -105,7 +107,7 @@ history.
   number; a W-9's tax ID is asked for as its last four digits only, and only those are kept.
 - Every text value, title and note is masked with `AccountNumbers.Mask` in the worker and again in the API before
   it is stored: only the last four digits of any number survive. The one exception is one of the amount fields the
-  worker reads (`amountCents`, `hourlyRateCents`, `totalCents`: `IntakeFields.AmountNames`) holding a plain whole
+  worker reads (`amountCents`, `hourlyRateCents`, `totalCents`, `closingBalanceCents`: `IntakeFields.AmountNames`) holding a plain whole
   number of at most ten digits, which is a number of cents, not an identifier (`IntakeFields.MaskValue`). Any other
   name, even one ending in `Cents`, is masked like text, so a worker bug cannot store a whole number.
 - How numbers are found (#49), in `src/CoinOp.Contracts/Documents/AccountNumbers.cs`:

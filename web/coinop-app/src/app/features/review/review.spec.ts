@@ -104,7 +104,11 @@ describe('review queue helpers (#50)', () => {
     expect(titleFor('CertificateOfInsurance', f, 'x')).toBe('Certificate of insurance Sample Insurance Co');
     expect(titleFor('Invoice', f, 'x')).toBe('Invoice Sample Vendor INV-A');
     expect(titleFor('Receipt', f, 'x')).toBe('Receipt Sample Cafe');
-    expect(titleFor('BankStatement', f, 'Sample Bank statement')).toBe('Sample Bank statement');
+    expect(titleFor('BankStatement', f, 'x')).toBe('Statement Sample Vendor');
+    const statement = [field('issuer', 'Sample Bank'), field('periodStart', '2026-12-01'), field('periodEnd', '2026-12-31')];
+    expect(titleFor('BankStatement', statement, 'x')).toBe('Statement Sample Bank December 2026');
+    expect(titleFor('BankStatement', [], 'Sample Bank statement')).toBe('Sample Bank statement');
+    expect(documentDateFor('BankStatement', statement)).toBe('2026-12-31');
     expect(documentDateFor('W9', f)).toBe('2027-01-15');
     expect(documentDateFor('Receipt', f)).toBe('');
     expect(documentDateFor('BankStatement', f)).toBe('');
