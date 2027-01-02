@@ -174,6 +174,9 @@
                 <span class="pill block w-fit max-w-full truncate mt-1" [class]="intakePill(status)" [title]="d.intakeNote ?? intakeLabel[status]" data-testid="vault-intake">
                   {{ intakeLabel[status] }}
                 </span>
+                @if (hasReading(d) && d.intakeKind) {
+                  <span class="block text-[12px] text-ink2 truncate mt-0.5" data-testid="vault-intake-kind">Looks like: {{ intakeKindLabel(d.intakeKind) }}</span>
+                }
                 @if (d.intakeNote && status !== 'Waiting') {
                   <span class="block text-[12px] text-ink3 truncate mt-0.5" [title]="d.intakeNote" data-testid="vault-intake-note">{{ d.intakeNote }}</span>
                 }
@@ -203,6 +206,17 @@
                 <a class="btn" [href]="d.fileUrl" download [attr.aria-label]="'Download ' + d.title">Download</a>
                 <button type="button" class="btn" (click)="startVersion(d)" [attr.aria-label]="'Upload a new version of ' + d.title">New version</button>
                 <button type="button" class="btn" (click)="startExpiry(d)" [attr.aria-label]="'Change the expiry date of ' + d.title">Expiry</button>
+                @if (hasReading(d)) {
+                  <button
+                    type="button"
+                    class="btn"
+                    (click)="toggleReading(d)"
+                    [attr.aria-expanded]="showingReading() === d.id"
+                    [attr.aria-label]="'What was read from ' + d.title"
+                  >
+                    What was read
+                  </button>
+                }
                 @if (canReadAgain(d)) {
                   <button type="button" class="btn" [disabled]="busy()" (click)="readAgain(d)" [attr.aria-label]="'Read ' + d.title + ' again'">Read again</button>
                 }
@@ -282,6 +296,51 @@
                 @if (expiryError(); as err) {
                   <p role="alert" class="pill pill-crit mt-3 mb-0">{{ err }}</p>
                 }
+              </td>
+            </tr>
+          }
+          @if (showingReading() === d.id && hasReading(d)) {
+            <tr>
+              <td colspan="5" class="px-2 py-3 border-b border-line">
+                <section class="grid gap-4 lg:grid-cols-2" [attr.aria-label]="'What was read from ' + d.title">
+                  <div class="min-w-0">
+                    <h4 class="m-0 mb-2 text-sm font-bold">
+                      Read as {{ intakeKindLabel(d.intakeKind) }}
+                      @if (d.intakeKindConfidence != null) {
+                        <span class="font-normal text-ink3">({{ confidenceLabel(d.intakeKindConfidence) }})</span>
+                      }
+                    </h4>
+                    <dl class="m-0 grid grid-cols-[9rem_minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-[13px]" [attr.aria-label]="'Fields read from ' + d.title">
+                      @for (f of d.intakeFields; track f.name) {
+                        <dt class="text-ink2" data-testid="vault-read-label">{{ intakeFieldLabel(f.name) }}</dt>
+                        <dd class="m-0 truncate" [title]="formatIntakeValue(f.name, f.value)" data-testid="vault-read-value">{{ formatIntakeValue(f.name, f.value) }}</dd>
+                        <dd class="m-0 text-ink3 tabular-nums">{{ confidenceLabel(f.confidence) }}</dd>
+                      } @empty {
+                        <dt class="text-ink3 col-span-3">No fields: naming the kind was the whole answer.</dt>
+                      }
+                    </dl>
+                  </div>
+                  <div class="min-w-0">
+                    <h4 class="m-0 mb-2 text-sm font-bold">Suggested {{ session.arcadeMode() ? 'levels' : 'deadlines' }}</h4>
+                    <ul class="list-none m-0 p-0 grid gap-1.5" [attr.aria-label]="'Suggested deadlines from ' + d.title">
+                      @for (s of d.intakeDeadlines; track s.title + s.dueOn) {
+                        <li class="text-[13px]" data-testid="vault-read-deadline">
+                          <span class="tabular-nums font-semibold">{{ formatDay(s.dueOn) }}</span>
+                          <span class="ml-1">{{ s.title }}</span>
+                          @if (s.reason) {
+                            <span class="block text-[12px] text-ink3">{{ s.reason }}</span>
+                          }
+                        </li>
+                      } @empty {
+                        <li class="text-[13px] text-ink3">None suggested.</li>
+                      }
+                    </ul>
+                    <p class="text-[12px] text-ink3 mt-2 mb-0">
+                      Suggestions only: check them against the document. Nothing has been filed or added to
+                      {{ session.arcadeMode() ? 'Levels' : 'Deadlines' }}.
+                    </p>
+                  </div>
+                </section>
               </td>
             </tr>
           }

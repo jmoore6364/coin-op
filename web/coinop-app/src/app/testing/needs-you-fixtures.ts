@@ -21,6 +21,7 @@ export function vaultDoc(id: string, expiry: VaultDocumentResponse['expiry'], da
     id, title: `Doc ${id}`, entityId: 'b', expiry, daysToExpiry, expiresOn: null, contentType: 'application/pdf', createdAt: '2026-01-01',
     fileName: 'a.pdf', fileUrl: '/f', holderLabel: null, isIdDocument: false, length: 1, powerUpPosition: null, type: 'Other',
     version: 1, versionUploadedAt: '2026-01-01', versions: [], intakeStatus: null, intakeNote: null,
+    intakeKind: null, intakeKindConfidence: null, intakeFields: [], intakeDeadlines: [],
   } as VaultDocumentResponse;
 }
 

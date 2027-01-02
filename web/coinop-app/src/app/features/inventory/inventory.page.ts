@@ -29,16 +29,21 @@ import {
   applyPowerUps,
   AUDIT_LABEL,
   canReadAgain,
+  confidenceLabel,
   DEFAULT_LINK_DAYS,
   EXPIRING_DAYS,
   expiryCounts,
   expiryLabel,
   expiryPill,
   fileKind,
+  formatIntakeValue,
+  hasReading,
   ID_LINK_HOURS,
   ID_NUMBER_IN_HOLDER,
   ID_NUMBER_IN_TITLE,
   INTAKE_LABEL,
+  intakeFieldLabel,
+  intakeKindLabel,
   intakePill,
   isIdType,
   LINK_STATE_LABEL,
@@ -98,6 +103,11 @@ export class InventoryPage {
   protected readonly intakeLabel = INTAKE_LABEL;
   protected readonly intakePill = intakePill;
   protected readonly canReadAgain = canReadAgain;
+  protected readonly hasReading = hasReading;
+  protected readonly intakeKindLabel = intakeKindLabel;
+  protected readonly intakeFieldLabel = intakeFieldLabel;
+  protected readonly formatIntakeValue = formatIntakeValue;
+  protected readonly confidenceLabel = confidenceLabel;
 
   protected readonly documents = signal<VaultDocumentResponse[]>([]);
   /** True until the player's first list arrives, so the count is never read from an empty list. */
@@ -137,6 +147,8 @@ export class InventoryPage {
   protected readonly expiryTally = computed(() => expiryCounts(this.documents()));
   /** The document whose older versions are shown. */
   protected readonly showingVersions = signal<string | null>(null);
+  /** The document whose read fields and suggested deadlines are shown (#48). */
+  protected readonly showingReading = signal<string | null>(null);
   /** The document waiting for "Yes, delete". */
   protected readonly confirmingDelete = signal<string | null>(null);
   protected readonly rowError = signal<string | null>(null);
@@ -280,6 +292,10 @@ export class InventoryPage {
 
   protected toggleVersions(d: VaultDocumentResponse): void {
     this.showingVersions.update((id) => (id === d.id ? null : d.id));
+  }
+
+  protected toggleReading(d: VaultDocumentResponse): void {
+    this.showingReading.update((id) => (id === d.id ? null : d.id));
   }
 
   /** Sends a new file for the document: it becomes the current version. */

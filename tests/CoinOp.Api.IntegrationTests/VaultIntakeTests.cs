@@ -231,6 +231,58 @@ public sealed class VaultIntakeTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task What_was_read_is_kept_masked_with_its_suggested_deadlines_until_read_again()
+    {
+        var (document, tracked) = await Upload(Business, Sample("CONTRACT"), "Contract");
+        var request = tracked.Sent.SingleMessage<IntakeRequested>();
+        var end = new DateOnly(2027, 12, 31);
+
+        await Complete(new IntakeCompleted(request.RequestId, request.TenantId, request.EntityId, request.DocumentId, IntakeDocumentKinds.Contract,
+            [new ExtractedField("clientName", "Sample Client", 0.95), new ExtractedField("endDate", "2027-12-31", 0.9),
+             new ExtractedField("amountCents", "250000", 0.8), new ExtractedField("renewalTerms", "Account 123456789012 renews", 0.5)],
+            [new SuggestedDeadline("Contract ends: Sample Client", end, "The contract's end date.")],
+            DateTimeOffset.UtcNow, IntakeOutcomes.Read, null, 0.9));
+
+        var read = await Get(document.Id);
+        read.IntakeStatus.ShouldBe(VaultIntakeStatus.NeedsReview);
+        read.IntakeKind.ShouldBe("Contract");
+        read.IntakeKindConfidence.ShouldBe(0.9);
+        read.IntakeFields.Select(f => (f.Name, f.Value)).ShouldBe([
+            ("clientName", "Sample Client"), ("endDate", "2027-12-31"),
+            // An amount stays a number of cents; any other long number is masked, even if the worker let one through.
+            ("amountCents", "250000"), ("renewalTerms", "Account ••••••••9012 renews"),
+        ]);
+        read.IntakeDeadlines.ShouldHaveSingleItem().ShouldBe(new VaultSuggestedDeadline("Contract ends: Sample Client", end, "The contract's end date."));
+
+        // Reading again starts from nothing.
+        var (_, again) = await ReadAgain(document.Id, Business);
+        again.Sent.SingleMessage<IntakeRequested>();
+        var waiting = await Get(document.Id);
+        waiting.IntakeKind.ShouldBeNull();
+        waiting.IntakeFields.ShouldBeEmpty();
+        waiting.IntakeDeadlines.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_document_that_looks_like_a_personal_id_keeps_nothing_read()
+    {
+        var (document, tracked) = await Upload(Personal, Sample("SCAN"), "Other");
+        var request = tracked.Sent.SingleMessage<IntakeRequested>();
+
+        // Even if a worker sent fields along, none is kept.
+        await Complete(new IntakeCompleted(request.RequestId, request.TenantId, request.EntityId, request.DocumentId, IntakeDocumentKinds.GovernmentId,
+            [new ExtractedField("number", "X1234567", 1)], [new SuggestedDeadline("Expires", new DateOnly(2030, 1, 1), "")],
+            DateTimeOffset.UtcNow, IntakeOutcomes.LooksLikePersonalId, "This looks like a personal ID. Enter its expiry date yourself.", 0.97));
+
+        var read = await Get(document.Id, Personal);
+        read.IntakeStatus.ShouldBe(VaultIntakeStatus.Skipped);
+        read.IntakeNote.ShouldBe("This looks like a personal ID. Enter its expiry date yourself.");
+        read.IntakeKind.ShouldBeNull();
+        read.IntakeFields.ShouldBeEmpty();
+        read.IntakeDeadlines.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Read_again_refuses_other_players_and_unknown_documents()
     {
         var (document, _) = await Upload(Business, Sample("OTHER"), "Other");

@@ -1,3 +1,5 @@
+using CoinOp.Contracts.Documents;
+
 namespace CoinOp.Contracts.Intake;
 
 /// <summary>
@@ -28,7 +30,8 @@ public sealed record IntakeRequested(
 /// run longer than four survives (see <c>AccountNumbers</c>).
 /// </summary>
 /// <param name="Outcome">One of <see cref="IntakeOutcomes"/>.</param>
-/// <param name="Note">Why nothing was read, in plain words, masked. Never what the document says.</param>
+/// <param name="Note">Why nothing was read, or what to do next, in plain words, masked. Never what the document says.</param>
+/// <param name="KindConfidence">How sure the reader is of <paramref name="DocumentKind"/>, 0 to 1 (#48).</param>
 public sealed record IntakeCompleted(
     Guid RequestId,
     string TenantId,
@@ -39,11 +42,34 @@ public sealed record IntakeCompleted(
     IReadOnlyList<SuggestedDeadline> SuggestedDeadlines,
     DateTimeOffset CompletedAt,
     string Outcome = IntakeOutcomes.Read,
-    string? Note = null);
+    string? Note = null,
+    double KindConfidence = 0);
 
+/// <summary>
+/// One value read from a document (#48), masked. Dates are YYYY-MM-DD; a name ending in "Cents" holds a whole number of cents
+/// (see <see cref="IntakeFields"/>). <paramref name="Confidence"/> is 0 to 1.
+/// </summary>
 public sealed record ExtractedField(string Name, string Value, double Confidence);
 
+/// <summary>A deadline the document suggests (#48), such as a contract's end date. Only suggested: nothing is created from it yet.</summary>
 public sealed record SuggestedDeadline(string Title, DateOnly DueOn, string Reason);
+
+/// <summary>The one rule for masking field values (#48), on both sides of the queue.</summary>
+public static class IntakeFields
+{
+    /// <summary>A field whose name ends in "Cents" is an amount: a whole number of cents, not an identifier.</summary>
+    public static bool IsAmount(string name) => name.EndsWith("Cents", StringComparison.Ordinal);
+
+    /// <summary>
+    /// The value as it may be stored and shown: an amount field that is a plain non-negative whole number stays as it is (a
+    /// number of cents is not an account number, and masking it would spoil it); every other value is masked so only the
+    /// last four digits of any number survive.
+    /// </summary>
+    public static string MaskValue(string name, string value) =>
+        IsAmount(name) && value.Length <= 12 && value.All(char.IsAsciiDigit) && value.Length > 0
+            ? value
+            : AccountNumbers.Mask(value)!;
+}
 
 /// <summary>How reading one document went (<see cref="IntakeCompleted.Outcome"/>).</summary>
 public static class IntakeOutcomes
@@ -56,6 +82,11 @@ public static class IntakeOutcomes
     public const string LinkExpired = "LinkExpired";
     /// <summary>A personal ID document: never read (the API does not send them; the worker refuses them too).</summary>
     public const string Skipped = "Skipped";
+    /// <summary>
+    /// The document looks like a driver's license, passport or other government ID (#48): reading stopped at that, nothing
+    /// was extracted or kept, and the owner types its expiry date in by hand.
+    /// </summary>
+    public const string LooksLikePersonalId = "LooksLikePersonalId";
 }
 
 /// <summary>The kinds of document the worker can name (<see cref="IntakeCompleted.DocumentKind"/>).</summary>
@@ -63,6 +94,26 @@ public static class IntakeDocumentKinds
 {
     /// <summary>Not known (yet): no reader is set up, or nothing could be read.</summary>
     public const string Unknown = "Unknown";
+
+    // What the classifier can name (#48). Each has its own reader and fields, except the last three.
+    public const string Contract = "Contract";
+    public const string W9 = "W9";
+    public const string CertificateOfInsurance = "CertificateOfInsurance";
+    public const string Invoice = "Invoice";
+    public const string Receipt = "Receipt";
+    /// <summary>Classified only: its rows are read where statements are imported (Coins), not here.</summary>
+    public const string BankStatement = "BankStatement";
+    /// <summary>Classified only, and reading stops there: nothing is extracted from a government ID.</summary>
+    public const string GovernmentId = "GovernmentId";
+    /// <summary>Anything else: a title and any dates.</summary>
+    public const string Other = "Other";
+
+    /// <summary>Every kind the classifier may answer, in the order it is offered them.</summary>
+    public static readonly IReadOnlyList<string> Classified =
+        [Contract, W9, CertificateOfInsurance, Invoice, Receipt, BankStatement, GovernmentId, Other];
+
+    /// <summary>Kinds that count as read with no fields: naming them is the whole answer.</summary>
+    public static readonly IReadOnlySet<string> ClassifyOnly = new HashSet<string>([BankStatement], StringComparer.Ordinal);
 
     /// <summary>
     /// The Inventory types that are personal ID documents (driver's license, passport, state or other government ID). They are

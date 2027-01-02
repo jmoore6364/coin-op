@@ -10566,7 +10566,11 @@
           "isIdDocument",
           "holderLabel",
           "intakeStatus",
-          "intakeNote"
+          "intakeNote",
+          "intakeKind",
+          "intakeKindConfidence",
+          "intakeFields",
+          "intakeDeadlines"
         ],
         "type": "object",
         "properties": {
@@ -10663,6 +10667,31 @@
               "null",
               "string"
             ]
+          },
+          "intakeKind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "intakeKindConfidence": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "intakeFields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VaultIntakeField"
+            }
+          },
+          "intakeDeadlines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VaultSuggestedDeadline"
+            }
           }
         }
       },
@@ -10689,6 +10718,26 @@
           "Expiring",
           "Expired"
         ]
+      },
+      "VaultIntakeField": {
+        "required": [
+          "name",
+          "value",
+          "confidence"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "number",
+            "format": "double"
+          }
+        }
       },
       "VaultIntakeStatus": {
         "enum": [
@@ -11011,6 +11060,26 @@
           "Expired",
           "Revoked"
         ]
+      },
+      "VaultSuggestedDeadline": {
+        "required": [
+          "title",
+          "dueOn",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "dueOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
       },
       "VaultVersionResponse": {
         "required": [

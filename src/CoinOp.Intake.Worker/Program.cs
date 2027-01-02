@@ -47,10 +47,18 @@ else if (apiKey is not null)
 else
     builder.Services.AddSingleton<IStatementReader, NoKeyStatementReader>();
 
-// Inventory documents (#47): fetched through their read link. Extraction comes with #48; until then every document comes
-// back as Unknown with no fields.
+// Inventory documents (#47): fetched through their read link, then classified and read per type (#48) with the same key
+// and, unless set, the receipt model. Without a key nothing is read; personal IDs are never sent (docs/document-intake.md).
+var documentOptions = builder.Configuration.GetSection(DocumentReadingOptions.Section).Get<DocumentReadingOptions>() ?? new();
+if (string.IsNullOrWhiteSpace(documentOptions.Model)) documentOptions.Model = receiptOptions.Model;
+builder.Services.AddSingleton(documentOptions);
 builder.Services.AddSingleton<IDocumentFileSource, HttpDocumentFileSource>();
-builder.Services.AddSingleton<IDocumentReader, NoDocumentReader>();
+if (string.Equals(documentOptions.Reader, "Sample", StringComparison.OrdinalIgnoreCase))
+    builder.Services.AddSingleton<IDocumentReader, SampleDocumentReader>();
+else if (apiKey is not null)
+    builder.Services.AddSingleton<IDocumentReader, ClaudeDocumentReader>();
+else
+    builder.Services.AddSingleton<IDocumentReader, NoKeyDocumentReader>();
 
 builder.UseWolverine(opts =>
 {

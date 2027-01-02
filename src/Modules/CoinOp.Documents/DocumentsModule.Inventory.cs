@@ -408,6 +408,14 @@ public sealed class VaultDocument : ITenanted
     public DateTimeOffset? IntakeUpdatedAt { get; set; }
     /// <summary>How many times it was sent again on its own after a read link ran out (at most <see cref="VaultIntake.MaxLinkRetries"/>).</summary>
     public int IntakeLinkRetries { get; set; }
+    /// <summary>The kind the intake worker named (#48), such as "Contract"; null until a document is read.</summary>
+    public string? IntakeKind { get; set; }
+    /// <summary>How sure the worker is of <see cref="IntakeKind"/>, 0 to 1.</summary>
+    public double? IntakeKindConfidence { get; set; }
+    /// <summary>What was read (#48), masked. Only for a document that was read; suggestions until the owner reviews them.</summary>
+    public List<VaultIntakeField> IntakeFields { get; set; } = [];
+    /// <summary>The deadlines the document suggests (#48). Suggestions only: nothing is created in Levels from them yet.</summary>
+    public List<VaultSuggestedDeadline> IntakeDeadlines { get; set; } = [];
 
     [JsonIgnore]
     public VaultFileVersion Current => Versions[^1];
@@ -451,7 +459,11 @@ public sealed record VaultDocumentResponse(
     bool IsIdDocument,
     string? HolderLabel,
     VaultIntakeStatus? IntakeStatus,
-    string? IntakeNote)
+    string? IntakeNote,
+    string? IntakeKind,
+    double? IntakeKindConfidence,
+    List<VaultIntakeField> IntakeFields,
+    List<VaultSuggestedDeadline> IntakeDeadlines)
 {
     /// <param name="today">For <see cref="Expiry"/> and <see cref="DaysToExpiry"/> (#29).</param>
     public static VaultDocumentResponse From(VaultDocument d, DateOnly today)
@@ -470,7 +482,12 @@ public sealed record VaultDocumentResponse(
             d.HolderLabel,
             // An ID document is never read (#47), even one uploaded before intake.
             VaultIdDocuments.IsIdDocument(d.Type) ? VaultIntakeStatus.Skipped : d.IntakeStatus,
-            d.IntakeNote);
+            d.IntakeNote,
+            // Nothing read is ever shown for an ID document.
+            VaultIdDocuments.IsIdDocument(d.Type) ? null : d.IntakeKind,
+            VaultIdDocuments.IsIdDocument(d.Type) ? null : d.IntakeKindConfidence,
+            VaultIdDocuments.IsIdDocument(d.Type) ? [] : d.IntakeFields,
+            VaultIdDocuments.IsIdDocument(d.Type) ? [] : d.IntakeDeadlines);
     }
 
     private static string UrlOf(VaultDocument d, int? version) =>

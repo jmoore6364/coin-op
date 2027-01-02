@@ -63,6 +63,10 @@ function doc(id: string, title: string, type: VaultDocumentResponse['type'] = 'W
     holderLabel: null,
     intakeStatus: null,
     intakeNote: null,
+    intakeKind: null,
+    intakeKindConfidence: null,
+    intakeFields: [],
+    intakeDeadlines: [],
   };
 }
 

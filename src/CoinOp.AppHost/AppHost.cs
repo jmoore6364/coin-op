@@ -60,6 +60,8 @@ if (builder.Configuration["COINOP_SAMPLE_DATA"] == "1")
     intake.WithEnvironment("CoinOp__Receipts__Reader", "Sample");
     // ... and PDF statements (#21) with made-up rows.
     intake.WithEnvironment("CoinOp__Statements__Reader", "Sample");
+    // ... and Inventory documents (#48) with made-up fields, the kind taken from the file name.
+    intake.WithEnvironment("CoinOp__DocumentIntake__Reader", "Sample");
 }
 
 builder.AddJavaScriptApp("web", "../../web/coinop-app", "start")

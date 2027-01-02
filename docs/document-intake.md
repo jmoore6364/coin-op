@@ -1,4 +1,4 @@
-# Reading Inventory documents (Phase 4, #47)
+# Reading Inventory documents (Phase 4, #47, #48)
 
 Every document uploaded to Inventory, except a personal ID, is sent to the intake worker (`src/CoinOp.Intake.Worker`)
 to be read. The worker has no database: it gets the file through a short-lived read link.
@@ -18,16 +18,89 @@ to be read. The worker has no database: it gets the file through a short-lived r
    |-----------------------|---------------------------------------------------------------------------|
    | Waiting to be read    | Sent to the worker; the page looks again every few seconds.               |
    | Read - needs review   | Fields were read and wait for review (review queue: later in Phase 4).    |
+   |                       | "Looks like" names the kind; **What was read** shows the fields, how sure |
+   |                       | the reader was of each, and the suggested deadlines.                      |
    | Filed / Rejected      | Set from the review queue (later in Phase 4).                             |
    | Couldn't read         | Nothing was read; the reason is shown under the pill.                     |
    | Skipped (personal ID) | A driver's license, passport, state or other government ID: never sent.   |
+   |                       | Also a document that turned out to look like one: nothing read is kept.   |
 
 4. **Read again** sends the document once more with a fresh link. Only the answer to the newest request counts.
    If a link ran out before the worker got to it, the API sends the document again on its own, once; after that it
    is "Couldn't read" until Read again.
 
-Until document extraction is set up (#48) the worker answers every document with kind `Unknown` and no fields, so
-documents end up as "Couldn't read" with the note "Automatic reading of documents is not set up yet."
+## Extraction per document type (#48)
+
+The worker reads a document in two steps, each a call to the Claude API with **structured outputs**
+(`BetaJsonOutputFormat` with a JSON schema), so the reply is always the JSON the schema asks for:
+
+1. **Classify.** The file goes with the type the owner filed it as (a hint) and the question "which kind is this?".
+   The answer is one of `Contract`, `W9`, `CertificateOfInsurance`, `Invoice`, `Receipt`, `BankStatement`,
+   `GovernmentId` or `Other`, with a confidence.
+2. **Read that kind** with its own schema (`src/CoinOp.Intake.Worker/Documents/DocumentFields.cs`). Every field
+   comes back with a value (or null: the model is told never to guess) and a confidence from 0 to 1.
+
+| Kind                     | Fields                                                                              | Suggested deadlines                          |
+|--------------------------|-------------------------------------------------------------------------------------|----------------------------------------------|
+| Contract                 | client, title, start and end dates, renewal and notice terms, notice date (if stated), billing in the Worlds shape: Retainer (amount, monthly/quarterly, due day), Hourly (rate, monthly/every two weeks) or Milestone, only where clear | notice date, end date |
+| W-9                      | name, business name, tax classification, tax ID **last four digits only**, signed date | a yearly check, a year after it was signed |
+| Certificate of insurance | insurer, insured, policy type, effective and expiry dates                           | expiry date                                  |
+| Invoice                  | issuer, invoice number, amount (cents), issue and due dates                         | due date                                     |
+| Receipt                  | handed to the receipt reader (#19): merchant, date, total, currency                 | none                                         |
+| Bank statement           | classified only: import it under Coins to read its rows                            | none                                         |
+| Government ID            | **nothing**: reading stops at the classification                                    | none                                         |
+| Other                    | title, document date, expiry date                                                   | expiry date                                  |
+
+The answer then goes through pure checks before anything is sent back: dates must be real `YYYY-MM-DD` days
+(2000 to 2100; a receipt's, an invoice's issue or a W-9's signed date not in the future), amounts whole
+non-negative cents (at most ten million dollars), choices one of the listed values, and an end before its start
+(a contract's end, a certificate's expiry, an invoice's due date) is dropped with a note. Only deadlines from today
+on are suggested. They travel in `IntakeCompleted` and are shown under **What was read**: nothing is created in
+Levels yet, and nothing is filed until the review queue (later in Phase 4).
+
+### Personal IDs and numbers that are never kept
+
+- A document filed as a personal ID is never sent (see below).
+- If the classifier says a document looks like a government ID, the worker stops: nothing more is asked, the
+  answer carries no fields and no deadlines, the API keeps nothing read (even if a worker sent some) and the
+  document is "Skipped (personal ID)" with "Enter its expiry date yourself."
+- The model is told never to write out an SSN, EIN or other tax ID, an ID number, or an account, routing or card
+  number; a W-9's tax ID is asked for as its last four digits only, and only those are kept.
+- Every text value, title and note is masked with `AccountNumbers.Mask` in the worker and again in the API before
+  it is stored: only the last four digits of any number survive. The one exception is an amount field (a name
+  ending in `Cents`) holding a plain whole number, which is a number of cents, not an identifier
+  (`IntakeFields.MaskValue`).
+- Logs carry ids, the outcome and counts only, never what a document says or its file name.
+
+### What is sent to the Claude API
+
+For each document that is not a personal ID: the file itself (PDF, or a PNG or JPEG image up to 5 MB; other types
+are not sent and come back as "Couldn't read"), the type it was filed as, and the fixed instructions and schema.
+Nothing else: no entity names, no other documents, no account data. Each document costs two calls (the classifier,
+then the reader for its kind; a receipt's second call is the receipt reader's).
+
+### Setup
+
+The key is the same one receipts use, kept outside the repo (see docs/receipt-reading.md):
+
+```
+cd src/CoinOp.Intake.Worker
+dotnet user-secrets set "Anthropic:ApiKey" "<your key>"
+```
+
+or the `ANTHROPIC_API_KEY` environment variable. Settings, under `CoinOp:DocumentIntake` in the worker:
+
+| Setting  | Default                              | Meaning                                                                     |
+|----------|--------------------------------------|-----------------------------------------------------------------------------|
+| `Reader` | `Claude`                             | `Claude` (the API when a key is set; without one nothing is read), `Sample` |
+| `Model`  | the receipt model (`CoinOp:Receipts:Model`, `claude-opus-5-5`) | the model for both steps                          |
+
+Without a key every document comes back as "Couldn't read" with "Automatic reading is not set up (no Claude API
+key). Fill in the details by hand." Previews and the Playwright tests (`COINOP_SAMPLE_DATA=1`) use the **sample
+reader**: made-up fields, never a call to any outside service. It takes the kind from the file name
+(`contract`, `agreement`, `w9`, `coi`, `insurance`, `invoice`, `receipt`, `statement`, `passport`, `drivers`),
+else from a line `COINOP-KIND: <kind>` in the file, else from the type it was filed as; a name containing
+`unreadable` reads nothing. Tests never call the Claude API.
 
 ## Personal IDs
 

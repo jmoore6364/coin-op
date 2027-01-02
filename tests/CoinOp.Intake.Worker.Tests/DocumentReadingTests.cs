@@ -43,12 +43,12 @@ public sealed class DocumentReadingTests
         new(files, reader, new FixedClock(), NullLogger<IntakeRequestedHandler>.Instance);
 
     [Fact]
-    public async Task Without_a_reader_a_document_comes_back_unknown_with_no_fields()
+    public async Task Without_a_key_a_document_comes_back_unknown_with_no_fields()
     {
         var files = new FakeFiles(_ => File);
         var request = Request();
 
-        var completed = await Handler(files, new NoDocumentReader()).Handle(request, TestContext.Current.CancellationToken);
+        var completed = await Handler(files, new NoKeyDocumentReader()).Handle(request, TestContext.Current.CancellationToken);
 
         files.Calls.ShouldBe(1);
         completed.RequestId.ShouldBe(request.RequestId);
@@ -58,7 +58,7 @@ public sealed class DocumentReadingTests
         completed.Fields.ShouldBeEmpty();
         completed.SuggestedDeadlines.ShouldBeEmpty();
         completed.Outcome.ShouldBe(IntakeOutcomes.NotRead);
-        completed.Note.ShouldBe(NoDocumentReader.Note);
+        completed.Note.ShouldBe(NoKeyDocumentReader.Note);
         completed.CompletedAt.ShouldBe(Now);
     }
 
@@ -80,7 +80,7 @@ public sealed class DocumentReadingTests
     [Fact]
     public async Task A_fetch_that_fails_could_not_be_read()
     {
-        var completed = await Handler(new FakeFiles(_ => throw new HttpRequestException("down")), new NoDocumentReader())
+        var completed = await Handler(new FakeFiles(_ => throw new HttpRequestException("down")), new NoKeyDocumentReader())
             .Handle(Request(), TestContext.Current.CancellationToken);
 
         completed.Outcome.ShouldBe(IntakeOutcomes.NotRead);
@@ -109,7 +109,7 @@ public sealed class DocumentReadingTests
     public async Task The_phase_0_ping_still_answers_without_a_file()
     {
         var files = new FakeFiles(_ => File);
-        var completed = await Handler(files, new NoDocumentReader()).Handle(Request(link: null), TestContext.Current.CancellationToken);
+        var completed = await Handler(files, new NoKeyDocumentReader()).Handle(Request(link: null), TestContext.Current.CancellationToken);
 
         completed.DocumentKind.ShouldBe(IntakeRequestedHandler.PingKind);
         completed.Fields.ShouldHaveSingleItem().Name.ShouldBe("fileName");
@@ -149,5 +149,43 @@ public sealed class DocumentReadingTests
         completed.DocumentKind.ShouldBe(IntakeDocumentKinds.Unknown);
         completed.SuggestedDeadlines.ShouldBeEmpty();
         completed.Note.ShouldBe("Nothing could be read from this document.");
+    }
+
+    [Fact]
+    public void A_document_that_looks_like_a_personal_id_keeps_nothing()
+    {
+        var reading = new DocumentReading(IntakeDocumentKinds.GovernmentId, [new ExtractedField("number", "X1234567", 1)],
+            [new SuggestedDeadline("Expires", new DateOnly(2030, 1, 1), "")], "It is a passport", 0.97);
+
+        var completed = DocumentReadings.ToMessage(Request("Other"), reading, Now);
+
+        completed.Outcome.ShouldBe(IntakeOutcomes.LooksLikePersonalId);
+        completed.DocumentKind.ShouldBe(IntakeDocumentKinds.GovernmentId);
+        completed.Fields.ShouldBeEmpty();
+        completed.SuggestedDeadlines.ShouldBeEmpty();
+        completed.Note.ShouldBe(DocumentReadings.LooksLikePersonalIdNote);
+        completed.KindConfidence.ShouldBe(0.97);
+    }
+
+    [Fact]
+    public void A_statement_counts_as_read_on_its_kind_alone()
+    {
+        var completed = DocumentReadings.ToMessage(Request("Other"),
+            new DocumentReading(IntakeDocumentKinds.BankStatement, [], [], ClaudeDocumentReader.StatementNote, 0.8), Now);
+
+        completed.Outcome.ShouldBe(IntakeOutcomes.Read);
+        completed.DocumentKind.ShouldBe(IntakeDocumentKinds.BankStatement);
+        completed.Note.ShouldBe(ClaudeDocumentReader.StatementNote);
+        completed.KindConfidence.ShouldBe(0.8);
+    }
+
+    [Fact]
+    public void A_plain_amount_is_not_masked_but_anything_else_in_an_amount_field_is()
+    {
+        var completed = DocumentReadings.ToMessage(Request(),
+            new DocumentReading("Invoice", [new ExtractedField("amountCents", "125000", 0.9), new ExtractedField("totalCents", "4111111111111111 x", 0.9),
+                new ExtractedField("invoiceNumber", "12345678", 0.9)], [], null, 0.9), Now);
+
+        completed.Fields.Select(f => f.Value).ShouldBe(["125000", "••••••••••••1111 x", "••••5678"]);
     }
 }

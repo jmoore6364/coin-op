@@ -5,6 +5,7 @@ import type { VaultDocumentType } from '../../api/models/vault-document-type';
 import type { VaultExpiryState } from '../../api/models/vault-expiry-state';
 import type { VaultIntakeStatus } from '../../api/models/vault-intake-status';
 import type { VaultShareLinkState } from '../../api/models/vault-share-link-state';
+import { formatCents, formatDay } from '../lives/money';
 
 /** Same limit as the API. */
 export const MAX_VAULT_BYTES = 25 * 1024 * 1024;
@@ -251,4 +252,90 @@ export function anyWaiting(documents: readonly { intakeStatus: VaultIntakeStatus
 /** Whether the document can be sent to be read again: never a personal ID. */
 export function canReadAgain(d: { isIdDocument: boolean }): boolean {
   return !d.isIdDocument;
+}
+
+// What the intake worker read (#48). Suggestions only: the owner reviews them; nothing is filed or added to Levels yet.
+
+/** The kinds the worker names, in plain words. */
+export const INTAKE_KIND_LABEL: Record<string, string> = {
+  Contract: 'Contract',
+  W9: 'W-9',
+  CertificateOfInsurance: 'Certificate of insurance',
+  Invoice: 'Invoice',
+  Receipt: 'Receipt',
+  BankStatement: 'Bank statement',
+  GovernmentId: 'Personal ID',
+  Other: 'Other document',
+};
+
+export function intakeKindLabel(kind: string | null | undefined): string {
+  return kind ? (INTAKE_KIND_LABEL[kind] ?? kind) : '';
+}
+
+/** The fields the worker reads, in plain words. An unknown name is shown as it is. */
+export const INTAKE_FIELD_LABEL: Record<string, string> = {
+  clientName: 'Client',
+  title: 'Title',
+  startDate: 'Starts',
+  endDate: 'Ends',
+  renewalTerms: 'Renewal',
+  noticeTerms: 'Notice',
+  noticeDate: 'Notice by',
+  billingKind: 'Billing',
+  amountCents: 'Amount',
+  retainerEvery: 'Every',
+  dueDay: 'Due day',
+  hourlyRateCents: 'Hourly rate',
+  invoiceCadence: 'Invoiced',
+  name: 'Name',
+  businessName: 'Business name',
+  taxClassification: 'Tax classification',
+  tinLastFour: 'Tax ID',
+  signedDate: 'Signed',
+  insurer: 'Insurer',
+  insuredName: 'Insured',
+  policyType: 'Policy type',
+  effectiveDate: 'Effective',
+  expiryDate: 'Expires',
+  issuer: 'From',
+  invoiceNumber: 'Invoice number',
+  issueDate: 'Issued',
+  dueDate: 'Due',
+  merchant: 'Merchant',
+  date: 'Date',
+  totalCents: 'Total',
+  currency: 'Currency',
+  documentDate: 'Dated',
+};
+
+export function intakeFieldLabel(name: string): string {
+  return INTAKE_FIELD_LABEL[name] ?? name;
+}
+
+const CHOICE_LABEL: Record<string, string> = {
+  BiWeekly: 'Every two weeks',
+  IndividualSoleProprietor: 'Individual / sole proprietor',
+  CCorporation: 'C corporation',
+  SCorporation: 'S corporation',
+  TrustEstate: 'Trust / estate',
+  LimitedLiabilityCompany: 'LLC',
+};
+
+/** A value as it is shown: amounts as money, dates as days, a tax ID as its last four digits only. */
+export function formatIntakeValue(name: string, value: string): string {
+  if (name.endsWith('Cents') && /^\d+$/.test(value)) return formatCents(Number(value));
+  if ((name.endsWith('Date') || name === 'date') && /^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDay(value);
+  if (name === 'tinLastFour') return `ending ${value}`;
+  if (name === 'dueDay') return `day ${value}`;
+  return CHOICE_LABEL[value] ?? value;
+}
+
+/** How sure the worker was, as a whole percent. */
+export function confidenceLabel(confidence: number): string {
+  return `${Math.round(Math.min(1, Math.max(0, confidence)) * 100)}% sure`;
+}
+
+/** Whether there is anything read to show. */
+export function hasReading(d: { intakeStatus: VaultIntakeStatus; intakeKind: string | null; intakeFields: readonly unknown[] }): boolean {
+  return d.intakeStatus === 'NeedsReview' && (d.intakeKind != null || d.intakeFields.length > 0);
 }

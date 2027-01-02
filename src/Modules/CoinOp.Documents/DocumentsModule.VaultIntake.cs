@@ -104,6 +104,7 @@ public static class VaultIntake
     public static IntakeRequested? Start(VaultDocument document, string tenant, VaultReadLinks links, DateTimeOffset now)
     {
         document.IntakeNote = null;
+        ClearReading(document);
         document.IntakeUpdatedAt = now;
         if (VaultIdDocuments.IsIdDocument(document.Type))
         {
@@ -132,9 +133,51 @@ public static class VaultIntake
     {
         IntakeOutcomes.Read => VaultIntakeStatus.NeedsReview,
         IntakeOutcomes.Skipped => VaultIntakeStatus.Skipped,
+        // It looks like a personal ID (#48): nothing was read from it, and nothing is kept.
+        IntakeOutcomes.LooksLikePersonalId => VaultIntakeStatus.Skipped,
         IntakeOutcomes.LinkExpired when linkRetries < MaxLinkRetries => null,
         _ => VaultIntakeStatus.CouldNotRead,
     };
+
+    /// <summary>
+    /// Moves the document on after the worker's answer: its status, note and, only when it was read, what was read (#48),
+    /// masked again here so no number longer than four digits is ever stored whatever the worker sent. Any other answer
+    /// (a personal ID above all) keeps nothing that was read.
+    /// </summary>
+    public static void Record(VaultDocument document, IntakeCompleted message, VaultIntakeStatus status)
+    {
+        document.IntakeStatus = status;
+        document.IntakeNote = NoteAfter(message.Outcome, message.Note);
+        document.IntakeUpdatedAt = message.CompletedAt;
+        ClearReading(document);
+        if (status != VaultIntakeStatus.NeedsReview || message.Outcome != IntakeOutcomes.Read) return;
+
+        document.IntakeKind = AccountNumbers.Mask(message.DocumentKind);
+        document.IntakeKindConfidence = Confidence(message.KindConfidence);
+        document.IntakeFields = message.Fields
+            .Where(f => !string.IsNullOrWhiteSpace(f.Name) && !string.IsNullOrWhiteSpace(f.Value))
+            .Take(MaxFields)
+            .Select(f => new VaultIntakeField(AccountNumbers.Mask(f.Name)!, IntakeFields.MaskValue(f.Name, f.Value), Confidence(f.Confidence)))
+            .ToList();
+        document.IntakeDeadlines = message.SuggestedDeadlines
+            .Where(d => !string.IsNullOrWhiteSpace(d.Title))
+            .Take(MaxDeadlines)
+            .Select(d => new VaultSuggestedDeadline(AccountNumbers.Mask(d.Title)!, d.DueOn, AccountNumbers.Mask(d.Reason) ?? ""))
+            .ToList();
+    }
+
+    public const int MaxFields = 50;
+    public const int MaxDeadlines = 20;
+
+    private static void ClearReading(VaultDocument document)
+    {
+        document.IntakeKind = null;
+        document.IntakeKindConfidence = null;
+        document.IntakeFields = [];
+        document.IntakeDeadlines = [];
+    }
+
+    private static double Confidence(double value) => double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 0;
 
     /// <summary>The note to keep with the status: masked, so no number longer than four digits is ever stored.</summary>
     public static string? NoteAfter(string outcome, string? note) =>
@@ -177,6 +220,12 @@ public sealed class VaultReadLinks(IDataProtectionProvider protection)
 }
 
 public sealed record VaultReadGrant(string Tenant, Guid EntityId, Guid DocumentId, int Version);
+
+/// <summary>One value read from a document (#48), masked. Dates are YYYY-MM-DD; a name ending in "Cents" is a whole number of cents.</summary>
+public sealed record VaultIntakeField(string Name, string Value, double Confidence);
+
+/// <summary>A deadline a document suggests (#48), such as a contract's end date. Nothing is created from it yet.</summary>
+public sealed record VaultSuggestedDeadline(string Title, DateOnly DueOn, string Reason);
 
 /// <summary>Save a new document (its file already stored) and send it to intake, in one transaction. Run for its tenant.</summary>
 public sealed record RecordVaultDocument(VaultDocument Document, string UserId);

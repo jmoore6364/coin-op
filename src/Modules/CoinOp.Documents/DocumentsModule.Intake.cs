@@ -116,9 +116,7 @@ public static class IntakeCompletedHandler
             {
                 if (VaultIntake.StatusAfter(message.Outcome, document.IntakeLinkRetries) is { } status)
                 {
-                    document.IntakeStatus = status;
-                    document.IntakeNote = VaultIntake.NoteAfter(message.Outcome, message.Note);
-                    document.IntakeUpdatedAt = message.CompletedAt;
+                    VaultIntake.Record(document, message, status);
                     session.Store(document);
                 }
                 else

@@ -23,6 +23,11 @@ import {
   applyPowerUps,
   AUDIT_LABEL,
   canReadAgain,
+  confidenceLabel,
+  formatIntakeValue,
+  hasReading,
+  intakeFieldLabel,
+  intakeKindLabel,
   INTAKE_LABEL,
   intakePill,
   expiryCounts,
@@ -174,6 +179,10 @@ function doc(entityId: string, id: string, title: string, version = 1, powerUpPo
     holderLabel: null,
     intakeStatus: null,
     intakeNote: null,
+    intakeKind: null,
+    intakeKindConfidence: null,
+    intakeFields: [],
+    intakeDeadlines: [],
   };
 }
 
@@ -986,6 +995,95 @@ describe('InventoryPage intake (#47)', () => {
     expect(pill(el, 'Sample W-9')?.textContent?.trim()).toBe('Waiting to be read');
     expect(row(el, 'Sample W-9').querySelector('[data-testid="vault-intake-note"]')).toBeNull();
     // Destroying the page stops looking again for the answer.
+    fixture.destroy();
+  });
+});
+
+describe('reading helpers (#48)', () => {
+  it('shows amounts as money, dates as days and a tax ID as its last four only', () => {
+    expect(formatIntakeValue('amountCents', '250000')).toBe('$2,500.00');
+    expect(formatIntakeValue('endDate', '2027-12-31')).toBe('Dec 31, 2027');
+    expect(formatIntakeValue('date', '2027-01-05')).toBe('Jan 5, 2027');
+    expect(formatIntakeValue('tinLastFour', '1234')).toBe('ending 1234');
+    expect(formatIntakeValue('taxClassification', 'LimitedLiabilityCompany')).toBe('LLC');
+    expect(formatIntakeValue('invoiceCadence', 'BiWeekly')).toBe('Every two weeks');
+    // Masked text stays as it came.
+    expect(formatIntakeValue('amountCents', '••0000')).toBe('••0000');
+    expect(intakeFieldLabel('clientName')).toBe('Client');
+    expect(intakeFieldLabel('somethingNew')).toBe('somethingNew');
+    expect(intakeKindLabel('CertificateOfInsurance')).toBe('Certificate of insurance');
+    expect(intakeKindLabel('Recipe')).toBe('Recipe');
+    expect(confidenceLabel(0.856)).toBe('86% sure');
+    expect(confidenceLabel(7)).toBe('100% sure');
+  });
+
+  it('has a reading only for a document that was read', () => {
+    expect(hasReading({ intakeStatus: 'NeedsReview', intakeKind: 'Contract', intakeFields: [] })).toBe(true);
+    expect(hasReading({ intakeStatus: 'Skipped', intakeKind: 'Contract', intakeFields: [{}] })).toBe(false);
+    expect(hasReading({ intakeStatus: 'NeedsReview', intakeKind: null, intakeFields: [] })).toBe(false);
+  });
+});
+
+describe('InventoryPage what was read (#48)', () => {
+  const contract: VaultDocumentResponse = {
+    ...doc('b', 'd1', 'Sample contract'),
+    type: 'Contract',
+    intakeStatus: 'NeedsReview',
+    intakeKind: 'Contract',
+    intakeKindConfidence: 0.9,
+    intakeFields: [
+      { name: 'clientName', value: 'Sample Client', confidence: 0.95 },
+      { name: 'amountCents', value: '250000', confidence: 0.8 },
+      { name: 'endDate', value: '2027-12-31', confidence: 0.9 },
+    ],
+    intakeDeadlines: [{ title: 'Contract ends: Sample contract', dueOn: '2027-12-31', reason: "The contract's end date." }],
+  };
+  const unread = { ...doc('b', 'd2', 'Sample scan'), intakeStatus: 'Skipped' as const, intakeNote: 'This looks like a personal ID.' };
+
+  beforeEach(async () => {
+    localStorage.clear();
+    const api = new FakeApi().on(listVaultDocuments, () => [contract, unread]);
+    await TestBed.configureTestingModule({
+      imports: [InventoryPage],
+      providers: [{ provide: Api, useValue: api }],
+    }).compileComponents();
+    const session = TestBed.inject(SessionStore);
+    session.me.set({ displayName: 'Owner', tenantId: 't', entities: [BUSINESS, PERSONAL] });
+    session.selectPlayer(BUSINESS.id);
+  });
+
+  it('names the kind and shows the fields and suggested deadlines on asking', async () => {
+    const fixture = TestBed.createComponent(InventoryPage);
+    fixture.detectChanges();
+    await settle();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const row = el.querySelector('tr[aria-label="Sample contract"]') as HTMLElement;
+
+    expect(row.querySelector('[data-testid="vault-intake-kind"]')?.textContent?.trim()).toBe('Looks like: Contract');
+    // Nothing read, nothing to show.
+    expect(el.querySelector('button[aria-label="What was read from Sample scan"]')).toBeNull();
+    expect(el.querySelector('tr[aria-label="Sample scan"] [data-testid="vault-intake-kind"]')).toBeNull();
+
+    const toggle = el.querySelector('button[aria-label="What was read from Sample contract"]') as HTMLButtonElement;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    toggle.click();
+    fixture.detectChanges();
+
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const panel = el.querySelector('section[aria-label="What was read from Sample contract"]') as HTMLElement;
+    expect([...panel.querySelectorAll('[data-testid="vault-read-label"]')].map((e) => e.textContent?.trim())).toEqual(['Client', 'Amount', 'Ends']);
+    expect([...panel.querySelectorAll('[data-testid="vault-read-value"]')].map((e) => e.textContent?.trim())).toEqual([
+      'Sample Client',
+      '$2,500.00',
+      'Dec 31, 2027',
+    ]);
+    expect(panel.querySelector('[data-testid="vault-read-deadline"]')?.textContent).toContain('Contract ends: Sample contract');
+    expect(panel.textContent).toContain('90% sure');
+
+    toggle.click();
+    fixture.detectChanges();
+    expect(el.querySelector('section[aria-label="What was read from Sample contract"]')).toBeNull();
     fixture.destroy();
   });
 });

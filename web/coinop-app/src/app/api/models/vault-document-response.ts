@@ -3,7 +3,9 @@
 
 import { VaultDocumentType } from '../models/vault-document-type';
 import { VaultExpiryState } from '../models/vault-expiry-state';
+import { VaultIntakeField } from '../models/vault-intake-field';
 import { VaultIntakeStatus } from '../models/vault-intake-status';
+import { VaultSuggestedDeadline } from '../models/vault-suggested-deadline';
 import { VaultVersionResponse } from '../models/vault-version-response';
 export interface VaultDocumentResponse {
   contentType: string;
@@ -16,6 +18,10 @@ export interface VaultDocumentResponse {
   fileUrl: string;
   holderLabel: (string | null);
   id: string;
+  intakeDeadlines: Array<VaultSuggestedDeadline>;
+  intakeFields: Array<VaultIntakeField>;
+  intakeKind: (string | null);
+  intakeKindConfidence: (number | null);
   intakeNote: (string | null);
   intakeStatus: (null | VaultIntakeStatus);
   isIdDocument: boolean;

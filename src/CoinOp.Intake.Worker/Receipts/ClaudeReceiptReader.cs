@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using Anthropic;
 using Anthropic.Models.Beta.Messages;
@@ -122,29 +121,8 @@ public sealed class ClaudeReceiptReader(AnthropicClient client, ReceiptReadingOp
             root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
     }
 
-    private static BetaContentBlockParam? Attachment(ReceiptFile file)
-    {
-        switch (file.ContentType)
-        {
-            case "image/jpeg" or "image/png" when file.Content.Length <= MaxImageBytes:
-                return new BetaImageBlockParam
-                {
-                    Source = new BetaBase64ImageSource
-                    {
-                        Data = Convert.ToBase64String(file.Content),
-                        MediaType = file.ContentType == "image/png" ? MediaType.ImagePng : MediaType.ImageJpeg,
-                    },
-                };
-            case "application/pdf":
-                return new BetaRequestDocumentBlock { Source = new BetaBase64PdfSource { Data = Convert.ToBase64String(file.Content) } };
-            case "text/html" or "text/plain":
-                var text = Encoding.UTF8.GetString(file.Content);
-                if (text.Length > MaxTextChars) return null;
-                return new BetaRequestDocumentBlock { Source = new BetaPlainTextSource { Data = text } };
-            default:
-                return null;
-        }
-    }
+    private static BetaContentBlockParam? Attachment(ReceiptFile file) =>
+        ClaudeAttachments.For(file.ContentType, file.Content, MaxImageBytes, MaxTextChars);
 
     private static string Unsupported(ReceiptFile file) => file.ContentType switch
     {

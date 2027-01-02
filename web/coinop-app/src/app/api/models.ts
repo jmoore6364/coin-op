@@ -146,6 +146,7 @@ export type { VaultAuditEntryResponse } from './models/vault-audit-entry-respons
 export type { VaultDocumentResponse } from './models/vault-document-response';
 export type { VaultDocumentType } from './models/vault-document-type';
 export type { VaultExpiryState } from './models/vault-expiry-state';
+export type { VaultIntakeField } from './models/vault-intake-field';
 export type { VaultIntakeStatus } from './models/vault-intake-status';
 export type { VaultPacketCheckResponse } from './models/vault-packet-check-response';
 export type { VaultPacketItemResponse } from './models/vault-packet-item-response';
@@ -156,4 +157,5 @@ export type { VaultPacketResponse } from './models/vault-packet-response';
 export type { VaultShareLinkCreatedResponse } from './models/vault-share-link-created-response';
 export type { VaultShareLinkResponse } from './models/vault-share-link-response';
 export type { VaultShareLinkState } from './models/vault-share-link-state';
+export type { VaultSuggestedDeadline } from './models/vault-suggested-deadline';
 export type { VaultVersionResponse } from './models/vault-version-response';
